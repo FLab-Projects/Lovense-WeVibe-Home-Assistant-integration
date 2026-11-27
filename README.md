@@ -2,7 +2,7 @@
 
 > 📖 [Русская версия](README.ru.md) · [Supported devices](SUPPORTED_DEVICES.md)
 
-Home Assistant integration that controls Bluetooth sex toys (Lovense, WeVibe)
+Home Assistant integration that controls Bluetooth toys (Lovense, WeVibe)
 through local Bluetooth adapters **and ESPHome Bluetooth proxies** — with a
 native pattern player, a preset library, safety timers and full RU/EN
 localization. No cloud, no phone app, everything stays in your network.

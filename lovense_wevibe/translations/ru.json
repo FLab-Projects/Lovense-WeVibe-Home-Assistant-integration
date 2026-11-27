@@ -1,0 +1,284 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Добавить устройство Lovense & WeVibe",
+        "description": "Выберите обнаруженное устройство (Lovense, WeVibe) для управления через Home Assistant. Устройства работают через локальные Bluetooth-адаптеры и ESPHome Bluetooth Proxy.",
+        "data": {
+          "address": "Устройство"
+        }
+      },
+      "confirm": {
+        "title": "Добавить устройство Lovense & WeVibe",
+        "description": "Добавить {name} ({address})?"
+      }
+    },
+    "error": {
+      "no_devices_found": "Поддерживаемые устройства не найдены. Home Assistant сейчас видит {count} BLE-устройств с поддержкой подключения: {names}. Полностью выключите и включите игрушку (кнопка питания), чтобы она снова начала рекламироваться, и убедитесь, что она не подключена к другому приложению."
+    },
+    "abort": {
+      "already_configured": "Это устройство уже добавлено"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Настройки устройства",
+        "description": "Ограничение максимальной мощности действует на слайдеры, генератор паттернов, сервисы и Buttplug-сервер.",
+        "data": {
+          "max_level": "Максимальный уровень (0-20)"
+        }
+      }
+    }
+  },
+  "services": {
+    "vibrate_pattern": {
+      "name": "Проиграть вибропаттерн",
+      "description": "Проигрывает программный вибропаттерн на выбранном устройстве.",
+      "fields": {
+        "entity_id": {
+          "name": "Устройство",
+          "description": "Любая сенсорная сущность целевого устройства."
+        },
+        "pattern": {
+          "name": "Паттерн",
+          "description": "Уровни вибрации через запятую, 0-20, например 5,0,5,0."
+        },
+        "step_time": {
+          "name": "Длительность шага",
+          "description": "Секунд на шаг (по умолчанию 0.5)."
+        }
+      }
+    },
+    "vibrate_for": {
+      "name": "Вибрация N минут",
+      "description": "Вибрация на заданном уровне указанное время, затем автостоп.",
+      "fields": {
+        "entity_id": {
+          "name": "Устройство",
+          "description": "Любая сенсорная сущность целевого устройства."
+        },
+        "level": {
+          "name": "Уровень",
+          "description": "Уровень вибрации 0-20."
+        },
+        "minutes": {
+          "name": "Минуты",
+          "description": "Сколько вибрировать (0.1-720)."
+        }
+      }
+    }
+  },
+  "entity": {
+    "vibration": {
+      "name": "Вибрация{index}"
+    },
+    "rotation": {
+      "name": "Вращение{index}"
+    },
+    "oscillation": {
+      "name": "Осцилляция{index}"
+    },
+    "air_level": {
+      "name": "Надув{index}"
+    },
+    "position": {
+      "name": "Позиция"
+    },
+    "position_time": {
+      "name": "Время позиционирования"
+    },
+    "pattern_intensity": {
+      "name": "Интенсивность паттерна"
+    },
+    "pattern_speed": {
+      "name": "Скорость паттерна"
+    },
+    "pattern_smoothness": {
+      "name": "Плавность паттерна"
+    },
+    "battery": {
+      "name": "Батарея"
+    },
+    "model": {
+      "name": "Модель"
+    },
+    "firmware": {
+      "name": "Прошивка"
+    },
+    "stop": {
+      "name": "Стоп"
+    },
+    "power_off": {
+      "name": "Выключить"
+    },
+    "preset": {
+      "name": "Пресет",
+      "state": {
+        "stop": "Стоп",
+        "pattern_1": "Паттерн 1",
+        "pattern_2": "Паттерн 2",
+        "pattern_3": "Паттерн 3",
+        "pattern_4": "Паттерн 4",
+        "pattern_5": "Паттерн 5",
+        "pattern_6": "Паттерн 6",
+        "pattern_7": "Паттерн 7",
+        "pattern_8": "Паттерн 8",
+        "pattern_9": "Паттерн 9",
+        "pattern_10": "Паттерн 10"
+      }
+    },
+    "pattern_mode": {
+      "name": "Режим паттерна",
+      "state": {
+        "off": "Выкл",
+        "wave": "Волна",
+        "pulse": "Пульс",
+        "ramp": "Пила",
+        "random": "Случайно",
+        "custom": "Свой",
+        "random_preset": "Случайный пресет"
+      }
+    },
+    "pattern_output_vibration": {
+      "name": "Вибрация в паттерне"
+    },
+    "pattern_output_rotation": {
+      "name": "Вращение в паттерне"
+    },
+    "pattern_output_air": {
+      "name": "Надув в паттерне"
+    },
+    "pattern_output_oscillation": {
+      "name": "Осцилляция в паттерне"
+    },
+    "connected": {
+      "name": "Подключено"
+    },
+    "pattern_sequence": {
+      "name": "Последовательность паттерна"
+    },
+    "save_preset": {
+      "name": "Сохранить пресет"
+    },
+    "preset_pattern": {
+      "name": "Пресет-паттерн"
+    },
+    "number": {
+      "vibration": {
+        "name": "Вибрация{index}"
+      },
+      "rotation": {
+        "name": "Вращение{index}"
+      },
+      "oscillation": {
+        "name": "Осцилляция{index}"
+      },
+      "air_level": {
+        "name": "Надув{index}"
+      },
+      "position": {
+        "name": "Позиция"
+      },
+      "position_time": {
+        "name": "Время позиционирования"
+      },
+      "pattern_intensity": {
+        "name": "Интенсивность паттерна"
+      },
+      "pattern_speed": {
+        "name": "Скорость паттерна"
+      },
+      "pattern_smoothness": {
+        "name": "Плавность паттерна"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Батарея"
+      },
+      "model": {
+        "name": "Модель"
+      },
+      "firmware": {
+        "name": "Прошивка"
+      }
+    },
+    "button": {
+      "stop": {
+        "name": "Стоп"
+      },
+      "power_off": {
+        "name": "Выключить"
+      },
+      "save_preset": {
+        "name": "Сохранить пресет"
+      }
+    },
+    "select": {
+      "preset": {
+        "name": "Пресет",
+        "state": {
+          "stop": "Стоп",
+          "pattern_1": "Паттерн 1",
+          "pattern_2": "Паттерн 2",
+          "pattern_3": "Паттерн 3",
+          "pattern_4": "Паттерн 4",
+          "pattern_5": "Паттерн 5",
+          "pattern_6": "Паттерн 6",
+          "pattern_7": "Паттерн 7",
+          "pattern_8": "Паттерн 8",
+          "pattern_9": "Паттерн 9",
+          "pattern_10": "Паттерн 10"
+        }
+      },
+      "pattern_mode": {
+        "name": "Режим паттерна",
+        "state": {
+          "off": "Выкл",
+          "wave": "Волна",
+          "pulse": "Пульс",
+          "ramp": "Пила",
+          "random": "Случайно",
+          "custom": "Свой",
+          "random_preset": "Случайный пресет"
+        }
+      },
+      "preset_pattern": {
+        "name": "Пресет-паттерн"
+      }
+    },
+    "switch": {
+      "pattern_output_vibration": {
+        "name": "Вибрация в паттерне"
+      },
+      "pattern_output_rotation": {
+        "name": "Вращение в паттерне"
+      },
+      "pattern_output_air": {
+        "name": "Надув в паттерне"
+      },
+      "pattern_output_oscillation": {
+        "name": "Осцилляция в паттерне"
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Подключено"
+      }
+    },
+    "text": {
+      "pattern_sequence": {
+        "name": "Последовательность паттерна"
+      }
+    },
+    "pattern_player": {
+      "name": "Плеер паттернов"
+    },
+    "media_player": {
+      "pattern_player": {
+        "name": "Плеер паттернов"
+      }
+    }
+  }
+}

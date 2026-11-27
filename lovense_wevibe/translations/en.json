@@ -1,0 +1,214 @@
+{
+  "entity": {
+    "vibration": {
+      "name": "Vibration{index}"
+    },
+    "rotation": {
+      "name": "Rotation{index}"
+    },
+    "oscillation": {
+      "name": "Oscillation{index}"
+    },
+    "air_level": {
+      "name": "Air level{index}"
+    },
+    "position": {
+      "name": "Position"
+    },
+    "position_time": {
+      "name": "Position time"
+    },
+    "pattern_intensity": {
+      "name": "Pattern intensity"
+    },
+    "pattern_speed": {
+      "name": "Pattern speed"
+    },
+    "pattern_smoothness": {
+      "name": "Pattern smoothness"
+    },
+    "battery": {
+      "name": "Battery"
+    },
+    "model": {
+      "name": "Model"
+    },
+    "firmware": {
+      "name": "Firmware"
+    },
+    "stop": {
+      "name": "Stop"
+    },
+    "power_off": {
+      "name": "Power off"
+    },
+    "preset": {
+      "name": "Preset",
+      "state": {
+        "stop": "Stop",
+        "pattern_1": "Pattern 1",
+        "pattern_2": "Pattern 2",
+        "pattern_3": "Pattern 3",
+        "pattern_4": "Pattern 4",
+        "pattern_5": "Pattern 5",
+        "pattern_6": "Pattern 6",
+        "pattern_7": "Pattern 7",
+        "pattern_8": "Pattern 8",
+        "pattern_9": "Pattern 9",
+        "pattern_10": "Pattern 10"
+      }
+    },
+    "pattern_mode": {
+      "name": "Pattern mode",
+      "state": {
+        "off": "Off",
+        "wave": "Wave",
+        "pulse": "Pulse",
+        "ramp": "Ramp",
+        "random": "Random",
+        "custom": "Custom",
+        "random_preset": "Random preset"
+      }
+    },
+    "pattern_output_vibration": {
+      "name": "Vibration in pattern"
+    },
+    "pattern_output_rotation": {
+      "name": "Rotation in pattern"
+    },
+    "pattern_output_air": {
+      "name": "Air in pattern"
+    },
+    "pattern_output_oscillation": {
+      "name": "Oscillation in pattern"
+    },
+    "connected": {
+      "name": "Connected"
+    },
+    "pattern_sequence": {
+      "name": "Pattern sequence"
+    },
+    "save_preset": {
+      "name": "Save preset"
+    },
+    "preset_pattern": {
+      "name": "Preset pattern"
+    },
+    "number": {
+      "vibration": {
+        "name": "Vibration{index}"
+      },
+      "rotation": {
+        "name": "Rotation{index}"
+      },
+      "oscillation": {
+        "name": "Oscillation{index}"
+      },
+      "air_level": {
+        "name": "Air level{index}"
+      },
+      "position": {
+        "name": "Position"
+      },
+      "position_time": {
+        "name": "Position time"
+      },
+      "pattern_intensity": {
+        "name": "Pattern intensity"
+      },
+      "pattern_speed": {
+        "name": "Pattern speed"
+      },
+      "pattern_smoothness": {
+        "name": "Pattern smoothness"
+      }
+    },
+    "sensor": {
+      "battery": {
+        "name": "Battery"
+      },
+      "model": {
+        "name": "Model"
+      },
+      "firmware": {
+        "name": "Firmware"
+      }
+    },
+    "button": {
+      "stop": {
+        "name": "Stop"
+      },
+      "power_off": {
+        "name": "Power off"
+      },
+      "save_preset": {
+        "name": "Save preset"
+      }
+    },
+    "select": {
+      "preset": {
+        "name": "Preset",
+        "state": {
+          "stop": "Stop",
+          "pattern_1": "Pattern 1",
+          "pattern_2": "Pattern 2",
+          "pattern_3": "Pattern 3",
+          "pattern_4": "Pattern 4",
+          "pattern_5": "Pattern 5",
+          "pattern_6": "Pattern 6",
+          "pattern_7": "Pattern 7",
+          "pattern_8": "Pattern 8",
+          "pattern_9": "Pattern 9",
+          "pattern_10": "Pattern 10"
+        }
+      },
+      "pattern_mode": {
+        "name": "Pattern mode",
+        "state": {
+          "off": "Off",
+          "wave": "Wave",
+          "pulse": "Pulse",
+          "ramp": "Ramp",
+          "random": "Random",
+          "custom": "Custom",
+          "random_preset": "Random preset"
+        }
+      },
+      "preset_pattern": {
+        "name": "Preset pattern"
+      }
+    },
+    "switch": {
+      "pattern_output_vibration": {
+        "name": "Vibration in pattern"
+      },
+      "pattern_output_rotation": {
+        "name": "Rotation in pattern"
+      },
+      "pattern_output_air": {
+        "name": "Air in pattern"
+      },
+      "pattern_output_oscillation": {
+        "name": "Oscillation in pattern"
+      }
+    },
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
+      }
+    },
+    "text": {
+      "pattern_sequence": {
+        "name": "Pattern sequence"
+      }
+    },
+    "pattern_player": {
+      "name": "Pattern player"
+    },
+    "media_player": {
+      "pattern_player": {
+        "name": "Pattern player"
+      }
+    }
+  }
+}

@@ -1,0 +1,72 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Lovense & WeVibe device",
+        "description": "Select a discovered device (Lovense, WeVibe) to control via Home Assistant. Devices can be reached through local Bluetooth adapters and ESPHome Bluetooth proxies.",
+        "data": {
+          "address": "Device"
+        }
+      },
+      "confirm": {
+        "title": "Add Lovense & WeVibe device",
+        "description": "Add {name} ({address})?"
+      }
+    },
+    "error": {
+      "no_devices_found": "No supported devices found. Home Assistant currently sees {count} connectable BLE devices: {names}. Power-cycle the toy (full on/off) so it advertises again, and make sure it is not connected to another app."
+    },
+    "abort": {
+      "already_configured": "This device is already configured"
+    }
+  },
+  "services": {
+    "vibrate_pattern": {
+      "name": "Play vibration pattern",
+      "description": "Plays a software vibration pattern on the selected device.",
+      "fields": {
+        "entity_id": {
+          "name": "Device",
+          "description": "Any sensor entity of the target device."
+        },
+        "pattern": {
+          "name": "Pattern",
+          "description": "Comma separated vibration levels 0-20, e.g. 5,0,5,0."
+        },
+        "step_time": {
+          "name": "Step time",
+          "description": "Seconds per pattern step (default 0.5)."
+        }
+      }
+    },
+    "vibrate_for": {
+      "name": "Vibrate for N minutes",
+      "description": "Vibrates at a fixed level for the given time, then stops automatically.",
+      "fields": {
+        "entity_id": {
+          "name": "Device",
+          "description": "Any sensor entity of the target device."
+        },
+        "level": {
+          "name": "Level",
+          "description": "Vibration level 0-20."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "How long to vibrate (0.1-720)."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Device settings",
+        "description": "The maximum power limit applies to the sliders, the pattern generator, the services and the Buttplug server.",
+        "data": {
+          "max_level": "Maximum level (0-20)"
+        }
+      }
+    }
+  }
+}

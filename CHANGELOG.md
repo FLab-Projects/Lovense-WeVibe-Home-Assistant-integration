@@ -1,0 +1,297 @@
+# Changelog
+
+
+
+## 0.7.6
+
+- **Revert**: the «Disable activity publishing» switch (0.7.3-0.7.5) is
+  removed — masking/freezing entity states could not reliably stop HA
+  logbook entries and regressed the media player. Privacy is now handled on
+  the Home Assistant side with `logbook:` / `recorder:` exclude filters
+  (ready-made snippet in the README).
+
+## 0.7.2
+
+- **Fix (critical)**: the manifest still declared `"domain": "buttplug"` —
+  Bluetooth discovery tried to open the config flow for the old domain and
+  failed with «Invalid handler specified» / `UnknownHandler`. The manifest
+  domain now matches the folder (`lovense_wevibe`), and
+  `tools/validate_manifest.py` guards folder/domain consistency forever.
+
+## 0.7.1
+
+- **Fix**: brand images moved to `custom_components/lovense_wevibe/brand/` —
+  Home Assistant 2026.3+ serves custom-integration branding from that
+  subfolder («icon not available» is gone); the root copies remain for older
+  HA. `tools/generate_icons.py` now writes both locations.
+
+## 0.7.0 (breaking)
+
+- **BREAKING**: the integration folder/domain renamed `buttplug` →
+  `lovense_wevibe`. Entity IDs now start with `lovense_wevibe_*`, services
+  are `lovense_wevibe.vibrate_pattern` / `lovense_wevibe.vibrate_for`, and
+  the WebSocket endpoint is `/api/lovense_wevibe/ws`. Old config entries
+  must be removed and the devices re-added. Saved presets migrate
+  automatically from the old `.storage/buttplug` file, and the legacy
+  `/api/buttplug/ws` route stays registered for older clients.
+
+## 0.6.5
+
+- **Change**: display name is now **Lovense & WeVibe** (brand discoverability
+  in the Marketplace/HACS search); the internal domain stays `buttplug`.
+  Added «Not affiliated / Не аффилирована» disclaimers and a
+  [SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md) device list (59 models).
+
+## 0.6.4
+
+- **New**: the media player gained a power button (`TURN_OFF`) — one tap
+  powers the toy off completely.
+- **Cleanup (minimal UI)**: removed the «Pattern mode» select (the player
+  selects modes) and the «Stop» button (the player stops/pauses); the button
+  platform now only carries «Save preset».
+- **New**: the Lovelace editor card has optional sliders for pattern
+  intensity, speed and smoothness (`intensity` / `speed` / `smoothness`
+  entity ids in the card config).
+- **Analyst pass**: progress bar support in the player
+  (`media_position_updated_at`), the media library no longer lists the
+  internal «custom» mode, dead code removed, the unauthenticated WebSocket
+  endpoint documented, entity-stub fidelity fixed.
+
+## 0.6.3
+
+- **Fix**: pause now really pauses — outputs are zeroed (the toy goes quiet)
+  while the pattern phase freezes; resume continues from the same point.
+- **Fix**: next/previous with fewer than two saved presets now cycle the
+  built-in modes instead of doing nothing.
+- **Change**: at low player volume the secondary outputs (air, rotation,
+  oscillation) fall off quadratically and cut to zero below 10 % volume —
+  the volume knob now leads the whole toy.
+
+## 0.6.2
+
+- **Fix**: the media player now declares `PLAY_MEDIA`, so `play_media`
+  (sequence playback from cards/scripts) actually works.
+- **Change**: player volume is the **global power scale** — one knob scaling
+  vibration, air and rotation alike (pattern intensity stays its own entity).
+- **Change (minimal integration)**: removed the duplicated «Preset pattern»
+  select — the media player's library is the single source of presets.
+- **Change**: community-pattern import moved OUT of the integration into
+  [tools/import_community_pattern.py](tools/import_community_pattern.py) —
+  a standalone script that downloads funscript/CSV by URL and pushes it into
+  HA via the WebSocket API (sets the sequence text entity, presses Save).
+- **Change**: the Lovelace editor card now saves through the text entity +
+  save button; the import UI was removed from the card.
+
+## 0.6.1
+
+- **New**: `buttplug.import_pattern` service — imports community patterns as
+  named presets: Funscript JSON, CSV lines (`time,level`) or plain sequences;
+  0-100 values are scaled to 0-20. Named presets overwrite same-name entries;
+  unnamed ones are capped at 24.
+- **New**: Lovelace card `buttplug-pattern-editor` (vanilla JS, no build) —
+  tap/drag grid editor with play/save/import buttons driving the media player
+  and the import service (see `lovelace/README.md`).
+
+## 0.6.0
+
+- **New**: pattern playback as a native **media player** entity — play /
+  pause / stop, intensity as a volume slider, progress bar while a sequence
+  runs, next/previous preset, and a media browser listing saved presets and
+  built-in modes («Обзор мультимедиа» in the media card). Sliders, select
+  and player stay in sync through shared pattern listeners.
+
+## 0.5.1
+
+- **Fix (critical, names)**: entity names were still falling back to the
+  device name on HA 2026.x. The real lookup key is
+  `component.lovense_wevibe.entity.<platform_domain>.<translation_key>.name`
+  (platform domain: number/sensor/button/select/binary_sensor/switch/text),
+  confirmed against the installed HA source and verified with HA's own
+  `recursive_flatten`. The entity sections of en/ru translations are now
+  nested per platform (the flat legacy form is kept for older HA).
+  Regression tests + a real-HA preflight check were added.
+
+## 0.5.0
+
+- **New**: pattern preset library — «Save preset» button stores the current
+  sequence (auto-named Preset N, persisted in `.storage` across restarts),
+  a «Preset pattern» select loads it back, and the new «Random preset»
+  pattern mode cycles randomly through the saved presets.
+- **New**: `lovense_wevibe.vibrate_for` entity service — fixed level vibration with
+  an automatic stop after N minutes (sleep-safety timer).
+- **New**: battery sensor is always available, keeps the last known value
+  while the toy is off and restores it after HA restarts (charge tracking).
+- **Fix (critical)**: entity names now resolve on HA 2026.x — the entity
+  translations are duplicated under the domain key
+  (`component.lovense_wevibe.entity.buttplug.<key>.name`) which current HA expects;
+  the flat form is kept for older versions.
+- **Fix (critical)**: number entities were unavailable because the restore
+  API was renamed — migrated to `async_get_last_state()`.
+- **Fix**: the pattern-sequence text entity could become unavailable with an
+  empty sequence (real HA enforces a minimum length) — it now shows `0`.
+
+## 0.4.2
+
+- **Fix**: static sliders and patterns are now mutually exclusive — moving a
+  slider cancels the running pattern (and the «Pattern mode» select flips to
+  Off); starting a pattern cancels one-shot service patterns.
+- **Fix**: Stop / Power off reset every slider to 0 (pattern parameters to
+  their defaults) through stop listeners; works even when the device is
+  already unreachable.
+- **Fix**: disabling a pattern-output switch now stops that output
+  immediately (full off) and resets its slider, not just for future patterns.
+- **Fix**: sliders show sane defaults right away (0; rotation no longer sits
+  at −20; pattern params 10/1 s/50 %), so cards show values instead of dashes
+  after restarts.
+- **Fix**: entry titles are stripped of stray whitespace (`lvsEdge ` → `lvsEdge`).
+
+## 0.4.1
+
+- **New**: custom patterns — text entity «Pattern sequence» (e.g. `5,0,10`)
+  plus a «Custom» pattern mode that loops the sequence with the usual
+  speed/smoothness settings and per-output switches.
+- **New**: number sliders/pattern parameters restore their last values after
+  an HA restart (RestoreEntity).
+
+## 0.4.0
+
+- **New**: entity names are localized (RU/EN) via translation keys — sliders,
+  sensors, buttons, selects (incl. option states) and switches.
+- **New**: number sliders/pattern parameters show their current value in
+  entity cards (`native_value`), no more dashes after the first change.
+- **New**: the generated pattern loop drives every wave-capable output —
+  vibration, rotation, constriction (Max air pump), oscillation — scaled to
+  each feature's own range.
+- **New**: switch platform — per-output toggles («Vibration in pattern»,
+  «Rotation in pattern», «Air in pattern», «Oscillation in pattern») to
+  customize which outputs a pattern engages.
+
+## 0.3.5
+
+- **New**: single-characteristic UART compatibility — devices whose GATT
+  service and characteristic share one UUID (LVS-Gateway-style bridges, used
+  to control MuSE/LoveSpouse toys via BLE advertisement rebroadcast) now
+  connect and receive GATT-acked writes. After connecting to such a gateway,
+  the usual Lovense slider/preset/pattern entities drive the attached toys.
+
+## 0.3.4
+
+- **Fix**: Lovense discovery now also matches advertisements that carry only
+  GATT service UUIDs (union of the advertised list and the tx/rx map) — the
+  same set Intiface matches on. This covers older devices (e.g. Max) that do
+  not advertise a name or manufacturer data. Manifest gains 41
+  `service_uuid` matchers; after the first connect, the resolved service UUID
+  is added to the device's reconnect matchers.
+
+## 0.3.3
+
+- **New**: the generated patterns now also drive the rotation output on
+  devices that have one (Nora, Ridge, Velvo...): a phase-shifted sine wave
+  smoothly swings the direction between clockwise/counter-clockwise, capped
+  by the «Maximum level» option.
+
+## 0.3.2
+
+- **New**: per-device «Maximum level» option (options flow): caps sliders
+  (symmetric for rotation), the pattern generator's intensity, the
+  `vibrate_pattern` service and Buttplug-server commands. Applies on entry
+  reload after saving the option.
+- **New**: Russian localization (config flow, options flow, services).
+- **New**: integration branding images (icon/logo + @2x), generated by
+  `tools/generate_icons.py`.
+
+## 0.3.1
+
+- **Fix**: entry unload no longer crashes
+  (`TypeError: a coroutine was expected, got [None, None, None]`) — each
+  advertisement-callback cleanup is registered with `async_on_unload`
+  individually instead of through a lambda returning a list.
+- **Fix**: Lovense Preset select now only appears on models documented for it
+  (Lush, Hush, Ambi, Domi, Edge, Osci); others (e.g. Nora) answered `ER;`.
+- Config flow «no devices found» now shows how many connectable BLE devices
+  HA sees and their names — helps diagnose toys that are not advertising.
+
+## 0.3.0
+
+- **New**: connectivity binary sensor «Connected» (always available, so
+  automations can trigger on it turning off).
+- **New**: generated pattern engine — select «Pattern mode»
+  (Off/Wave/Pulse/Ramp/Random) + numbers «Pattern intensity», «Pattern speed»,
+  «Pattern smoothness» (0-100%, плавность переходов). Pure logic in
+  `patterns.py`, the device layer ticks it and writes levels to feature 0.
+
+## 0.2.6
+
+- **Fix**: platform setup reads runtime data from `hass.data[DATA_KEY]` (the
+  key used by `async_setup_entry`); after the DATA_KEY refactor the platforms
+  still read `hass.data[DOMAIN]`, which broke all four platforms
+  («Failed to set up the buttplug number/sensor/button/select platform»).
+  Regression tests now exercise every platform's `async_setup_entry`.
+
+## 0.2.5
+
+- **Fix**: service map handling for bleak 3.x, where
+  `BleakGATTServiceCollection.services` is keyed by int handles, not UUIDs
+  (crashed with `TypeError: expected string or bytes-like object, got 'int'`
+  after a successful connection). Resolution now uses `get_service(uuid)` and
+  a value-based `.uuid` search; UUID enumeration reads values instead of keys.
+- Connections now go through `bleak_retry_connector.establish_connection`
+  (the HA-recommended path): transient connect failures (proxy slots, stale
+  caches) are retried, and the wrapper warning disappears.
+- New brands: WeVibe 8-bit (13 models) and WeVibe Chorus/Sync 2 (3 models).
+
+## 0.2.4
+
+- **New brand**: WeVibe 8-bit (Melt, Moxie, Vector, Wand, Bond, Nelson,
+  Nova 2, Jive 2...) — 13 models, 8-bit speed packets (`speed+3` per motor +
+  status byte), same GATT service, no init exchange (port of `wevibe8bit.rs`).
+
+## 0.2.3
+
+- **Fix**: GATT service resolution now uses fresh discovery (`get_services()`)
+  instead of the client's cached service list, so stale caches (bleak 3.x /
+  ESPHome proxy) cannot hide the Lovense UART service.
+- **Fix**: Lovense 3rd-generation variable service UUIDs are resolved by pattern
+  (`XY300001-002Z-4bd4-bbd5-a6920e4c5653` → tx/rx derived), covering firmware
+  variants missing from the device-config table (STPIHKAL recommendation).
+- Service discovery is retried once after a short pause — freshly connected
+  devices behind proxies occasionally deliver their service list late.
+- Service discovery handles both bleak eras: <= 2.x `get_services()` and
+  3.x (no get_services, discovery inside connect(), `services` property that
+  may raise before discovery) — verified against installed bleak 3.1.0.
+- `ButtplugCoordinator` passes `config_entry` explicitly to
+  `DataUpdateCoordinator` (HA 2026.x made it a keyword-only recommended
+  parameter; omitting it logs a deprecation warning).
+- On failure the log now lists every discovered GATT service UUID
+  («no lovense UART service found; discovered services: [...]»).
+
+## 0.2.2
+
+- **Fix**: entity-service registration no longer imports `async_register_entity_service`
+  at module level (removed from `helpers.entity_platform` in HA 2025.5+). Registration
+  now happens in the sensor platform context through the `EntityPlatform` API with a
+  fallback for older HA. This fixes «Invalid handler specified» when adding the
+  integration on recent HA.
+- Version-sensitive annotation imports (`ConfigFlowResult`, `BluetoothServiceInfoBleak`)
+  moved under `TYPE_CHECKING`; flow class renamed to the standard `ConfigFlow`.
+- Added `tools/preflight.py` — imports every module (plus runtime checks) against the
+  running HA; verified clean against real Home Assistant 2026.11.2 (Python 3.14).
+- CI: added an `import-check` job installing the real `homeassistant` package.
+- Device command history (last 50 GATT exchanges) included in diagnostics.
+
+## 0.2.0
+
+- Multi-brand architecture: `ButtplugProtocol` interface, brand modules `lovense/`
+  and `wevibe/`, brand-agnostic `ButtplugDevice` connection layer.
+- WeVibe support: 16 models, binary nibble-packed protocol, GATT-ack writes,
+  name-based identification (port of `wevibe.rs`).
+- Config flow stores the detected brand; manifest includes WeVibe name matchers;
+  entity platforms adapt to protocol capabilities (no battery/power-off for WeVibe).
+- Generator generalized to `tools/extract_device_configs.py` → `device_configs.py`.
+
+## 0.1.0
+
+- Initial Lovense integration: discovery, DeviceType identification, all actuator
+  variants (single/dual/max/rotate/mply), strokers with FSetSite movement loop,
+  battery/model/firmware sensors, stop/power-off buttons, Preset select,
+  `vibrate_pattern` entity service, keepalive + reconnect, diagnostics.

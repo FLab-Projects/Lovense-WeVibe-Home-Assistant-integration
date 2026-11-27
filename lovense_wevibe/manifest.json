@@ -1,0 +1,255 @@
+{
+  "name": "Lovense & WeVibe",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth"
+  ],
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "requirements": [],
+  "version": "0.7.7",
+  "bluetooth": [
+    {
+      "local_name": "LVS-*"
+    },
+    {
+      "local_name": "LOVE-*"
+    },
+    {
+      "manufacturer_id": 620,
+      "manufacturer_data_start": [
+        255,
+        33
+      ]
+    },
+    {
+      "local_name": "Cougar"
+    },
+    {
+      "local_name": "4 Plus"
+    },
+    {
+      "local_name": "4_Plus"
+    },
+    {
+      "local_name": "4plus"
+    },
+    {
+      "local_name": "Bloom"
+    },
+    {
+      "local_name": "classic"
+    },
+    {
+      "local_name": "Classic"
+    },
+    {
+      "local_name": "Ditto"
+    },
+    {
+      "local_name": "Gala"
+    },
+    {
+      "local_name": "Jive"
+    },
+    {
+      "local_name": "Nova"
+    },
+    {
+      "local_name": "Pivot"
+    },
+    {
+      "local_name": "Rave"
+    },
+    {
+      "local_name": "Sync"
+    },
+    {
+      "local_name": "Verge"
+    },
+    {
+      "local_name": "Wish"
+    },
+    {
+      "local_name": "Melt"
+    },
+    {
+      "local_name": "Melt 2"
+    },
+    {
+      "local_name": "Moxie"
+    },
+    {
+      "local_name": "Vector"
+    },
+    {
+      "local_name": "Wand"
+    },
+    {
+      "local_name": "Wand 2"
+    },
+    {
+      "local_name": "Bond"
+    },
+    {
+      "local_name": "Nelson"
+    },
+    {
+      "local_name": "Nova2"
+    },
+    {
+      "local_name": "Nova_2"
+    },
+    {
+      "local_name": "Nova 2"
+    },
+    {
+      "local_name": "Jive 2"
+    },
+    {
+      "local_name": "Jive Lite"
+    },
+    {
+      "local_name": "Chorus"
+    },
+    {
+      "local_name": "skeena"
+    },
+    {
+      "local_name": "Sync 2"
+    },
+    {
+      "local_name": "Sync O"
+    },
+    {
+      "local_name": "Sync Lite"
+    },
+    {
+      "service_uuid": "0000fff0-0000-1000-8000-00805f9b34fb"
+    },
+    {
+      "service_uuid": "414e0001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "42300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "42410001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "43300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "43410001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "43420001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "45410001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "45420001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "45440001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "45460001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "45490001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "454c0001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "455a0001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "46300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "46530001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "48300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "4a300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "4c300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "4c410001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "4e300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "4f300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "4f430001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "50300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "50300001-0024-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "50300011-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "51300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "51420001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "52300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "53300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "53440001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "54300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "55300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "56300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "57300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "57440001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "58300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "5a300001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "5a300001-0024-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "5a410001-0023-4bd4-bbd5-a6920e4c5653"
+    },
+    {
+      "service_uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+    }
+  ],
+  "domain": "lovense_wevibe",
+  "documentation": "https://github.com/buttplug-ha/buttplug-ha",
+  "issue_tracker": "https://github.com/buttplug-ha/buttplug-ha/issues"
+}

@@ -28,8 +28,6 @@ Built on the [Buttplug](https://buttplug.io) protocol specification
   sequence, random preset), per-output switches («vibration in pattern»,
   «air in pattern»…), custom sequences as a text entity, and a preset library
   persisted across restarts.
-- **Editor card** (Lovelace): tap/drag grid editor with play/save buttons and
-  optional intensity/speed/smoothness sliders ([lovelace/](lovelace/)).
 - **Safety & automation**: `lovense_wevibe.vibrate_for` (vibrate N minutes, then
   auto-stop), «Connected» binary sensor for scenes («toy on → lights»),
   battery with last-known-value persistence for charge tracking.
@@ -92,9 +90,10 @@ and restart Home Assistant.
 
 ## Patterns and presets
 
-1. Draw a sequence with the [editor card](lovelace/README.md), type it into
-   the text entity, or import a community funscript with
-   [tools/import_community_pattern.py](tools/import_community_pattern.py).
+1. Load a built-in pattern from the catalog (100 original patterns),
+   type a sequence into the text entity, or import a community funscript:
+   `tools/import_community_pattern.py --list` / `--catalog "Wave 01"` /
+   `--url <funscript>` (see below).
 2. **Save preset** stores it (auto-named, persisted in `.storage`).
 3. The player plays it: media library, next/previous track, progress bar,
    pause freezes the position and silences the toy, resume continues.
@@ -105,6 +104,10 @@ and restart Home Assistant.
   (`pattern: "5,0,10"`, `step_time: 0.5`).
 - `lovense_wevibe.vibrate_for` — vibrate at `level` for `minutes`, then stop
   automatically (sleep-safety timer).
+
+The standalone [tools/import_community_pattern.py](tools/import_community_pattern.py)
+loads the built-in pattern pack (`--list`, `--catalog <name or number>`) and
+imports Funscript/CSV by URL (`--url`).
 
 ## Performance
 
@@ -132,6 +135,21 @@ recorder:
 
 Narrow it to specific entities (e.g. only the sliders) by listing
 `entities:` instead of `entity_globs:`.
+
+## Screenshots
+
+**Controls** — sliders, per-output pattern toggles and the pattern player:
+
+![Controls](images/controls.png)
+
+**Sensors** — battery with charge history, model, firmware, the «Connected»
+binary sensor:
+
+![Sensors](images/sensors.png)
+
+**Diagnostics** — resolved model and firmware version:
+
+![Diagnostics](images/diagnostic.png)
 
 ## Localization
 

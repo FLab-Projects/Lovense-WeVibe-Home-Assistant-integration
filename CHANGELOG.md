@@ -24,8 +24,13 @@ Patterns, rebuilt around one format and one library.
   pattern».
 - **Actions**: `play_pattern`, `import_pattern`, `export_pattern`,
   `delete_pattern` (`play_sequence` is gone — `play_pattern` takes sequences).
-- **WebSocket API** (`lovense_wevibe/patterns/*`) for the upcoming Pattern
-  Studio; changing the library and previewing on a toy need an admin.
+- **WebSocket API** (`lovense_wevibe/patterns/*`, `lovense_wevibe/toys`) used
+  by the Pattern Studio; open to every user, like the panel.
+- **Pattern Studio** (sidebar panel, all users): library with search, a
+  keyframe editor per track (add, drag, delete, exact values, transitions,
+  zoom, keyboard), save / duplicate / delete, and live preview on a toy with
+  a moving cursor; edits reach the toy without restarting. Plain web
+  component, no build step; RU/EN, follows the Home Assistant theme.
 - **Fix**: mode and library names were hard-coded in English.
 - Removed: `tools/import_community_pattern.py` (use the import step or
   action), the old pattern engine and preset storage.

@@ -14,7 +14,9 @@ custom_components/lovense_wevibe/
 ├── pattern_codec.py    импорт/экспорт: funscript, Lovense, CSV, коды обмена; генераторы
 ├── library.py          общая библиотека паттернов (.storage + встроенные + набор)
 ├── pattern_player.py   воспроизведение: тик 100 мс, интенсивность/темп/плавность, очередь
-├── websocket.py        WebSocket-команды библиотеки (для будущей студии)
+├── websocket.py        WebSocket-команды библиотеки и проверки на игрушке
+├── panel.py            регистрация панели Pattern Studio и раздача frontend/
+├── frontend/           pattern-studio.js — веб-компонент панели (без сборки)
 ├── server.py           Buttplug v4 сервер (отдельный порт, по желанию)
 └── *.py платформ       сущности — «окна» в состояние Toy и PatternPlayer
 ```

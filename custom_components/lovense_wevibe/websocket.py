@@ -1,7 +1,8 @@
 """WebSocket commands for the pattern library (used by the Pattern Studio).
 
-All commands use Home Assistant authentication. Changing the library and
-previewing on a toy require an administrator.
+All commands use Home Assistant authentication and are open to every user,
+like the Pattern Studio panel itself (toys can be controlled by any user
+through their entities anyway).
 """
 
 from __future__ import annotations
@@ -10,13 +11,14 @@ from typing import Any
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import device_registry as dr
 import voluptuous as vol
 
 from . import pattern_codec
-from .const import DOMAIN
+from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_TOY
 from .library import LibraryFullError, get_library
 from .pattern_model import Pattern, PatternError
-from .runtime import runtime_for_device
+from .runtime import ToyRuntime, runtime_for_device
 from .services import EXPORT_FORMATS, export
 from .toy import ToyNotConnectedError
 
@@ -32,7 +34,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_delete,
         ws_import,
         ws_export,
+        ws_toys,
         ws_preview,
+        ws_preview_stop,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -71,7 +75,6 @@ def ws_get(
         vol.Optional("pattern_id"): str,
     }
 )
-@websocket_api.require_admin
 @callback
 def ws_save(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -94,7 +97,6 @@ def ws_save(
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/patterns/delete", vol.Required("pattern_id"): str}
 )
-@websocket_api.require_admin
 @callback
 def ws_delete(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
@@ -159,30 +161,82 @@ def ws_export(
     connection.send_result(msg["id"], {"content": export(item.pattern, msg["format"])})
 
 
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/toys"})
+@callback
+def ws_toys(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Configured toys for the studio's toy picker."""
+    registry = dr.async_get(hass)
+    toys = []
+    for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+        if entry.data.get(CONF_ENTRY_TYPE) != ENTRY_TYPE_TOY:
+            continue
+        runtime: ToyRuntime = entry.runtime_data
+        toy = runtime.toy
+        device = registry.async_get_device_by_identifier((DOMAIN, toy.address), entry.entry_id)
+        if device is None or not runtime.player.supported:
+            continue
+        toys.append(
+            {
+                "device_id": device.id,
+                "name": device.name_by_user or device.name or toy.model_name,
+                "connected": toy.connected,
+                "tracks": sorted({output[0] for output in runtime.player.pattern_outputs()}),
+            }
+        )
+    connection.send_result(msg["id"], {"toys": toys})
+
+
 @websocket_api.websocket_command(
     {
         vol.Required("type"): f"{DOMAIN}/patterns/preview",
         vol.Required("device_id"): str,
         vol.Required("pattern"): dict,
+        vol.Optional("position_ms", default=0): vol.All(vol.Coerce(float), vol.Range(min=0)),
     }
 )
-@websocket_api.require_admin
 @callback
 def ws_preview(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Play an unsaved pattern on a toy for at most 30 seconds."""
+    """Play an unsaved pattern on a toy.
+
+    Sending it again (after an edit) continues from ``position_ms``; playback
+    stops 30 seconds after the last call.
+    """
     runtime = runtime_for_device(hass, msg["device_id"])
     if runtime is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
         return
     try:
         pattern = Pattern.from_dict(msg["pattern"])
-        runtime.player.async_play(pattern, minutes=MAX_PREVIEW_MINUTES)
+        runtime.player.async_play(pattern, minutes=MAX_PREVIEW_MINUTES, start_ms=msg["position_ms"])
     except PatternError as err:
         _pattern_error(connection, msg["id"], err)
         return
     except ToyNotConnectedError:
         connection.send_error(msg["id"], "not_connected", "the toy is not connected")
         return
+    connection.send_result(
+        msg["id"],
+        {
+            "tempo": runtime.player.tempo,
+            "intensity": runtime.player.intensity,
+            "duration_ms": pattern.duration_ms,
+            "position_ms": runtime.player.position_ms,
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/patterns/preview_stop", vol.Required("device_id"): str}
+)
+@websocket_api.async_response
+async def ws_preview_stop(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is not None:
+        await runtime.player.async_stop()
     connection.send_result(msg["id"])

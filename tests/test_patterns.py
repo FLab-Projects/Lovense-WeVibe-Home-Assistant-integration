@@ -463,3 +463,63 @@ async def test_options_flow_import(hass: HomeAssistant, radio: FakeRadio) -> Non
     assert result["reason"] == "pattern_imported"
     assert get_library(hass).find("flash") is not None
     assert not entry.runtime_data.player.playing  # importing never plays
+
+
+# -- Pattern Studio ------------------------------------------------------------------
+
+
+async def test_panel_registered_and_served(
+    hass: HomeAssistant, radio: FakeRadio, hass_client
+) -> None:
+    await setup_toy(hass, radio)
+    panels = hass.data["frontend_panels"]
+    panel = panels["pattern-studio"]
+    assert panel.require_admin is False
+    module_url = panel.config["_panel_custom"]["module_url"]
+    assert module_url.startswith(f"/{DOMAIN}_static/pattern-studio.js?v=")
+    client = await hass_client()
+    response = await client.get(module_url)
+    assert response.status == 200
+    assert "lovense-pattern-studio" in await response.text()
+
+
+async def test_studio_api_for_regular_users(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client, hass_read_only_access_token
+) -> None:
+    entry = await setup_toy(hass, radio)
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/toys"})
+    toys = (await client.receive_json())["result"]["toys"]
+    assert toys == [
+        {
+            "device_id": _device_id(hass),
+            "name": "Lovense Lush",
+            "connected": True,
+            "tracks": ["vibrate"],
+        }
+    ]
+
+    pattern = from_levels([10, 20], 500, name="Studio").to_dict()
+    await client.send_json_auto_id({"type": f"{DOMAIN}/patterns/save", "pattern": pattern})
+    assert (await client.receive_json())["success"]  # not admin-only
+
+    await client.send_json_auto_id(
+        {
+            "type": f"{DOMAIN}/patterns/preview",
+            "device_id": _device_id(hass),
+            "pattern": pattern,
+            "position_ms": 600,
+        }
+    )
+    result = (await client.receive_json())["result"]
+    assert result["position_ms"] == 600
+    assert result["duration_ms"] == 1000
+    player = entry.runtime_data.player
+    assert player.playing
+
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/preview_stop", "device_id": _device_id(hass)}
+    )
+    assert (await client.receive_json())["success"]
+    assert not player.playing

@@ -26,6 +26,7 @@ from .const import (
     ENTRY_TYPE_SERVER,
 )
 from .library import async_setup_library, get_library
+from .panel import async_setup_panel
 from .pattern_player import PatternPlayer
 from .runtime import ToyConfigEntry, ToyRuntime
 from .server import ButtplugServer
@@ -53,6 +54,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_setup_library(hass)
     async_setup_services(hass)
     async_setup_websocket(hass)
+    await async_setup_panel(hass)
     return True
 
 

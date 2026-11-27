@@ -140,6 +140,7 @@ class PatternPlayer:
         *,
         minutes: float | None = None,
         once: bool = False,
+        start_ms: float = 0.0,
     ) -> None:
         """Start a library item or an ad-hoc pattern from the beginning.
 
@@ -154,7 +155,7 @@ class PatternPlayer:
         if pattern.generator:
             pattern = pattern_codec.generate(pattern.generator, seed=random.getrandbits(32))
         self.pattern = pattern
-        self.position_ms = 0.0
+        self.position_ms = max(0.0, float(start_ms)) % pattern.duration_ms
         self.playing = True
         self.paused = False
         self._once = once

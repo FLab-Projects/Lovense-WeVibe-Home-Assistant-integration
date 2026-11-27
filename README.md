@@ -141,6 +141,20 @@ Pattern format v2 keeps keyframe tracks (`vibrate`, `rotate`, `constrict`,
 linear or ease interpolation — see
 [pattern_model.py](custom_components/lovense_wevibe/pattern_model.py).
 
+## Pattern Studio
+
+A sidebar panel installed with the integration (each user can hide it in
+their profile). Pick a pattern on the left; built-in ones are read-only —
+*Duplicate* makes your own copy.
+
+- Each track is a lane: click to add a point, drag to move it, double-click
+  (or Delete) to remove it, arrow keys nudge the selected point; set a point's
+  exact time, value and transition (line, smooth, step) below the lanes.
+- Choose a toy in the header and press *Preview*: the pattern plays from the
+  editor with a moving cursor; edits reach the toy half a second later without
+  restarting. Preview stops 30 seconds after the last change, when you leave
+  the page, or with *Stop*. The toy's maximum level always applies.
+
 ## Actions
 
 Toy actions target devices:

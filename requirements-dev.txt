@@ -1,5 +1,7 @@
 # Home Assistant + its test harness (pins HA, pytest and friends)
 pytest-homeassistant-custom-component
+# the frontend integration (the Pattern Studio panel depends on it)
+home-assistant-frontend
 # Bluetooth stack used by the bluetooth integration in tests
 aiousbwatcher
 bleak

@@ -1,76 +1,77 @@
-# Как добавить новый бренд
+# Участие в проекте
 
-Архитектура повторяет Buttplug-ядро: слой соединения (`device.py`,
-`ButtplugDevice`) бренд-агностичен и работает через интерфейс
-`protocols.ButtplugProtocol`; каждый бренд — отдельный модуль протокола.
-Источники для порта: репозиторий Buttplug (github.com/buttplugio/buttplug),
-`crates/buttplug_server/src/device/protocol_impl/`
-и `device-config/protocols/*.yml`.
+## Архитектура
 
-## Шаги
+```
+custom_components/lovense_wevibe/
+├── lovense/, wevibe/   протоколы брендов: чистая логика, без импорта HA (порт Buttplug)
+├── protocols.py        общий интерфейс ButtplugProtocol и Request (команда + проверка ответа)
+├── device_configs.py   таблицы моделей (генерируются из конфигов Buttplug)
+├── catalog.py          распознавание бренда по рекламе, описания моделей, фабрика протоколов
+├── connection.py       одна GATT-сессия: характеристики, уведомления, запись, запросы
+├── toy.py              жизненный цикл игрушки: подключения, идентификация, выходы
+├── pattern_player.py   программные паттерны, таймеры, пресеты
+├── server.py           Buttplug v4 сервер (отдельный порт, по желанию)
+└── *.py платформ       сущности — «окна» в состояние Toy и PatternPlayer
+```
 
-1. **Изучить Rust-протокол**: `protocol_impl/<brand>.rs` (кодирование команд,
-   идентификация, keepalive-стратегия) и YAML-конфиг (имена/спецификаторы,
-   GATT-сервисы, фичи моделей).
-2. **Модуль протокола** `custom_components/lovense_wevibe/<brand>/__init__.py`:
-   - наследоваться от `protocols.ButtplugProtocol`;
-   - `service_candidates()` — карта GATT-сервисов `{service: {tx, rx}}`;
-   - `set_output()`/`stop_all()` — байтовые команды;
-   - hooks возможностей: `battery_command()`, `power_off_command()`,
-     `preset_command()`, `keepalive_command()`, `identifies_device`,
-     `write_ack_mode`, `initialize_commands()`, `identify_commands()`,
-     `apply_identify_reply()`, `identify_fallback()`;
-   - принять `brand_config` (таблица из `device_configs.py`).
-3. **Генератор**: добавить имя бренда в `SUPPORTED_BRANDS` в
-   `tools/extract_device_configs.py` и перегенерировать
-   `custom_components/lovense_wevibe/device_configs.py`.
-4. **Обнаружение**: матчеры в `manifest.json` (секция `bluetooth`) и
-   `brand_for_advertisement()` в `config_flow.py`; матчеры реконнекта в
-   `__init__.py::_advertisement_matchers()`.
-5. **Тесты**: юнит-тесты протокола (зеркалить тесты Rust-ядра, если есть),
-   smoke-тест соединения с фейковым BleakClient (FakeServices в
-   `tests/conftest.py` — добавить GATT-сервисы бренда).
-6. **Проверка**: `.venv/bin/python -m pytest tests/ -q`,
-   `.venv/bin/ruff check custom_components/ tests/ tools/`,
-   `.venv-ha/bin/python tools/preflight.py`.
+Ключевые правила ядра:
 
-## Чего не умеет текущий слой соединения
+- **Запись создаётся без игрушки.** Модель определяется один раз в мастере
+  настройки и хранится в записи; если позже игрушка ответит другой моделью,
+  запись обновляется и перезагружается.
+- **Всё, что привязано к соединению, — задача сессии** (`_start_session_task`)
+  и отменяется при его потере. После обрыва выходы считаются выключенными,
+  и ничего не возобновляется само.
+- **Выходы идут через планировщик**: `async_set_level` (слайдеры, действия) и
+  `async_apply_output` (паттерны, Buttplug) складывают значения, а запись
+  уходит не чаще `MIN_WRITE_INTERVAL`, последнее значение побеждает.
+- **Запросы с ответом** (`Request`) сериализуются отдельно от записи и
+  принимают только ответ нужного формата.
 
-Эти механики нужны для части брендов и пока не реализованы:
+## Как добавить бренд
 
-- **GATT-read** (идентификация чтением характеристики, напр. Satisfyer
-  `RxBLEModel` 0x2A24): в `ButtplugDevice` есть только write+notify.
-- **Записи в разные характеристики** (напр. Satisfyer: init → `command`,
-  вибрация → `tx`): сейчас один tx-эндпоинт на устройство. Потребуется
-  расширить интерфейс протокола до команд вида `(char_uuid, data, ack)`.
-- **Keepalive-повтор последнего пакета с таймингом** (Satisfyer: каждые
-  500 мс): сейчас keepalive — одиночная команда (`keepalive_command()`).
-- **Идентификация по manufacturer data из рекламы** (Satisfyer: числовой
-  model ID в advertisement): конфиг-флоу сохраняет только бренд; данные
-  рекламы нужно читать через `bluetooth.async_last_service_info()` при
-  подключении.
+1. Изучите Rust-реализацию в [Buttplug](https://github.com/buttplugio/buttplug):
+   `crates/buttplug_server/src/device/protocol_impl/<brand>.rs` и
+   `device-config/protocols/<brand>.yml`.
+2. Создайте `custom_components/lovense_wevibe/<brand>/__init__.py` —
+   наследник `ButtplugProtocol`: `service_candidates()`, `set_output()`,
+   `stop_all()` и нужные хуки (`identify_request()`, `battery_request()`,
+   `keepalive_request()`, `power_off_command()`, `initialize_commands()`,
+   `write_ack_mode`).
+3. Добавьте бренд в `SUPPORTED_BRANDS` в `tools/extract_device_configs.py`
+   и перегенерируйте `device_configs.py`.
+4. Зарегистрируйте протокол и производителя в `catalog.py`, научите
+   `detect_brand()` узнавать бренд и добавьте матчеры в `manifest.json`.
+   Только характерные признаки: общие UUID (0xFFF0, Nordic UART) и общие имена
+   не годятся — `test_manifest_matchers_match_catalog` это проверяет.
+5. Тесты: юнит-тесты протокола и профиль игрушки в `tests/conftest.py`
+   (`ToyProfile` с GATT-сервисами бренда).
+
 ## Как безопасно добавить устройство или паттерн
 
-Любой вклад проходит через защитные тесты (`tests/test_guardrails.py`), которые
-CI гоняет автоматически:
+`tests/test_guardrails.py` проверяет то, что правят чаще всего:
 
-- **Новое устройство/вариант** — правки в
-  `custom_components/lovense_wevibe/device_configs.py` (или регенерация через
-  `tools/extract_device_configs.py`). Защита: `test_device_configs_wellformed`
-  проверяет буквы моделей, типы выходов, диапазоны, уникальность пар
-  (type, index) и форматы UUID сервисов.
-- **Новый паттерн в библиотеке** — `patterns/community_pack.json` (генерируется
-  `tools/generate_pattern_pack.py`). Защита: `test_pattern_pack_wellformed`
-  требует ровно 100 уникальных паттернов по 20 шагов в диапазоне 0-20.
-- **Правки протоколов** — `test_protocols_total_and_safe`: произвольные
-  значения не роняют кодировку, а невалидные комбинации (тип выхода не
-  подходит варианту) поднимают `LovenseProtocolError`, а не
-  ValueError/AttributeError.
-- **Сервисы** — `test_modern_service_handlers_dispatch_per_entity` фиксирует
-  контракт HA >= 2025.5 (обработчик вызывается как `func(entity, call)`).
-- **Хранилище пресетов** — `test_storage_roundtrip_and_legacy_migration`
-  защищает от потери пресетов и поломки миграции.
+- **модели** — структура таблиц, уникальность выходов, UUID, и что каждая
+  модель кодирует любое значение без падений;
+- **пак паттернов** `patterns/community_pack.json` — 100 уникальных паттернов
+  по 20 шагов в диапазоне 0–20.
 
-Перед PR локально: `pytest tests/`, `ruff check custom_components/ tests/
-tools/`, `tools/validate_manifest.py`, и при наличии реального HA —
-`tools/preflight.py`.
+## Перед PR
+
+```bash
+ruff check . && ruff format --check . && pytest
+```
+
+Тесты используют настоящий Home Assistant и имитацию радио (`FakeRadio`,
+`FakeClient`), поэтому железо не нужно. CI дополнительно гоняет hassfest и
+проверку HACS.
+
+## Чего пока не умеет слой соединения
+
+Нужно для части брендов (например, Satisfyer):
+
+- чтение GATT-характеристик для идентификации;
+- запись в разные характеристики (сейчас один tx на устройство);
+- периодический повтор последнего пакета как keepalive;
+- идентификация по manufacturer data из рекламы.

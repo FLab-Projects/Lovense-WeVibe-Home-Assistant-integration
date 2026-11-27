@@ -12,8 +12,8 @@ from __future__ import annotations
 
 import json
 import math
-import random
 from pathlib import Path
+import random
 
 STEPS = 20
 OUT = Path(__file__).resolve().parent.parent / "patterns" / "community_pack.json"
@@ -24,12 +24,11 @@ def _clip(level: float) -> int:
 
 
 def wave(seed: int, variant: int) -> list[int]:
-    period = 4 + (variant % 5) * 2          # 4..12 steps per cycle
-    amplitude = 6 + (variant * 3) % 15      # 6..20
+    period = 4 + (variant % 5) * 2  # 4..12 steps per cycle
+    amplitude = 6 + (variant * 3) % 15  # 6..20
     center = amplitude / 2 + (variant % 4)
     return [
-        _clip(center + math.sin(2 * math.pi * i / period) * amplitude / 2)
-        for i in range(STEPS)
+        _clip(center + math.sin(2 * math.pi * i / period) * amplitude / 2) for i in range(STEPS)
     ]
 
 
@@ -59,7 +58,7 @@ def tease(seed: int, variant: int) -> list[int]:
     rng = random.Random(f"tease-{seed}-{variant}")
     level = 10 + variant % 9
     out: list[int] = []
-    for i in range(STEPS):
+    for _step in range(STEPS):
         out.append(level if rng.random() < 0.35 else 0)
     return out
 
@@ -67,7 +66,9 @@ def tease(seed: int, variant: int) -> list[int]:
 def edge(seed: int, variant: int) -> list[int]:
     peak = 14 + variant % 7
     steps_up = 5 + variant % 6
-    return [_clip(peak * min(1.0, i / steps_up) * (0.6 if i % 6 == 5 else 1.0)) for i in range(STEPS)]
+    return [
+        _clip(peak * min(1.0, i / steps_up) * (0.6 if i % 6 == 5 else 1.0)) for i in range(STEPS)
+    ]
 
 
 def walk(seed: int, variant: int) -> list[int]:
@@ -122,13 +123,9 @@ def main() -> None:
         category, generator = CATEGORIES[index // 10]
         variant = index % 10
         levels = generator(index, variant)
-        patterns.append(
-            {"name": f"{category} {index + 1:02d}", "levels": levels}
-        )
+        patterns.append({"name": f"{category} {index + 1:02d}", "levels": levels})
     OUT.parent.mkdir(exist_ok=True)
-    OUT.write_text(
-        json.dumps({"version": 1, "patterns": patterns}, indent=2) + "\n"
-    )
+    OUT.write_text(json.dumps({"version": 1, "patterns": patterns}, indent=2) + "\n")
     print(f"wrote {OUT} ({len(patterns)} patterns)")
 
 

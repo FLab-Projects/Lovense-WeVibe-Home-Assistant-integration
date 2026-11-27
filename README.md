@@ -9,8 +9,8 @@ localization. No cloud, no phone app, everything stays in your network.
 
 
 > **Not affiliated with or endorsed by Lovense (Hytto Ltd.) or We-Vibe (Wow Tech Group).** Controls genuine, purchased devices; protocol knowledge from the open Buttplug project.
-Built on the [Buttplug](https://buttplug.io) protocol specification
-(BSD 3-Clause — see [LICENSE](LICENSE)).
+Built on the [Buttplug](https://buttplug.io) protocol work
+(BSD 3-Clause — see [NOTICE](NOTICE)).
 
 ## Features
 
@@ -20,7 +20,7 @@ Built on the [Buttplug](https://buttplug.io) protocol specification
 - **Direct control**: sliders for vibration / rotation / air (constriction),
   oscillation, stroker position — each with its own range and per-device
   «Maximum level» option.
-- **Pattern player** (`media_player`): play / pause / stop / power, intensity
+- **Pattern player** (`media_player`): play / pause / stop, intensity
   as volume (a global power scale: air and rotation fall off quadratically and
   cut out below 10 %), a progress bar, next/previous preset, and a built-in
   media library listing saved presets and wave/pulse/ramp/random/random-preset modes.
@@ -28,11 +28,16 @@ Built on the [Buttplug](https://buttplug.io) protocol specification
   sequence, random preset), per-output switches («vibration in pattern»,
   «air in pattern»…), custom sequences as a text entity, and a preset library
   persisted across restarts.
-- **Safety & automation**: `lovense_wevibe.vibrate_for` (vibrate N minutes, then
-  auto-stop), «Connected» binary sensor for scenes («toy on → lights»),
-  battery with last-known-value persistence for charge tracking.
-- **Multi-device**: any number of toys and entries; HA picks the best scanner
-  (proxy or adapter) per connection by RSSI.
+- **Safety first**: a per-toy maximum level that every control obeys,
+  `vibrate_for` with automatic stop, outputs stopped when Home Assistant
+  shuts down, and nothing ever resumes on its own after a reconnect.
+- **Works while the toy is off**: entities are created from the stored model
+  and become available as soon as the toy is switched on; reconnects are
+  automatic.
+- **Multi-device, multi-proxy**: any number of toys; Home Assistant routes each
+  connection through the best adapter or proxy with a free slot.
+- **Optional Buttplug server** for games and video-sync players (off by
+  default, local network only, optional token).
 
 ## Supported devices
 
@@ -43,12 +48,12 @@ table with per-device outputs is in
 
 ## Requirements
 
-- Home Assistant 2025.5+ (tested up to 2026.11).
+- Home Assistant 2026.10+ (Python 3.14).
 - A supported Lovense / We-Vibe device (tested with Lovense Nora and Max 2).
-- A Bluetooth radio visible to HA: built-in adapter or an **ESPHome Bluetooth
-  Proxy** (recommended — toys work through proxies).
-- For ESPHome proxies, **active scanning** is required so Lovense
-  advertisements are received reliably:
+- A Bluetooth radio visible to HA: a built-in adapter or an **ESPHome
+  Bluetooth Proxy** (recommended — place one near where the toy is used).
+- For ESPHome proxies, **active** mode is required (connections) and active
+  scanning helps Lovense advertisements arrive reliably:
 
 ```yaml
 esp32_ble_tracker:
@@ -56,8 +61,21 @@ esp32_ble_tracker:
     active: true
 bluetooth_proxy:
   active: true
-  cache_services: false
 ```
+
+### Several Bluetooth proxies
+
+Works out of the box: every connection attempt goes through the adapter or
+proxy that hears the toy best **and** has a free connection slot.
+
+- A BLE connection cannot roam. Carry the toy to another room and the link
+  stays on the first proxy until it drops; the integration then reconnects
+  through the nearest one, typically within a few seconds.
+- Each connected toy keeps **one connection slot** busy (ESPHome proxies have
+  3 by default, `connection_slots` raises it). When every proxy near the toy is
+  full, a repair issue tells you so.
+- ESP32 boards share one 2.4 GHz radio between Wi-Fi and Bluetooth; an
+  Ethernet proxy (e.g. Olimex ESP32-POE) is the most robust choice.
 
 ## Installation
 
@@ -80,13 +98,16 @@ and restart Home Assistant.
 
 | Platform | Entities |
 |---|---|
-| `number` | Vibration, Rotation, Air level, Oscillation (per feature), Position / Position time (strokers), Pattern intensity / speed / smoothness |
-| `media_player` | Pattern player (play/pause/stop/power, volume = power scale, media library) |
-| `sensor` | Battery, Model, Firmware |
+| `number` | Vibration, Rotation, Air level, Oscillation (per output), Position / Position move time (strokers), Pattern intensity / step time / smoothness |
+| `media_player` | Patterns (play/pause/stop, volume = power scale, media library) |
+| `button` | Stop, Power off, Save preset |
+| `sensor` | Battery (keeps the last value while the toy is off) |
 | `binary_sensor` | Connected |
-| `switch` | Per-output pattern participation (vibration / rotation / air / oscillation) |
+| `switch` | Which outputs take part in patterns (toys with several output types) |
 | `text` | Pattern sequence (e.g. `5,0,10,0`) |
-| `button` | Save preset |
+
+Model, model code and firmware are shown on the device page. Output sliders
+always start at 0 and return to 0 when the toy disconnects.
 
 ## Patterns and presets
 
@@ -98,43 +119,77 @@ and restart Home Assistant.
 3. The player plays it: media library, next/previous track, progress bar,
    pause freezes the position and silences the toy, resume continues.
 
-## Services
+## Actions
 
-- `lovense_wevibe.vibrate_pattern` — play a software pattern
-  (`pattern: "5,0,10"`, `step_time: 0.5`).
+All actions target toys by device:
+
+- `lovense_wevibe.stop` — stop every output and pattern.
 - `lovense_wevibe.vibrate_for` — vibrate at `level` for `minutes`, then stop
   automatically (sleep-safety timer).
+- `lovense_wevibe.play_sequence` — play `pattern: "5,0,10"` once with
+  `step_time` seconds per step, then stop.
+
+```yaml
+action: lovense_wevibe.vibrate_for
+data:
+  device_id: 0123456789abcdef0123456789abcdef
+  level: 8
+  minutes: 20
+```
 
 The standalone [tools/import_community_pattern.py](tools/import_community_pattern.py)
 loads the built-in pattern pack (`--list`, `--catalog <name or number>`) and
 imports Funscript/CSV by URL (`--url`).
 
+## Buttplug server (games, video sync)
+
+Buttplug clients — games with Buttplug support, script players — can control
+the toys connected to Home Assistant, exactly like Intiface Central:
+
+1. Settings → Devices & Services → Add Integration → **Lovense & WeVibe** →
+   *Enable the Buttplug server*.
+2. Point the client at `ws://<home-assistant-ip>:12345`.
+
+The server listens on **its own port**, never on Home Assistant's, so it is not
+reachable through Home Assistant Cloud or your reverse proxy. By default it
+accepts local-network clients only; the options can additionally require a
+secret token in the URL (the full URL is shown there). Every value obeys the
+toy's maximum level, and everything a client started is stopped when it
+disconnects. Buttplug itself has no authentication — keep it on a trusted
+network.
+
 ## Performance
 
-Idle load is negligible: one battery read per minute and one keep-alive
-packet per 30 s of silence per device (~0.1–0.3 % of one core, mostly BLE
-wait). The only user-controlled load is the pattern generator
-(1–5 writes/s at the fastest speed). The heavy part of a proxy is its own
-active scanning, not this integration.
+Idle load is negligible: one battery read per minute per connected toy,
+which doubles as the keep-alive. Output changes are coalesced: a burst of
+values (a fast slider, a game sending 60 updates per second) is sent at most
+20 times per second, latest value wins, so a proxy queue never builds up.
+Generated patterns send only changed levels. The heavy part of a proxy is its
+own active scanning, not this integration.
 
 ## Privacy
 
-To keep the activity log clean, exclude the integration from the logbook and
-recorder in `configuration.yaml` (HA-level filtering, works reliably):
+Home Assistant records every state change and may expose new entities to
+voice assistants. To keep the toys out of history and the logbook, exclude
+their entities (the defaults start with the model name, e.g.
+`number.lovense_lush_vibration`, `media_player.wevibe_bloom_patterns`):
 
 ```yaml
-logbook:
-  exclude:
-    entity_globs:
-      - lovense_wevibe.*
 recorder:
   exclude:
     entity_globs:
-      - lovense_wevibe.*
+      - "*.lovense_*"
+      - "*.wevibe_*"
+logbook:
+  exclude:
+    entity_globs:
+      - "*.lovense_*"
+      - "*.wevibe_*"
 ```
 
-Narrow it to specific entities (e.g. only the sliders) by listing
-`entities:` instead of `entity_globs:`.
+Adjust the globs if you renamed the devices. Also check *Settings → Voice
+assistants → Expose* and keep the toys out of areas and groups that broad
+automations target (e.g. "pause every media player").
 
 ## Screenshots
 
@@ -142,8 +197,7 @@ Narrow it to specific entities (e.g. only the sliders) by listing
 
 ![Controls](images/controls.png)
 
-**Sensors** — battery with charge history, model, firmware, the «Connected»
-binary sensor:
+**Sensors** — battery with charge history and the «Connected» binary sensor:
 
 ![Sensors](images/sensors.png)
 
@@ -159,24 +213,28 @@ user profile.
 
 ## Development
 
-- Unit/integration tests: `python3 -m venv .venv && .venv/bin/pip install -r
-  requirements-dev.txt && .venv/bin/python -m pytest tests/`
-- Preflight against a real Home Assistant install:
-  `python3 -m venv .venv-ha && .venv-ha/bin/pip install homeassistant==2026.11.2
-  bleak habluetooth && .venv-ha/bin/python tools/preflight.py`
-- `tools/validate_manifest.py` — manifest schema check.
-- See [CONTRIBUTING.md](CONTRIBUTING.md) for architecture details.
+Tests run against a real Home Assistant (pytest-homeassistant-custom-component)
+with a simulated radio:
+
+```bash
+python3.14 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check . && pytest
+```
+
+CI also runs hassfest and the HACS validation. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and how to add a brand.
 
 ## License & attribution
 
-BSD 3-Clause. Protocol knowledge and device tables are derived from
-[Buttplug](https://buttplug.io) (Nonpolynomial Labs LLC, BSD 3-Clause) — see
-[LICENSE](LICENSE).
+BSD 3-Clause. Protocol logic and device tables are derived from
+[Buttplug](https://buttplug.io) (© Nonpolynomial Labs, LLC, BSD 3-Clause) —
+see [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 ## Releasing via HACS
 
-1. Bump `version` in `custom_components/lovense_wevibe/manifest.json`.
-2. Update [CHANGELOG.md](CHANGELOG.md).
-3. Tag the commit and publish a GitHub release — the
-   [release workflow](.github/workflows/release.yml) builds and attaches the
-   zip automatically (`zip_release: true`, `filename` in [hacs.json](hacs.json)).
+1. Update [CHANGELOG.md](CHANGELOG.md).
+2. Publish a GitHub release tagged `vX.Y.Z` — the
+   [release workflow](.github/workflows/release.yml) stamps the version into
+   the manifest, builds `lovense_wevibe.zip` and attaches it
+   (`zip_release: true`, `filename` in [hacs.json](hacs.json)).

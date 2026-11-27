@@ -1,16 +1,14 @@
 """MuSE/LoveSpouse broadcast transmitter (DRAFT, uncompiled)."""
 
 import esphome.codegen as cg
-import esphome.config_validation as cv
 from esphome.components import number
+import esphome.config_validation as cv
 from esphome.const import CONF_ID
 
 DEPENDENCIES = ["esp32_ble"]
 
 muse_broadcaster_ns = cg.esphome_ns.namespace("muse_broadcaster")
-MuseBroadcaster = muse_broadcaster_ns.class_(
-    "MuseBroadcaster", cg.Component, number.Number
-)
+MuseBroadcaster = muse_broadcaster_ns.class_("MuseBroadcaster", cg.Component, number.Number)
 
 CONFIG_SCHEMA = number.NUMBER_SCHEMA.extend(
     {

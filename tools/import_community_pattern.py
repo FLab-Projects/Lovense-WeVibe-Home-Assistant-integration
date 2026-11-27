@@ -35,16 +35,13 @@ import asyncio
 # (the package __init__ needs homeassistant, this script runs standalone)
 import importlib.util
 import json
-import sys
 from pathlib import Path
+import sys
 
 import aiohttp
 
 _importers_path = (
-    Path(__file__).resolve().parent.parent
-    / "custom_components"
-    / "lovense_wevibe"
-    / "importers.py"
+    Path(__file__).resolve().parent.parent / "custom_components" / "lovense_wevibe" / "importers.py"
 )
 _importers_spec = importlib.util.spec_from_file_location(
     "lovense_wevibe_importers", _importers_path
@@ -60,7 +57,7 @@ async def load_payload(source: str, session: aiohttp.ClientSession) -> str:
         async with session.get(source, timeout=30) as response:
             response.raise_for_status()
             return await response.text()
-    return Path(source).read_text()
+    return await asyncio.to_thread(Path(source).read_text, encoding="utf-8")
 
 
 async def push_to_ha(
@@ -104,9 +101,7 @@ async def push_to_ha(
 def _load_catalog() -> list[dict]:
     pack = Path(__file__).resolve().parent.parent / "patterns" / "community_pack.json"
     if not pack.is_file():
-        raise SystemExit(
-            f"catalog not found: {pack} (run tools/generate_pattern_pack.py)"
-        )
+        raise SystemExit(f"catalog not found: {pack} (run tools/generate_pattern_pack.py)")
     return json.loads(pack.read_text())["patterns"]
 
 
@@ -121,9 +116,7 @@ def _resolve_catalog(selector: str) -> tuple[list[int], str]:
     for item in patterns:
         if item["name"].lower() == selector.lower():
             return item["levels"], item["name"]
-    raise SystemExit(
-        f"unknown catalog entry: {selector!r} (use --list to see the catalog)"
-    )
+    raise SystemExit(f"unknown catalog entry: {selector!r} (use --list to see the catalog)")
 
 
 def _require_ha_args(args: argparse.Namespace) -> None:
@@ -134,7 +127,8 @@ def _require_ha_args(args: argparse.Namespace) -> None:
     ]
     if missing:
         raise SystemExit(
-            "required for this operation: " + ", ".join(f"--{flag.replace('_', '-')}" for flag in missing)
+            "required for this operation: "
+            + ", ".join(f"--{flag.replace('_', '-')}" for flag in missing)
         )
 
 

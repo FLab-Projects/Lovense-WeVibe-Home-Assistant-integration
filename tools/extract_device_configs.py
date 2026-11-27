@@ -15,10 +15,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG_DIR = (
-    ROOT
-    / "buttplug-master/crates/buttplug_server_device_config/device-config/protocols"
-)
+CONFIG_DIR = ROOT / "buttplug-master/crates/buttplug_server_device_config/device-config/protocols"
 DST = ROOT / "custom_components/lovense_wevibe/device_configs.py"
 
 #: brands the integration supports (add new protocol modules here)

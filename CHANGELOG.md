@@ -1,6 +1,49 @@
 # Changelog
 
+## 0.8.0 (breaking: remove and re-add toys)
 
+Core rewrite: a reliable and safe base for the next features.
+
+- **Security**: the Buttplug server is now opt-in (its own config entry),
+  listens on its own port (default 12345, like Intiface) instead of Home
+  Assistant's HTTP port — so it is never reachable through Home Assistant
+  Cloud — accepts local-network clients only by default and can require a
+  secret token in the URL. The unauthenticated `/api/lovense_wevibe/ws` and
+  `/api/buttplug/ws` endpoints are gone.
+- **Setup without the toy**: the model is identified once in the config flow
+  (with a progress step) and stored; entities exist while the toy is off and
+  become available when it connects. No more endless "retrying setup".
+- **Discovery**: generic UUIDs (0xFFF0, Nordic UART) and generic WeVibe names
+  (Sync, Classic, Wish, Nova, Wand, Bond) no longer trigger discovery; the flow
+  aborts for unsupported devices; manual add can no longer create duplicates.
+- **Connections**: immediate reconnect on advertisement with backoff and a
+  retry timer; retries re-pick the best adapter/proxy; GATT service cache is
+  used (and cleared when stale); a repair issue when every proxy is out of
+  connection slots; per-connection tasks are cancelled with the link (fixes
+  stacked keepalive loops after fast reconnects).
+- **Commands**: outputs are coalesced (max 20 writes/s, latest value wins);
+  requests no longer block writes while a reply is awaited; replies are
+  matched to their request; Mply snapshots are batched.
+- **Fix**: dual-motor Lovense toys (Edge, Gemini, Dolce, …) now get the
+  documented `Vibrate1:N;` / `Vibrate2:N;` instead of `Vibrate:1:N;`.
+- **Fix**: Buttplug device indices stay stable for the whole session (a
+  disconnecting toy no longer shifts commands to another toy); malformed
+  messages are answered with errors instead of exceptions.
+- **Fix**: restored pattern settings now reach the pattern engine; the
+  stroker position entity no longer crashes on restore.
+- **Safety**: sliders start at 0 and reset on disconnect; patterns stop on
+  link loss and never resume by themselves; every toy is stopped when Home
+  Assistant shuts down.
+- **Actions**: `stop`, `vibrate_for`, `play_sequence` target devices and are
+  registered once (`vibrate_pattern` is now `play_sequence`).
+- **Entities**: new Stop and Power off buttons; the Model and Firmware sensors
+  are gone (shown on the device page); pattern output switches only for toys
+  with several output types; icons via icons.json.
+- **Housekeeping**: `entry.runtime_data`, push updates instead of a
+  coordinator, translated errors, redacted diagnostics (scanner, RSSI, last
+  error), presets in `.storage/lovense_wevibe.presets`, tests against a real
+  Home Assistant, hassfest + HACS validation in CI, release workflow that
+  actually attaches the zip, NOTICE with the Buttplug attribution.
 
 ## 0.7.6
 

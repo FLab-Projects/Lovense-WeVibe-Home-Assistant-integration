@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
 """Generate integration branding images (icon/logo with @2x variants).
 
-Home Assistant picks these up automatically:
-- HA < 2026.3: from the integration folder root;
-- HA >= 2026.3: from the integration's brand/ subfolder (written too).
+Home Assistant (2026.3+) serves them from the integration's brand/ folder:
 - icon.png       256x256   (integration list icon)
 - icon@2x.png    512x512   (retina icon)
 - logo.png       512x512   (integration page / brand card)
@@ -66,11 +64,10 @@ def _sine_points(x0, y0, width, amplitude, cycles, steps):
 def main() -> None:
     for filename, size in SIZES.items():
         image = _draw(size)
-        image.save(DST / filename)
         brand_dir = DST / "brand"
         brand_dir.mkdir(exist_ok=True)
         image.save(brand_dir / filename)
-        print(f"wrote {DST / filename} and {brand_dir / filename} ({size}x{size})")
+        print(f"wrote {brand_dir / filename} ({size}x{size})")
 
 
 if __name__ == "__main__":

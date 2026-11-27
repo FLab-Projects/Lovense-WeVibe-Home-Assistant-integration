@@ -502,3 +502,17 @@ async def test_number_ranges_respect_max_level(ble_env):
     assert r_entity.native_max_value == 8
     intensity = next(d for k, o, d in plan if k == "pattern_intensity")
     assert intensity.native_max_value == 8
+
+
+def test_fake_ble_device_survives_linux_connected_check(ble_env):
+    """GitHub CI runs on Linux, where bleak_retry_connector inspects
+    device.details before connecting — the fake must answer gracefully."""
+    import asyncio
+
+    from bleak_retry_connector import bluez
+
+    from conftest import FakeBLEDevice
+
+    device = FakeBLEDevice()
+    # the check short-circuits on a details dict without "path" (no D-Bus)
+    assert asyncio.run(bluez.get_connected_devices(device)) == []

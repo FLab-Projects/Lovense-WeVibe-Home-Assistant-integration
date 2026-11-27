@@ -761,6 +761,11 @@ class FakeBLEDevice:
 
     address = "AA:BB:CC:DD:EE:FF"
 
+    def __init__(self) -> None:
+        # bleak_retry_connector's Linux connected-device check reads
+        # device.details; a plain dict without "path" makes it return [].
+        self.details: dict = {}
+
 
 @pytest.fixture
 def ble_env(monkeypatch):

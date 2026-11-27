@@ -4,13 +4,23 @@ on:
   release:
     types: [published]
 
+permissions:
+  contents: write
+
 jobs:
   release:
-    name: Build and attach release zip
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build integration zip (hacs.json filename)
-        uses: hacs/action@main
-        with:
-          category: integration
+      - name: Stamp the release version into the manifest
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          jq --arg v "$version" '.version = $v' custom_components/lovense_wevibe/manifest.json > manifest.tmp
+          mv manifest.tmp custom_components/lovense_wevibe/manifest.json
+      - name: Build lovense_wevibe.zip (see hacs.json)
+        working-directory: custom_components/lovense_wevibe
+        run: zip -r "$GITHUB_WORKSPACE/lovense_wevibe.zip" . -x "__pycache__/*"
+      - name: Attach the zip to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" lovense_wevibe.zip --clobber

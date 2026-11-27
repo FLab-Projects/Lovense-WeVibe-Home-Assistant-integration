@@ -29,6 +29,8 @@ jobs:
         with:
           python-version: "3.13"
       - name: Install real Home Assistant (with HAOS-style extras)
-        run: pip install homeassistant aiousbwatcher aiohasupervisor serialx
+        # bleak is a HA dependency at runtime, but pip does not pull it as a
+        # transitive dependency of the homeassistant wheel.
+        run: pip install homeassistant bleak bleak-retry-connector habluetooth aiousbwatcher aiohasupervisor serialx
       - name: Import every module against real HA
         run: python tools/preflight.py

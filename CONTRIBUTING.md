@@ -49,3 +49,28 @@
   model ID в advertisement): конфиг-флоу сохраняет только бренд; данные
   рекламы нужно читать через `bluetooth.async_last_service_info()` при
   подключении.
+## Как безопасно добавить устройство или паттерн
+
+Любой вклад проходит через защитные тесты (`tests/test_guardrails.py`), которые
+CI гоняет автоматически:
+
+- **Новое устройство/вариант** — правки в
+  `custom_components/lovense_wevibe/device_configs.py` (или регенерация через
+  `tools/extract_device_configs.py`). Защита: `test_device_configs_wellformed`
+  проверяет буквы моделей, типы выходов, диапазоны, уникальность пар
+  (type, index) и форматы UUID сервисов.
+- **Новый паттерн в библиотеке** — `patterns/community_pack.json` (генерируется
+  `tools/generate_pattern_pack.py`). Защита: `test_pattern_pack_wellformed`
+  требует ровно 100 уникальных паттернов по 20 шагов в диапазоне 0-20.
+- **Правки протоколов** — `test_protocols_total_and_safe`: произвольные
+  значения не роняют кодировку, а невалидные комбинации (тип выхода не
+  подходит варианту) поднимают `LovenseProtocolError`, а не
+  ValueError/AttributeError.
+- **Сервисы** — `test_modern_service_handlers_dispatch_per_entity` фиксирует
+  контракт HA >= 2025.5 (обработчик вызывается как `func(entity, call)`).
+- **Хранилище пресетов** — `test_storage_roundtrip_and_legacy_migration`
+  защищает от потери пресетов и поломки миграции.
+
+Перед PR локально: `pytest tests/`, `ruff check custom_components/ tests/
+tools/`, `tools/validate_manifest.py`, и при наличии реального HA —
+`tools/preflight.py`.

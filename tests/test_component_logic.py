@@ -510,7 +510,6 @@ def test_fake_ble_device_survives_linux_connected_check(ble_env):
     import asyncio
 
     from bleak_retry_connector import bluez
-
     from conftest import FakeBLEDevice
 
     device = FakeBLEDevice()

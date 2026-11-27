@@ -27,7 +27,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          # Home Assistant 2026.10+ requires Python >= 3.14
+          python-version: "3.14"
       - name: Install real Home Assistant (with HAOS-style extras)
         # bleak is a HA dependency at runtime, but pip does not pull it as a
         # transitive dependency of the homeassistant wheel.

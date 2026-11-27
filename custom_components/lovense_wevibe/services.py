@@ -1,28 +1,57 @@
-"""Actions (services) targeting toys by device."""
+"""Actions: control toys and manage the pattern library."""
 
 from __future__ import annotations
 
-from homeassistant.config_entries import ConfigEntryState
+import json
+import logging
+from typing import Any
+
+import aiohttp
 from homeassistant.const import ATTR_DEVICE_ID
-from homeassistant.core import HomeAssistant, ServiceCall, callback
-from homeassistant.exceptions import ServiceValidationError
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import voluptuous as vol
 
-from .const import CONF_ENTRY_TYPE, DEFAULT_PATTERN_STEP, DOMAIN, ENTRY_TYPE_TOY
+from . import pattern_codec
+from .const import DOMAIN
 from .entity import not_connected_error
-from .runtime import ToyRuntime
-from .text import parse_sequence
+from .library import MAX_USER_PATTERNS, LibraryFullError, LibraryItem, get_library
+from .pattern_model import Pattern, PatternError
+from .runtime import ToyRuntime, runtime_for_device
 from .toy import ToyNotConnectedError
+
+_LOGGER = logging.getLogger(__name__)
 
 SERVICE_STOP = "stop"
 SERVICE_VIBRATE_FOR = "vibrate_for"
-SERVICE_PLAY_SEQUENCE = "play_sequence"
+SERVICE_PLAY_PATTERN = "play_pattern"
+SERVICE_IMPORT_PATTERN = "import_pattern"
+SERVICE_EXPORT_PATTERN = "export_pattern"
+SERVICE_DELETE_PATTERN = "delete_pattern"
 
 ATTR_LEVEL = "level"
 ATTR_MINUTES = "minutes"
 ATTR_PATTERN = "pattern"
-ATTR_STEP_TIME = "step_time"
+ATTR_INTENSITY = "intensity"
+ATTR_TEMPO = "tempo"
+ATTR_LOOP = "loop"
+ATTR_URL = "url"
+ATTR_CONTENT = "content"
+ATTR_NAME = "name"
+ATTR_FILENAME = "filename"
+ATTR_FUNSCRIPT_MODE = "funscript_mode"
+ATTR_FORMAT = "format"
+
+FETCH_TIMEOUT = 15
+EXPORT_FORMATS = ("share_code", "json", "funscript", "lovense")
 
 _DEVICES = {vol.Required(ATTR_DEVICE_ID): vol.All(cv.ensure_list, [cv.string])}
 
@@ -34,42 +63,104 @@ VIBRATE_FOR_SCHEMA = vol.Schema(
         vol.Required(ATTR_MINUTES): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=720)),
     }
 )
-PLAY_SEQUENCE_SCHEMA = vol.Schema(
+PLAY_PATTERN_SCHEMA = vol.Schema(
     {
         **_DEVICES,
         vol.Required(ATTR_PATTERN): cv.string,
-        vol.Optional(ATTR_STEP_TIME, default=DEFAULT_PATTERN_STEP): vol.All(
-            vol.Coerce(float), vol.Range(min=0.1, max=30)
-        ),
+        vol.Optional(ATTR_INTENSITY): vol.All(vol.Coerce(float), vol.Range(min=5, max=100)),
+        vol.Optional(ATTR_TEMPO): vol.All(vol.Coerce(float), vol.Range(min=25, max=400)),
+        vol.Optional(ATTR_MINUTES): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=720)),
+        vol.Optional(ATTR_LOOP): cv.boolean,
     }
 )
+IMPORT_PATTERN_SCHEMA = vol.Schema(
+    vol.All(
+        {
+            vol.Exclusive(ATTR_URL, "source"): cv.url,
+            vol.Exclusive(ATTR_CONTENT, "source"): cv.string,
+            vol.Optional(ATTR_NAME): vol.All(cv.string, vol.Length(min=1, max=60)),
+            vol.Optional(ATTR_FILENAME): cv.string,
+            vol.Optional(ATTR_FUNSCRIPT_MODE): vol.In(("speed", "position")),
+        },
+        cv.has_at_least_one_key(ATTR_URL, ATTR_CONTENT),
+    )
+)
+EXPORT_PATTERN_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_PATTERN): cv.string,
+        vol.Optional(ATTR_FORMAT, default="share_code"): vol.In(EXPORT_FORMATS),
+    }
+)
+DELETE_PATTERN_SCHEMA = vol.Schema({vol.Required(ATTR_PATTERN): cv.string})
+
+
+def _error(key: str, **placeholders: str) -> ServiceValidationError:
+    return ServiceValidationError(
+        translation_domain=DOMAIN, translation_key=key, translation_placeholders=placeholders
+    )
 
 
 def _runtimes(hass: HomeAssistant, call: ServiceCall) -> list[ToyRuntime]:
     """Loaded toys for the call's device ids."""
-    registry = dr.async_get(hass)
     runtimes: list[ToyRuntime] = []
     for device_id in call.data[ATTR_DEVICE_ID]:
-        device = registry.async_get(device_id)
-        runtime = None
-        if device is not None:
-            for entry_id in device.config_entries:
-                entry = hass.config_entries.async_get_entry(entry_id)
-                if (
-                    entry is not None
-                    and entry.domain == DOMAIN
-                    and entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_TOY
-                    and entry.state is ConfigEntryState.LOADED
-                ):
-                    runtime = entry.runtime_data
-        if runtime is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="device_not_found",
-                translation_placeholders={"device_id": device_id},
-            )
+        if (runtime := runtime_for_device(hass, device_id)) is None:
+            raise _error("device_not_found", device_id=device_id)
         runtimes.append(runtime)
     return runtimes
+
+
+def resolve_pattern(hass: HomeAssistant, reference: str) -> LibraryItem | Pattern:
+    """A library item by id or name, else an inline pattern (code, JSON, "5,10,0")."""
+    if (item := get_library(hass).find(reference)) is not None:
+        return item
+    try:
+        return pattern_codec.parse(reference)
+    except PatternError as err:
+        raise _error("unknown_pattern", pattern=reference[:60]) from err
+
+
+def export(pattern: Pattern, export_format: str) -> str:
+    if export_format == "share_code":
+        return pattern_codec.encode_share_code(pattern)
+    if export_format == "json":
+        return json.dumps(pattern.to_dict(), ensure_ascii=False)
+    if export_format == "funscript":
+        return json.dumps(pattern_codec.to_funscript(pattern))
+    lovense = pattern_codec.to_lovense(pattern)
+    return lovense["rule"] + lovense["strength"]
+
+
+async def async_fetch(hass: HomeAssistant, url: str) -> tuple[str, str]:
+    """Download a pattern file; returns (text, file name)."""
+    session = async_get_clientsession(hass)
+    try:
+        async with session.get(url, timeout=aiohttp.ClientTimeout(total=FETCH_TIMEOUT)) as response:
+            response.raise_for_status()
+            declared = response.headers.get("Content-Length", "0")
+            if declared.isdigit() and int(declared) > pattern_codec.MAX_INPUT_BYTES:
+                raise _error("pattern_too_large")
+            data = await response.content.read(pattern_codec.MAX_INPUT_BYTES + 1)
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="download_failed",
+            translation_placeholders={"error": str(err) or type(err).__name__},
+        ) from err
+    if len(data) > pattern_codec.MAX_INPUT_BYTES:
+        raise _error("pattern_too_large")
+    return data.decode("utf-8", errors="replace"), url.rsplit("/", 1)[-1].split("?", 1)[0]
+
+
+def save_imported(hass: HomeAssistant, pattern: Pattern) -> LibraryItem:
+    try:
+        return get_library(hass).async_save(pattern)
+    except LibraryFullError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="library_full",
+            translation_placeholders={"limit": str(MAX_USER_PATTERNS)},
+        ) from err
 
 
 @callback
@@ -89,25 +180,70 @@ def async_setup_services(hass: HomeAssistant) -> None:
             except ToyNotConnectedError as err:
                 raise not_connected_error(err) from err
 
-    async def _play_sequence(call: ServiceCall) -> None:
-        try:
-            levels = parse_sequence(call.data[ATTR_PATTERN])
-        except ValueError as err:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="invalid_pattern",
-                translation_placeholders={"pattern": call.data[ATTR_PATTERN]},
-            ) from err
+    async def _play_pattern(call: ServiceCall) -> None:
+        target = resolve_pattern(hass, call.data[ATTR_PATTERN])
+        loop = call.data.get(ATTR_LOOP)
         for runtime in _runtimes(hass, call):
+            player = runtime.player
+            if ATTR_INTENSITY in call.data:
+                player.async_set_intensity(call.data[ATTR_INTENSITY])
+            if ATTR_TEMPO in call.data:
+                player.async_set_tempo(call.data[ATTR_TEMPO])
             try:
-                runtime.player.async_play_sequence(levels, call.data[ATTR_STEP_TIME])
+                player.async_play(target, minutes=call.data.get(ATTR_MINUTES), once=loop is False)
             except ToyNotConnectedError as err:
                 raise not_connected_error(err) from err
 
-    hass.services.async_register(DOMAIN, SERVICE_STOP, _stop, schema=STOP_SCHEMA)
-    hass.services.async_register(
-        DOMAIN, SERVICE_VIBRATE_FOR, _vibrate_for, schema=VIBRATE_FOR_SCHEMA
+    async def _import_pattern(call: ServiceCall) -> ServiceResponse:
+        filename = call.data.get(ATTR_FILENAME)
+        if ATTR_URL in call.data:
+            content, fetched_name = await async_fetch(hass, call.data[ATTR_URL])
+            filename = filename or fetched_name
+        else:
+            content = call.data[ATTR_CONTENT]
+        try:
+            pattern = pattern_codec.parse(
+                content,
+                filename=filename,
+                name=call.data.get(ATTR_NAME),
+                funscript_mode=call.data.get(ATTR_FUNSCRIPT_MODE),
+            )
+        except PatternError as err:
+            raise _error("invalid_pattern_file", error=str(err)) from err
+        item = save_imported(hass, pattern)
+        return {"id": item.id, **item.summary()}
+
+    async def _export_pattern(call: ServiceCall) -> ServiceResponse:
+        target = resolve_pattern(hass, call.data[ATTR_PATTERN])
+        pattern = target.pattern if isinstance(target, LibraryItem) else target
+        return {
+            "format": call.data[ATTR_FORMAT],
+            "content": export(pattern, call.data[ATTR_FORMAT]),
+        }
+
+    async def _delete_pattern(call: ServiceCall) -> None:
+        library = get_library(hass)
+        item = library.find(call.data[ATTR_PATTERN])
+        if item is None or not item.editable:
+            raise _error("pattern_not_deletable", pattern=call.data[ATTR_PATTERN])
+        library.async_delete(item.id)
+
+    register: Any = hass.services.async_register
+    register(DOMAIN, SERVICE_STOP, _stop, schema=STOP_SCHEMA)
+    register(DOMAIN, SERVICE_VIBRATE_FOR, _vibrate_for, schema=VIBRATE_FOR_SCHEMA)
+    register(DOMAIN, SERVICE_PLAY_PATTERN, _play_pattern, schema=PLAY_PATTERN_SCHEMA)
+    register(
+        DOMAIN,
+        SERVICE_IMPORT_PATTERN,
+        _import_pattern,
+        schema=IMPORT_PATTERN_SCHEMA,
+        supports_response=SupportsResponse.OPTIONAL,
     )
-    hass.services.async_register(
-        DOMAIN, SERVICE_PLAY_SEQUENCE, _play_sequence, schema=PLAY_SEQUENCE_SCHEMA
+    register(
+        DOMAIN,
+        SERVICE_EXPORT_PATTERN,
+        _export_pattern,
+        schema=EXPORT_PATTERN_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
     )
+    register(DOMAIN, SERVICE_DELETE_PATTERN, _delete_pattern, schema=DELETE_PATTERN_SCHEMA)

@@ -60,7 +60,7 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     runtime = entry.runtime_data
-    types = sorted({kind for kind, _index, _high in runtime.player.pattern_outputs()})
+    types = sorted({output[0] for output in runtime.player.pattern_outputs()})
     if len(types) < 2:
         return  # a single output type always takes part
     async_add_entities(

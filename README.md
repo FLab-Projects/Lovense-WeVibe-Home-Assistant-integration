@@ -4,7 +4,7 @@
 
 Home Assistant integration that controls Bluetooth toys (Lovense, WeVibe)
 through local Bluetooth adapters **and ESPHome Bluetooth proxies** — with a
-native pattern player, a preset library, safety timers and full RU/EN
+native pattern player, a shared pattern library, safety timers and full RU/EN
 localization. No cloud, no phone app, everything stays in your network.
 
 
@@ -20,14 +20,14 @@ Built on the [Buttplug](https://buttplug.io) protocol work
 - **Direct control**: sliders for vibration / rotation / air (constriction),
   oscillation, stroker position — each with its own range and per-device
   «Maximum level» option.
-- **Pattern player** (`media_player`): play / pause / stop, intensity
-  as volume (a global power scale: air and rotation fall off quadratically and
-  cut out below 10 %), a progress bar, next/previous preset, and a built-in
-  media library listing saved presets and wave/pulse/ramp/random/random-preset modes.
-- **Patterns**: generated modes (wave, pulse, ramp, random walk, custom
-  sequence, random preset), per-output switches («vibration in pattern»,
-  «air in pattern»…), custom sequences as a text entity, and a preset library
-  persisted across restarts.
+- **Pattern library** shared by all toys: 4 generated patterns, a pack of 100
+  originals and your own — imported from funscript, Lovense patterns, CSV,
+  share codes, or typed as `5,10,0`. Pick one with the «Pattern» select or the
+  media library; one pattern plays on any toy (tracks for vibration, rotation,
+  air, oscillation, scaled to each toy).
+- **Pattern player** (`media_player`): play / pause / stop, volume as overall
+  power, intensity / tempo / smoothness, next/previous, shuffle, repeat
+  (one = loop, all = through the folder), progress bar.
 - **Safety first**: a per-toy maximum level that every control obeys,
   `vibrate_for` with automatic stop, outputs stopped when Home Assistant
   shuts down, and nothing ever resumes on its own after a reconnect.
@@ -98,9 +98,10 @@ and restart Home Assistant.
 
 | Platform | Entities |
 |---|---|
-| `number` | Vibration, Rotation, Air level, Oscillation (per output), Position / Position move time (strokers), Pattern intensity / step time / smoothness |
-| `media_player` | Patterns (play/pause/stop, volume = power scale, media library) |
-| `button` | Stop, Power off, Save preset |
+| `number` | Vibration, Rotation, Air level, Oscillation (per output), Position / Position move time (strokers), Pattern intensity / tempo / smoothness |
+| `select` | Pattern (choosing one plays it) |
+| `media_player` | Patterns (play/pause/stop, volume = power scale, shuffle/repeat, media library) |
+| `button` | Stop, Power off, Save pattern |
 | `sensor` | Battery (keeps the last value while the toy is off) |
 | `binary_sensor` | Connected |
 | `switch` | Which outputs take part in patterns (toys with several output types) |
@@ -109,37 +110,63 @@ and restart Home Assistant.
 Model, model code and firmware are shown on the device page. Output sliders
 always start at 0 and return to 0 when the toy disconnects.
 
-## Patterns and presets
+## Patterns
 
-1. Load a built-in pattern from the catalog (100 original patterns),
-   type a sequence into the text entity, or import a community funscript:
-   `tools/import_community_pattern.py --list` / `--catalog "Wave 01"` /
-   `--url <funscript>` (see below).
-2. **Save preset** stores it (auto-named, persisted in `.storage`).
-3. The player plays it: media library, next/previous track, progress bar,
-   pause freezes the position and silences the toy, resume continues.
+One library serves every toy, in three folders: **My patterns**,
+**Generated** (wave, pulse, ramp, random) and the **Pattern pack** (100
+originals). Built-in names follow the Home Assistant server language.
+
+- **Play**: the «Pattern» select, the media library, or `play_pattern`.
+- **Shape it live**: intensity (gain), tempo (playback speed) and smoothness;
+  the toy's maximum level always applies on top.
+- **Make your own**: type levels into «Pattern sequence» and press
+  «Save pattern».
+- **Import**: device page → *Configure* → *Import a pattern* (upload a file or
+  paste a link), or the `import_pattern` action. Importing never starts
+  playback.
+
+Supported formats (detected automatically):
+
+| Format | Notes |
+|---|---|
+| Funscript (`.funscript`) | intensity from stroke **speed** (vibrators) or **position** (strokers, pumps); `*.twist.funscript` becomes rotation |
+| Lovense Pattern | `V:1;F:v,r;S:100#20;10;5` (as one string, or JSON with `rule`/`strength`) |
+| Lovense PatternV2 | JSON with `actions: [{ts, pos}]` |
+| CSV | `time_ms,value` rows or one value per row (0-1, 0-20 or 0-100) |
+| Sequence | `5,10,0` — levels 0-20, 0.5 s per step at 100 % tempo |
+| Share code | `LWP1:…` from `export_pattern`, or the integration's JSON |
+
+Pattern format v2 keeps keyframe tracks (`vibrate`, `rotate`, `constrict`,
+`oscillate`, or per motor such as `vibrate:1`) with values 0-1 and step,
+linear or ease interpolation — see
+[pattern_model.py](custom_components/lovense_wevibe/pattern_model.py).
 
 ## Actions
 
-All actions target toys by device:
+Toy actions target devices:
 
+- `lovense_wevibe.play_pattern` — a library pattern (name or id), a share
+  code, a Lovense pattern or `5,10,0`; optional `intensity`, `tempo`,
+  `minutes` (automatic stop) and `loop: false` (play once).
+- `lovense_wevibe.vibrate_for` — vibrate at `level` for `minutes`, then stop.
 - `lovense_wevibe.stop` — stop every output and pattern.
-- `lovense_wevibe.vibrate_for` — vibrate at `level` for `minutes`, then stop
-  automatically (sleep-safety timer).
-- `lovense_wevibe.play_sequence` — play `pattern: "5,0,10"` once with
-  `step_time` seconds per step, then stop.
+
+Library actions:
+
+- `lovense_wevibe.import_pattern` — from `url` or `content`; returns the new
+  pattern's id and name.
+- `lovense_wevibe.export_pattern` — `share_code`, `json`, `funscript` or
+  `lovense`; returns the content.
+- `lovense_wevibe.delete_pattern` — remove one of your patterns.
 
 ```yaml
-action: lovense_wevibe.vibrate_for
+action: lovense_wevibe.play_pattern
 data:
   device_id: 0123456789abcdef0123456789abcdef
-  level: 8
+  pattern: Wave
+  intensity: 60
   minutes: 20
 ```
-
-The standalone [tools/import_community_pattern.py](tools/import_community_pattern.py)
-loads the built-in pattern pack (`--list`, `--catalog <name or number>`) and
-imports Funscript/CSV by URL (`--url`).
 
 ## Buttplug server (games, video sync)
 

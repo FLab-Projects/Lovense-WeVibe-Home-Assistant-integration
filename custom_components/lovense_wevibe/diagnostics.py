@@ -11,6 +11,7 @@ from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 
 from .const import CONF_ENTRY_TYPE, CONF_TOKEN, ENTRY_TYPE_SERVER
+from .library import CATEGORIES
 from .runtime import ToyRuntime
 
 TO_REDACT = {CONF_ADDRESS, CONF_TOKEN, "address", "unique_id", "title"}
@@ -55,8 +56,15 @@ async def async_get_config_entry_diagnostics(
         "definition": toy.definition,
         "gatt_history": list(toy.history),
     }
+    player = runtime.player
     data["patterns"] = {
-        "mode": runtime.player.mode,
-        "presets": len(runtime.player.presets),
+        "playing": player.playing,
+        "pattern": player.title,
+        "intensity": player.intensity,
+        "tempo": player.tempo,
+        "smoothness": player.smoothness,
+        "repeat": player.repeat,
+        "shuffle": player.shuffle,
+        "library": {category: len(player.library.items(category)) for category in CATEGORIES},
     }
     return data

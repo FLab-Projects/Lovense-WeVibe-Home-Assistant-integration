@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .entity import ToyEntity, not_connected_error
-from .pattern_player import DEFAULT_INTENSITY, DEFAULT_SMOOTHNESS, DEFAULT_SPEED
+from .pattern_player import DEFAULT_INTENSITY, DEFAULT_SMOOTHNESS, DEFAULT_TEMPO
 from .protocols import ButtplugProtocolError
 from .runtime import ToyConfigEntry, ToyRuntime
 from .toy import ToyNotConnectedError
@@ -116,7 +116,7 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
         values = {
             "position_time": self.toy.position_time_s,
             "pattern_intensity": player.intensity,
-            "pattern_speed": player.speed,
+            "pattern_tempo": player.tempo,
             "pattern_smoothness": player.smoothness,
         }
         return values[self._key]
@@ -137,8 +137,8 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
             self.toy.position_time_s = value
         elif self._key == "pattern_intensity":
             self.player.async_set_intensity(value)
-        elif self._key == "pattern_speed":
-            self.player.async_set_speed(value)
+        elif self._key == "pattern_tempo":
+            self.player.async_set_tempo(value)
         else:
             self.player.async_set_smoothness(value)
 
@@ -169,24 +169,24 @@ def build_entities(runtime: ToyRuntime) -> list[NumberEntity]:
         )
 
     if runtime.player.supported:
-        max_level = runtime.player.max_vibrate_level() or 20
         entities += [
             ToySettingNumber(
                 runtime,
                 "pattern_intensity",
-                minimum=1,
-                maximum=max_level,
-                step=1,
-                default=min(DEFAULT_INTENSITY, max_level),
+                minimum=5,
+                maximum=100,
+                step=5,
+                default=DEFAULT_INTENSITY,
+                unit=PERCENTAGE,
             ),
             ToySettingNumber(
                 runtime,
-                "pattern_speed",
-                minimum=0.2,
-                maximum=5.0,
-                step=0.1,
-                default=DEFAULT_SPEED,
-                unit=UnitOfTime.SECONDS,
+                "pattern_tempo",
+                minimum=25,
+                maximum=400,
+                step=5,
+                default=DEFAULT_TEMPO,
+                unit=PERCENTAGE,
             ),
             ToySettingNumber(
                 runtime,

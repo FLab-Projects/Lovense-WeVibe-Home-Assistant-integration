@@ -24,14 +24,14 @@ from .const import (
     DEFAULT_SERVER_PORT,
     DOMAIN,
     ENTRY_TYPE_SERVER,
-    ENTRY_TYPE_TOY,
 )
+from .library import async_setup_library, get_library
 from .pattern_player import PatternPlayer
 from .runtime import ToyConfigEntry, ToyRuntime
 from .server import ButtplugServer
 from .services import async_setup_services
-from .storage import async_setup_preset_store, get_preset_store
 from .toy import Toy
+from .websocket import async_setup_websocket
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ PLATFORMS: list[Platform] = [
     Platform.BUTTON,
     Platform.MEDIA_PLAYER,
     Platform.NUMBER,
+    Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
     Platform.TEXT,
@@ -49,8 +50,9 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    await async_setup_preset_store(hass)
+    await async_setup_library(hass)
     async_setup_services(hass)
+    async_setup_websocket(hass)
     return True
 
 
@@ -73,11 +75,6 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    if entry.data.get(CONF_ENTRY_TYPE, ENTRY_TYPE_TOY) == ENTRY_TYPE_TOY:
-        get_preset_store(hass).async_remove(entry.entry_id)
-
-
 # -- toys ---------------------------------------------------------------------------
 
 
@@ -91,10 +88,7 @@ async def _async_setup_toy(hass: HomeAssistant, entry: ToyConfigEntry) -> bool:
         adv_name=entry.data.get(CONF_ADV_NAME),
         max_level=int(entry.options.get(CONF_MAX_LEVEL, DEFAULT_MAX_LEVEL)),
     )
-    player = PatternPlayer(hass, toy)
-    store = get_preset_store(hass)
-    player.async_load_presets(store.presets(entry.entry_id))
-    player.on_presets_changed = lambda: store.async_set(entry.entry_id, player.presets)
+    player = PatternPlayer(hass, toy, get_library(hass))
     toy.on_identified = _identified_handler(hass, entry, toy)
     entry.runtime_data = ToyRuntime(toy=toy, player=player)
 

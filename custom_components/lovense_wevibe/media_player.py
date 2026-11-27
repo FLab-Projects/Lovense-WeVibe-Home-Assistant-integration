@@ -1,7 +1,8 @@
-"""Media player: pattern playback with an app-like card.
+"""Media player: the pattern library with an app-like card.
 
-Play/pause/stop, volume as overall power, next/previous preset, a progress
-bar for sequence modes and a media browser with presets and built-in modes.
+Play/pause/stop, volume as overall power, next/previous within the current
+category, shuffle and repeat (one = loop the pattern, all = go through the
+category), a progress bar, and a media browser with the library folders.
 """
 
 from __future__ import annotations
@@ -24,17 +25,17 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .entity import ToyEntity, not_connected_error
-from .pattern_player import BUILTIN_MODES
+from .library import CATEGORIES, CATEGORY_USER
 from .runtime import ToyConfigEntry, ToyRuntime
-from .text import parse_sequence
 from .toy import ToyNotConnectedError
 
 PARALLEL_UPDATES = 0
 
-_MEDIA_PRESET = "preset:"
-_MEDIA_MODE = "mode:"
-_BROWSABLE_MODES = (*BUILTIN_MODES, "random_preset")
-_MODE_TITLES = {mode: mode.replace("_", " ").title() for mode in (*_BROWSABLE_MODES, "custom")}
+_ROOT = "library"
+_FOLDER = "category:"
+
+_REPEAT_TO_HA = {"off": RepeatMode.OFF, "one": RepeatMode.ONE, "all": RepeatMode.ALL}
+_REPEAT_FROM_HA = {value: key for key, value in _REPEAT_TO_HA.items()}
 
 
 class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
@@ -42,7 +43,6 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
 
     _attr_translation_key = "pattern_player"
     _attr_media_content_type = MediaType.MUSIC
-    _attr_repeat = RepeatMode.ALL
     _attr_supported_features = (
         MediaPlayerEntityFeature.PLAY
         | MediaPlayerEntityFeature.PAUSE
@@ -51,12 +51,18 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         | MediaPlayerEntityFeature.VOLUME_SET
         | MediaPlayerEntityFeature.PREVIOUS_TRACK
         | MediaPlayerEntityFeature.NEXT_TRACK
+        | MediaPlayerEntityFeature.SHUFFLE_SET
+        | MediaPlayerEntityFeature.REPEAT_SET
         | MediaPlayerEntityFeature.BROWSE_MEDIA
     )
 
     def __init__(self, runtime: ToyRuntime) -> None:
         super().__init__(runtime, "pattern_player")
-        self._last_mode = "off"
+        self._position_updated_at = dt_util.utcnow()
+        self.player.on_position_reset = self._mark_position
+
+    @callback
+    def _mark_position(self) -> None:
         self._position_updated_at = dt_util.utcnow()
 
     @property
@@ -67,16 +73,23 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
 
     @property
     def media_title(self) -> str | None:
-        mode = self.player.mode
-        if mode == "off":
-            return None
-        if mode == "custom" and self.player.current_preset:
-            return self.player.current_preset
-        return _MODE_TITLES.get(mode, mode)
+        return self.player.title
+
+    @property
+    def media_content_id(self) -> str | None:
+        return self.player.item.id if self.player.item else None
 
     @property
     def volume_level(self) -> float:
         return self.toy.power_scale
+
+    @property
+    def shuffle(self) -> bool:
+        return self.player.shuffle
+
+    @property
+    def repeat(self) -> RepeatMode:
+        return _REPEAT_TO_HA[self.player.repeat]
 
     @property
     def media_position(self) -> float | None:
@@ -90,23 +103,10 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
     def media_duration(self) -> float | None:
         return self.player.duration_s
 
-    @callback
-    def _async_toy_updated(self) -> None:
-        if self.player.mode != self._last_mode:
-            self._last_mode = self.player.mode
-            self._position_updated_at = dt_util.utcnow()
-        super()._async_toy_updated()
-
     # -- controls ---------------------------------------------------------------
 
     async def async_media_play(self) -> None:
-        try:
-            if self.player.playing:
-                self.player.async_set_paused(False)
-            else:
-                self.player.async_set_mode("custom" if self.player.custom_levels else "wave")
-        except ToyNotConnectedError as err:
-            raise not_connected_error(err) from err
+        self._guard(self.player.async_play_default)
 
     async def async_media_pause(self) -> None:
         self.player.async_set_paused(True)
@@ -118,77 +118,83 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         self.toy.async_set_power_scale(volume)
 
     async def async_media_next_track(self) -> None:
-        self._skip(1)
+        self._guard(lambda: self.player.async_skip(1))
 
     async def async_media_previous_track(self) -> None:
-        self._skip(-1)
+        self._guard(lambda: self.player.async_skip(-1))
 
-    def _skip(self, direction: int) -> None:
-        try:
-            self.player.async_skip(direction)
-        except ToyNotConnectedError as err:
-            raise not_connected_error(err) from err
+    async def async_set_shuffle(self, shuffle: bool) -> None:
+        self.player.async_set_shuffle(shuffle)
+
+    async def async_set_repeat(self, repeat: RepeatMode) -> None:
+        self.player.async_set_repeat(_REPEAT_FROM_HA[repeat])
 
     async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
+        item = self.player.library.find(media_id)
+        if item is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="unknown_pattern",
+                translation_placeholders={"pattern": media_id},
+            )
+        self._guard(lambda: self.player.async_play(item))
+
+    def _guard(self, action: Any) -> None:
         try:
-            if media_id.startswith(_MEDIA_PRESET):
-                if not self.player.async_play_preset(media_id.removeprefix(_MEDIA_PRESET)):
-                    raise _unknown_media(media_id)
-            elif media_id.startswith(_MEDIA_MODE):
-                mode = media_id.removeprefix(_MEDIA_MODE)
-                if mode not in _BROWSABLE_MODES:
-                    raise _unknown_media(media_id)
-                self.player.async_set_mode(mode)
-            else:
-                # a raw sequence such as "5,10,0"
-                try:
-                    levels = parse_sequence(media_id)
-                except ValueError as err:
-                    raise _unknown_media(media_id) from err
-                self.player.async_set_custom_levels(levels)
-                self.player.current_preset = None
-                self.player.async_set_mode("custom")
+            action()
         except ToyNotConnectedError as err:
             raise not_connected_error(err) from err
+
+    # -- library ------------------------------------------------------------------
 
     async def async_browse_media(
         self, media_content_type: str | None = None, media_content_id: str | None = None
     ) -> BrowseMedia:
-        children = [
-            _media_item(name, f"{_MEDIA_PRESET}{name}") for name in self.player.preset_names()
-        ]
-        children += [
-            _media_item(_MODE_TITLES[mode], f"{_MEDIA_MODE}{mode}") for mode in _BROWSABLE_MODES
+        library = self.player.library
+        if media_content_id and media_content_id.startswith(_FOLDER):
+            category = media_content_id.removeprefix(_FOLDER)
+            return BrowseMedia(
+                title=library.label("pattern_category", category, category),
+                media_class=MediaClass.DIRECTORY,
+                media_content_type=MediaType.MUSIC,
+                media_content_id=media_content_id,
+                can_play=False,
+                can_expand=True,
+                children_media_class=MediaClass.MUSIC,
+                children=[
+                    BrowseMedia(
+                        title=item.name,
+                        media_class=MediaClass.MUSIC,
+                        media_content_type=MediaType.MUSIC,
+                        media_content_id=item.id,
+                        can_play=True,
+                        can_expand=False,
+                    )
+                    for item in library.items(category)
+                ],
+            )
+        folders = [
+            BrowseMedia(
+                title=library.label("pattern_category", category, category),
+                media_class=MediaClass.DIRECTORY,
+                media_content_type=MediaType.MUSIC,
+                media_content_id=f"{_FOLDER}{category}",
+                can_play=False,
+                can_expand=True,
+            )
+            for category in CATEGORIES
+            if category != CATEGORY_USER or library.items(CATEGORY_USER)
         ]
         return BrowseMedia(
-            title="Patterns",
+            title=library.label("pattern_category", "library", "Patterns"),
             media_class=MediaClass.DIRECTORY,
             media_content_type=MediaType.MUSIC,
-            media_content_id="patterns",
+            media_content_id=_ROOT,
             can_play=False,
             can_expand=True,
-            children=children,
-            children_media_class=MediaClass.MUSIC,
+            children=folders,
+            children_media_class=MediaClass.DIRECTORY,
         )
-
-
-def _media_item(title: str, media_id: str) -> BrowseMedia:
-    return BrowseMedia(
-        title=title,
-        media_class=MediaClass.MUSIC,
-        media_content_type=MediaType.MUSIC,
-        media_content_id=media_id,
-        can_play=True,
-        can_expand=False,
-    )
-
-
-def _unknown_media(media_id: str) -> ServiceValidationError:
-    return ServiceValidationError(
-        translation_domain=DOMAIN,
-        translation_key="unknown_media",
-        translation_placeholders={"media_id": media_id},
-    )
 
 
 async def async_setup_entry(

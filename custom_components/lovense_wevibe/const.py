@@ -48,11 +48,6 @@ MIN_WRITE_INTERVAL: Final = 0.05
 #: stroker movement loop tick
 MOVEMENT_TICK: Final = 0.1
 
-# -- patterns ------------------------------------------------------------------
-
-DEFAULT_PATTERN_STEP: Final = 0.5
-MAX_PRESETS: Final = 24
-
 # -- signals -------------------------------------------------------------------
 
 #: dispatcher signal sent when a toy connects or disconnects

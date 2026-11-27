@@ -50,18 +50,56 @@
   "options": {
     "step": {
       "init": {
+        "title": "Игрушка",
+        "menu_options": {
+          "settings": "Настройки",
+          "import_pattern": "Импорт паттерна"
+        }
+      },
+      "settings": {
         "title": "Настройки",
-        "description": "Адрес сервера с токеном: {url}",
         "data": {
-          "max_level": "Максимальный уровень",
-          "port": "Порт",
-          "local_only": "Принимать только клиентов из локальной сети",
-          "require_token": "Требовать секретный токен в адресе"
+          "max_level": "Максимальный уровень"
         },
         "data_description": {
           "max_level": "Верхний предел (1–20) для слайдеров, паттернов, действий и Buttplug-клиентов."
         }
+      },
+      "import_pattern": {
+        "title": "Импорт паттерна",
+        "description": "Загрузите файл или вставьте ссылку. Поддерживаются funscript, паттерны Lovense, CSV, последовательности вида 5,10,0, коды обмена и наш JSON. Паттерн попадёт в общую библиотеку всех игрушек. {error}",
+        "data": {
+          "file": "Файл",
+          "url": "Ссылка",
+          "name": "Название",
+          "funscript_mode": "Интенсивность из funscript"
+        },
+        "data_description": {
+          "name": "Необязательно; иначе берётся из имени файла.",
+          "funscript_mode": "Скорость подходит вибраторам, позиция — строкерам и помпам."
+        }
+      },
+      "import_confirm": {
+        "title": "Сохранить «{name}»?",
+        "description": "Длина {duration} с, дорожки: {tracks}, ключевых точек: {keyframes}, пик {peak} %. Ничего не заиграет, пока вы не выберете паттерн."
+      },
+      "server": {
+        "title": "Buttplug-сервер",
+        "description": "Адрес сервера с токеном: {url}",
+        "data": {
+          "port": "Порт",
+          "local_only": "Принимать только клиентов из локальной сети",
+          "require_token": "Требовать секретный токен в адресе"
+        }
       }
+    },
+    "error": {
+      "no_source": "Выберите файл или укажите ссылку.",
+      "invalid_pattern_file": "Интеграция не распознала паттерн в этом файле.",
+      "download_failed": "Не удалось скачать файл по ссылке."
+    },
+    "abort": {
+      "pattern_imported": "«{name}» добавлен в библиотеку паттернов."
     }
   },
   "entity": {
@@ -77,8 +115,8 @@
       "power_off": {
         "name": "Выключить"
       },
-      "save_preset": {
-        "name": "Сохранить пресет"
+      "save_pattern": {
+        "name": "Сохранить паттерн"
       }
     },
     "media_player": {
@@ -108,11 +146,11 @@
       "pattern_intensity": {
         "name": "Интенсивность паттерна"
       },
-      "pattern_speed": {
-        "name": "Шаг паттерна"
-      },
       "pattern_smoothness": {
         "name": "Плавность паттерна"
+      },
+      "pattern_tempo": {
+        "name": "Темп паттерна"
       }
     },
     "switch": {
@@ -133,6 +171,11 @@
       "pattern_sequence": {
         "name": "Последовательность паттерна"
       }
+    },
+    "select": {
+      "pattern": {
+        "name": "Паттерн"
+      }
     }
   },
   "exceptions": {
@@ -148,11 +191,23 @@
     "empty_sequence": {
       "message": "Последовательность паттерна пуста"
     },
-    "preset_limit": {
-      "message": "Достигнут предел пресетов ({limit}); чтобы заменить пресет, используйте существующее имя"
+    "unknown_pattern": {
+      "message": "Паттерна «{pattern}» нет в библиотеке, и это не корректный паттерн"
     },
-    "unknown_media": {
-      "message": "Неизвестный паттерн {media_id}"
+    "pattern_not_deletable": {
+      "message": "«{pattern}» — не ваш паттерн"
+    },
+    "invalid_pattern_file": {
+      "message": "Паттерн не поддерживается: {error}"
+    },
+    "pattern_too_large": {
+      "message": "Файл паттерна больше 2 МБ"
+    },
+    "download_failed": {
+      "message": "Не удалось скачать паттерн: {error}"
+    },
+    "library_full": {
+      "message": "Библиотека паттернов заполнена ({limit} шт.); сначала удалите лишние"
     },
     "port_in_use": {
       "message": "Не удалось открыть порт {port}: {error}"
@@ -193,9 +248,9 @@
         }
       }
     },
-    "play_sequence": {
-      "name": "Проиграть последовательность",
-      "description": "Один раз проигрывает последовательность уровней вибрации и останавливается.",
+    "play_pattern": {
+      "name": "Проиграть паттерн",
+      "description": "Проигрывает паттерн из библиотеки (по названию или id), код обмена или последовательность вида 5,10,0.",
       "fields": {
         "device_id": {
           "name": "Игрушки",
@@ -203,12 +258,125 @@
         },
         "pattern": {
           "name": "Паттерн",
-          "description": "Уровни 0–20 через запятую, например 5,0,10,0."
+          "description": "Название или id из библиотеки, код обмена, паттерн Lovense или уровни 0–20."
         },
-        "step_time": {
-          "name": "Шаг",
-          "description": "Секунд на шаг."
+        "intensity": {
+          "name": "Интенсивность",
+          "description": "Интенсивность паттерна в процентах."
+        },
+        "tempo": {
+          "name": "Темп",
+          "description": "Скорость воспроизведения в процентах."
+        },
+        "minutes": {
+          "name": "Минуты",
+          "description": "Остановить автоматически через это время."
+        },
+        "loop": {
+          "name": "Повтор",
+          "description": "Выключите, чтобы проиграть паттерн один раз."
         }
+      }
+    },
+    "import_pattern": {
+      "name": "Импорт паттерна",
+      "description": "Добавляет паттерн в библиотеку по ссылке или из текста.",
+      "fields": {
+        "url": {
+          "name": "Ссылка",
+          "description": "Адрес файла funscript, Lovense, CSV или JSON."
+        },
+        "content": {
+          "name": "Содержимое",
+          "description": "Сам паттерн (вместо ссылки)."
+        },
+        "name": {
+          "name": "Название",
+          "description": "Название в библиотеке."
+        },
+        "filename": {
+          "name": "Имя файла",
+          "description": "Помогает определить формат (например, *.twist.funscript — вращение)."
+        },
+        "funscript_mode": {
+          "name": "Интенсивность из funscript",
+          "description": "Скорость подходит вибраторам, позиция — строкерам и помпам."
+        }
+      }
+    },
+    "export_pattern": {
+      "name": "Экспорт паттерна",
+      "description": "Возвращает паттерн как код обмена, JSON, funscript или паттерн Lovense.",
+      "fields": {
+        "pattern": {
+          "name": "Паттерн",
+          "description": "Название или id из библиотеки."
+        },
+        "format": {
+          "name": "Формат",
+          "description": "Формат экспорта."
+        }
+      }
+    },
+    "delete_pattern": {
+      "name": "Удалить паттерн",
+      "description": "Удаляет один из ваших паттернов из библиотеки.",
+      "fields": {
+        "pattern": {
+          "name": "Паттерн",
+          "description": "Название или id из библиотеки."
+        }
+      }
+    }
+  },
+  "selector": {
+    "pattern_generator": {
+      "options": {
+        "wave": "Волна",
+        "pulse": "Пульс",
+        "ramp": "Пила",
+        "random": "Случайный"
+      }
+    },
+    "pack_category": {
+      "options": {
+        "wave": "Волна",
+        "pulse": "Пульс",
+        "ramp": "Пила",
+        "swell": "Нарастание",
+        "tease": "Дразнилка",
+        "edge": "На грани",
+        "drift": "Дрейф",
+        "combo": "Комбо",
+        "stairs": "Ступени",
+        "ambient": "Фон"
+      }
+    },
+    "pattern_category": {
+      "options": {
+        "library": "Паттерны",
+        "user": "Мои паттерны",
+        "generated": "Генерируемые",
+        "pack": "Набор паттернов"
+      }
+    },
+    "pattern_name": {
+      "options": {
+        "my_pattern": "Мой паттерн"
+      }
+    },
+    "funscript_mode": {
+      "options": {
+        "speed": "По скорости движения",
+        "position": "По позиции"
+      }
+    },
+    "export_format": {
+      "options": {
+        "share_code": "Код обмена",
+        "json": "JSON",
+        "funscript": "Funscript",
+        "lovense": "Паттерн Lovense"
       }
     }
   }

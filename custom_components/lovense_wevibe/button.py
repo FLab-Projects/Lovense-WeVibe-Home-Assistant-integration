@@ -1,4 +1,4 @@
-"""Buttons: stop, power off, save preset."""
+"""Buttons: stop, power off, save the typed sequence as a pattern."""
 
 from __future__ import annotations
 
@@ -7,9 +7,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DOMAIN, MAX_PRESETS
+from .const import DOMAIN
 from .entity import ToyEntity, not_connected_error
-from .pattern_player import PresetLimitError
+from .library import MAX_USER_PATTERNS, LibraryFullError
+from .pattern_model import from_levels
+from .pattern_player import SEQUENCE_STEP_MS
 from .runtime import ToyConfigEntry, ToyRuntime
 from .toy import ToyNotConnectedError
 
@@ -44,13 +46,13 @@ class PowerOffButton(ToyEntity, ButtonEntity):
             raise not_connected_error(err) from err
 
 
-class SavePresetButton(ToyEntity, ButtonEntity):
-    """Save the current pattern sequence as a preset."""
+class SavePatternButton(ToyEntity, ButtonEntity):
+    """Save the typed pattern sequence into the library."""
 
-    _attr_translation_key = "save_preset"
+    _attr_translation_key = "save_pattern"
 
     def __init__(self, runtime: ToyRuntime) -> None:
-        super().__init__(runtime, "save_preset")
+        super().__init__(runtime, "save_pattern")
 
     @property
     def available(self) -> bool:
@@ -61,14 +63,19 @@ class SavePresetButton(ToyEntity, ButtonEntity):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="empty_sequence"
             )
+        library = self.player.library
+        name = library.label("pattern_name", "my_pattern", "My pattern")
+        pattern = from_levels(self.player.custom_levels, SEQUENCE_STEP_MS, name=name)
         try:
-            self.player.async_save_preset(self.player.custom_levels)
-        except PresetLimitError as err:
+            item = library.async_save(pattern)
+        except LibraryFullError as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
-                translation_key="preset_limit",
-                translation_placeholders={"limit": str(MAX_PRESETS)},
+                translation_key="library_full",
+                translation_placeholders={"limit": str(MAX_USER_PATTERNS)},
             ) from err
+        self.player.item = item
+        self.toy.async_notify()
 
 
 async def async_setup_entry(
@@ -81,5 +88,5 @@ async def async_setup_entry(
     if runtime.toy.can_power_off:
         entities.append(PowerOffButton(runtime))
     if runtime.player.supported:
-        entities.append(SavePresetButton(runtime))
+        entities.append(SavePatternButton(runtime))
     async_add_entities(entities)

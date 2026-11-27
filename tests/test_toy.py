@@ -99,16 +99,16 @@ async def test_disconnect_resets_and_reconnects(hass: HomeAssistant, radio: Fake
     toy = entry.runtime_data.toy
     player = entry.runtime_data.player
     toy.async_set_level("vibrate", 0, 10)
-    player.async_set_mode("wave")
+    player.async_play(player.library.items("generated")[0])
     radio.client(LOVENSE_ADDRESS).drop()
     await hass.async_block_till_done()
     # nothing is assumed to keep running after a link loss
-    assert player.mode == "off"
+    assert not player.playing
     assert toy.requested_level("vibrate", 0) == 0
     # and the toy reconnects on its own, without resuming anything
     await wait_for(lambda: toy.connected)
     assert len(radio.clients) == 2
-    assert player.mode == "off"
+    assert not player.playing
 
 
 async def test_no_duplicate_session_tasks(hass: HomeAssistant, radio: FakeRadio) -> None:

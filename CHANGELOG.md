@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.0
+
+Patterns, rebuilt around one format and one library.
+
+- **Pattern format v2**: keyframe tracks per output (vibration, rotation,
+  air, oscillation, or per motor) with step/linear/ease interpolation and
+  values 0-1, scaled to each toy at playback — one pattern plays on any toy.
+- **Shared library** with three folders: your patterns (`.storage`), four
+  generated ones and the 100-pattern pack (now shipped inside the
+  integration). Built-in names are translated (RU/EN). Saved presets from
+  0.8.0 move into the library automatically.
+- **Import**: funscript (intensity from stroke speed or position, axis files
+  such as `*.twist.funscript`), Lovense Pattern and PatternV2, CSV, sequences
+  and share codes — from the toy's *Configure → Import a pattern* (file
+  upload or link) or the `import_pattern` action. Export to share code,
+  JSON, funscript or Lovense with `export_pattern`.
+- **Player**: one 100 ms playback loop for everything; intensity (gain),
+  tempo and smoothness apply to any pattern; shuffle and repeat (one / all /
+  off); automatic stop with `play_pattern minutes`.
+- **Entities**: new «Pattern» select; «Pattern step time» became «Pattern
+  tempo» (%), intensity is now a percentage; «Save preset» became «Save
+  pattern».
+- **Actions**: `play_pattern`, `import_pattern`, `export_pattern`,
+  `delete_pattern` (`play_sequence` is gone — `play_pattern` takes sequences).
+- **WebSocket API** (`lovense_wevibe/patterns/*`) for the upcoming Pattern
+  Studio; changing the library and previewing on a toy need an admin.
+- **Fix**: mode and library names were hard-coded in English.
+- Removed: `tools/import_community_pattern.py` (use the import step or
+  action), the old pattern engine and preset storage.
+
 ## 0.8.0 (breaking: remove and re-add toys)
 
 Core rewrite: a reliable and safe base for the next features.

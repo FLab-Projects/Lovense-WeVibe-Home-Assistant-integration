@@ -2,8 +2,8 @@
 """Generate the built-in pattern pack: 100 original, deterministic patterns.
 
 10 categories x 10 patterns, all authored by the generator (no third-party
-content): the pack ships under patterns/community_pack.json and can be loaded
-into Home Assistant with tools/import_community_pattern.py --catalog.
+content): the pack ships inside the integration as pattern_pack.json and shows
+up in the pattern library ("Pattern pack").
 
 Run: python3 tools/generate_pattern_pack.py
 """
@@ -16,7 +16,12 @@ from pathlib import Path
 import random
 
 STEPS = 20
-OUT = Path(__file__).resolve().parent.parent / "patterns" / "community_pack.json"
+OUT = (
+    Path(__file__).resolve().parent.parent
+    / "custom_components"
+    / "lovense_wevibe"
+    / "pattern_pack.json"
+)
 
 
 def _clip(level: float) -> int:

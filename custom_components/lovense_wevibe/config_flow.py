@@ -9,18 +9,20 @@ from typing import Any
 
 from bleak.exc import BleakError
 from homeassistant.components import bluetooth
+from homeassistant.components.file_upload import process_uploaded_file
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlowWithReload,
 )
-from homeassistant.const import CONF_ADDRESS, CONF_PORT
+from homeassistant.const import CONF_ADDRESS, CONF_NAME, CONF_PORT, CONF_URL
 from homeassistant.core import callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import selector
 import voluptuous as vol
 
-from . import catalog
+from . import catalog, pattern_codec
 from .const import (
     CONF_ADV_NAME,
     CONF_BRAND,
@@ -37,7 +39,12 @@ from .const import (
     ENTRY_TYPE_TOY,
     SERVER_UNIQUE_ID,
 )
+from .pattern_model import Pattern, PatternError
+from .services import async_fetch, save_imported
 from .toy import async_probe
+
+CONF_FILE = "file"
+CONF_FUNSCRIPT_MODE = "funscript_mode"
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -204,7 +211,7 @@ class LovenseWeVibeConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         if user_input is not None:
             return self.async_create_entry(
-                title="Buttplug server",
+                title="Buttplug",
                 data={CONF_ENTRY_TYPE: ENTRY_TYPE_SERVER, CONF_TOKEN: secrets.token_urlsafe(16)},
                 options=user_input,
             )
@@ -224,14 +231,22 @@ def server_schema(current: dict[str, Any]) -> vol.Schema:
 
 
 class ToyOptionsFlow(OptionsFlowWithReload):
-    """Per-toy power limit."""
+    """Per-toy power limit, and importing patterns into the shared library."""
+
+    def __init__(self) -> None:
+        self._pattern: Pattern | None = None
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="init", menu_options=["settings", "import_pattern"])
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            return self.async_create_entry(data={CONF_MAX_LEVEL: int(user_input[CONF_MAX_LEVEL])})
         current = self.config_entry.options.get(CONF_MAX_LEVEL, DEFAULT_MAX_LEVEL)
         return self.async_show_form(
-            step_id="init",
+            step_id="settings",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_MAX_LEVEL, default=current): selector.NumberSelector(
@@ -243,16 +258,109 @@ class ToyOptionsFlow(OptionsFlowWithReload):
             ),
         )
 
+    async def async_step_import_pattern(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Upload a file or give a link; the pattern goes into the library."""
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            try:
+                content, filename = await self._async_read_source(user_input)
+                self._pattern = pattern_codec.parse(
+                    content,
+                    filename=filename,
+                    name=user_input.get(CONF_NAME) or None,
+                    funscript_mode=user_input.get(CONF_FUNSCRIPT_MODE),
+                )
+            except _NoSourceError:
+                errors["base"] = "no_source"
+            except PatternError as err:
+                errors["base"] = "invalid_pattern_file"
+                placeholders["error"] = str(err)
+            except HomeAssistantError as err:
+                errors["base"] = "download_failed"
+                placeholders["error"] = str(err)
+            else:
+                return await self.async_step_import_confirm()
+        return self.async_show_form(
+            step_id="import_pattern",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_FILE): selector.FileSelector(
+                            selector.FileSelectorConfig(accept=".funscript,.json,.csv,.txt")
+                        ),
+                        vol.Optional(CONF_URL): selector.TextSelector(
+                            selector.TextSelectorConfig(type=selector.TextSelectorType.URL)
+                        ),
+                        vol.Optional(CONF_NAME): str,
+                        vol.Required(CONF_FUNSCRIPT_MODE, default="speed"): selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=["speed", "position"],
+                                translation_key="funscript_mode",
+                            )
+                        ),
+                    }
+                ),
+                user_input or {},
+            ),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def _async_read_source(self, user_input: dict[str, Any]) -> tuple[str, str | None]:
+        if file_id := user_input.get(CONF_FILE):
+
+            def _read() -> tuple[str, str]:
+                with process_uploaded_file(self.hass, file_id) as path:
+                    if path.stat().st_size > pattern_codec.MAX_INPUT_BYTES:
+                        raise PatternError("pattern file is larger than 2 MB")
+                    return path.read_text(encoding="utf-8", errors="replace"), path.name
+
+            return await self.hass.async_add_executor_job(_read)
+        if url := user_input.get(CONF_URL):
+            return await async_fetch(self.hass, url)
+        raise _NoSourceError
+
+    async def async_step_import_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        assert self._pattern is not None
+        if user_input is not None:
+            item = save_imported(self.hass, self._pattern)
+            return self.async_abort(
+                reason="pattern_imported", description_placeholders={"name": item.name}
+            )
+        pattern = self._pattern
+        return self.async_show_form(
+            step_id="import_confirm",
+            description_placeholders={
+                "name": pattern.name,
+                "duration": f"{pattern.duration_ms / 1000:.1f}",
+                "tracks": ", ".join(sorted(pattern.tracks)),
+                "keyframes": str(pattern.keyframe_count),
+                "peak": f"{pattern.peak() * 100:.0f}",
+            },
+        )
+
+
+class _NoSourceError(Exception):
+    """Neither a file nor a link was given."""
+
 
 class ServerOptionsFlow(OptionsFlowWithReload):
     """Port and access rules of the Buttplug server."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self.async_step_server()
+
+    async def async_step_server(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         options = dict(self.config_entry.options)
         return self.async_show_form(
-            step_id="init",
+            step_id="server",
             data_schema=server_schema(options),
             description_placeholders={
                 "url": server_url(

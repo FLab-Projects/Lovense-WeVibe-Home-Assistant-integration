@@ -1,0 +1,465 @@
+"""Pattern format v2, converters, library, player, actions and import."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import timedelta
+import json
+from unittest.mock import patch
+
+from homeassistant.const import STATE_IDLE, STATE_PAUSED, STATE_PLAYING
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+from custom_components.lovense_wevibe import pattern_codec
+from custom_components.lovense_wevibe.const import DOMAIN
+from custom_components.lovense_wevibe.library import get_library
+from custom_components.lovense_wevibe.pattern_model import (
+    Keyframe,
+    Pattern,
+    PatternError,
+    from_levels,
+    sample,
+    simplify,
+)
+
+from .conftest import LOVENSE_ADDRESS, NORA, FakeRadio, setup_toy, wait_for
+
+PLAYER = "media_player.lovense_lush_patterns"
+SELECT = "select.lovense_lush_pattern"
+SEQUENCE = "text.lovense_lush_pattern_sequence"
+
+
+def _device_id(hass: HomeAssistant) -> str:
+    (device,) = dr.async_get(hass).async_get_devices(
+        connections={(dr.CONNECTION_BLUETOOTH, LOVENSE_ADDRESS)}
+    )
+    return device.id
+
+
+def _vibrate_levels(writes: list[bytes]) -> list[int]:
+    return [int(w[8:-1]) for w in writes if w.startswith(b"Vibrate:")]
+
+
+# -- model ---------------------------------------------------------------------------
+
+
+def test_sampling_and_interpolation() -> None:
+    frames = [Keyframe(0, 0.0), Keyframe(1000, 1.0), Keyframe(2000, 0.0, "step")]
+    assert sample(frames, 500) == pytest.approx(0.5)
+    assert sample(frames, 1500) == 1.0  # a step holds the previous value
+    assert sample(frames, 5000) == 0.0
+    eased = [Keyframe(0, 0.0), Keyframe(1000, 1.0, "ease")]
+    assert sample(eased, 250) < 0.25
+
+
+def test_pattern_validation_and_roundtrip() -> None:
+    pattern = Pattern(
+        name="  Test  ",
+        tracks={"vibrate": [Keyframe(500, 2.0), Keyframe(0, -1.0)], "rotate": [Keyframe(0, -3)]},
+    )
+    assert pattern.name == "Test"
+    assert [f.value for f in pattern.tracks["vibrate"]] == [0.0, 1.0]  # sorted and clamped
+    assert pattern.tracks["rotate"][0].value == -1.0  # rotation is signed
+    assert Pattern.from_dict(pattern.to_dict()).to_dict() == pattern.to_dict()
+    for bad in (
+        {"tracks": {}},
+        {"tracks": {"laser": [[0, 1]]}},
+        {"tracks": {"vibrate": [[0, "x"]]}},
+        {"tracks": {"vibrate": [[0, 1, "bounce"]]}},
+        {"format": "other", "tracks": {"vibrate": [[0, 1]]}},
+    ):
+        with pytest.raises(PatternError):
+            Pattern.from_dict(bad)
+
+
+def test_simplify_keeps_shape() -> None:
+    frames = [Keyframe(t, t / 1000) for t in range(0, 1001, 10)]  # a straight line
+    assert len(simplify(frames)) == 2
+    bump = [Keyframe(0, 0), Keyframe(500, 1), Keyframe(1000, 0)]
+    assert len(simplify(bump)) == 3
+
+
+# -- converters ------------------------------------------------------------------------
+
+
+def test_lovense_pattern_import_and_export() -> None:
+    pattern = pattern_codec.parse("V:1;F:v,r;S:200#20;10;5;0")
+    assert set(pattern.tracks) == {"vibrate", "rotate"}
+    assert pattern.duration_ms == 800
+    assert pattern.value_at("vibrate", 250) == 0.5
+    exported = pattern_codec.to_lovense(pattern)
+    assert exported["rule"].startswith("V:1;F:r,v;S:")
+    again = pattern_codec.from_lovense(exported["rule"] + exported["strength"])
+    assert again.value_at("vibrate", 0) == 1.0
+    # JSON form of the Lovense API
+    assert (
+        pattern_codec.parse(json.dumps({"rule": "V:1;F:v;S:100#", "strength": "20;0"})).peak() == 1
+    )
+
+
+def test_lovense_v2_import() -> None:
+    data = {"actions": [{"ts": 0, "pos": 0}, {"ts": 1000, "pos": 100}]}
+    pattern = pattern_codec.parse(json.dumps(data))
+    assert pattern.value_at("vibrate", 500) == pytest.approx(0.5)
+
+
+def test_funscript_speed_and_position() -> None:
+    script = {"actions": [{"at": 1000, "pos": 0}, {"at": 1250, "pos": 100}, {"at": 3250, "pos": 0}]}
+    speed = pattern_codec.parse(json.dumps(script), filename="clip.funscript")
+    assert speed.value_at("vibrate", 100) == pytest.approx(1.0, abs=0.05)  # fast stroke
+    assert speed.value_at("vibrate", 2000) < 0.2  # slow stroke
+    assert not speed.loop
+    position = pattern_codec.parse(json.dumps(script), funscript_mode="position")
+    assert position.value_at("vibrate", 250) == pytest.approx(1.0)
+    twist = pattern_codec.parse(json.dumps(script), filename="clip.twist.funscript")
+    assert set(twist.tracks) == {"rotate"}
+    assert twist.value_at("rotate", 0) == -1.0
+    exported = pattern_codec.to_funscript(position)
+    assert exported["actions"][0] == {"at": 0, "pos": 0}
+
+
+def test_csv_sequence_and_share_code() -> None:
+    csv_pattern = pattern_codec.parse("time,level\n0,0\n500,50\n1000,100")
+    assert csv_pattern.value_at("vibrate", 750) == pytest.approx(0.75)
+    one_column = pattern_codec.parse("0\n10\n20", step_ms=100)
+    assert one_column.duration_ms == 200
+    sequence = pattern_codec.parse("5,10,20")
+    assert sequence.value_at("vibrate", 1200) == 1.0
+    code = pattern_codec.encode_share_code(csv_pattern)
+    assert code.startswith("LWP1:")
+    assert pattern_codec.parse(code).to_dict() == csv_pattern.to_dict()
+    for bad in ("", "hello world", "LWP1:garbage", '{"actions": []}', "5,99"):
+        with pytest.raises(PatternError):
+            pattern_codec.parse(bad)
+
+
+def test_generators_are_valid() -> None:
+    for kind in pattern_codec.GENERATORS:
+        pattern = pattern_codec.generate(kind, seed=1)
+        assert pattern.duration_ms >= 1000
+        assert 0 < pattern.peak() <= 1
+    assert (
+        pattern_codec.generate("random", 1).to_dict()
+        != pattern_codec.generate("random", 2).to_dict()
+    )
+
+
+# -- library ---------------------------------------------------------------------------
+
+
+async def test_library_contents_and_translations(hass: HomeAssistant, radio: FakeRadio) -> None:
+    hass.config.language = "ru"
+    await setup_toy(hass, radio)
+    library = get_library(hass)
+    generated = [item.name for item in library.items("generated")]
+    assert generated == ["Волна", "Пульс", "Пила", "Случайный"]
+    pack = library.items("pack")
+    assert len(pack) == 100
+    assert pack[0].name == "Волна 01"
+    assert library.find("волна 01") is pack[0]
+
+
+async def test_library_saves_and_migrates(
+    hass: HomeAssistant, radio: FakeRadio, hass_storage
+) -> None:
+    hass_storage[f"{DOMAIN}.presets"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.presets",
+        "data": {"presets": {"entry": [{"name": "Old one", "levels": [5, 10]}]}},
+    }
+    with patch("custom_components.lovense_wevibe.library.SAVE_DELAY", 0):
+        await setup_toy(hass, radio)
+    library = get_library(hass)
+    migrated = library.find("Old one")
+    assert migrated is not None
+    assert migrated.editable
+    assert f"{DOMAIN}.presets" not in hass_storage
+
+    with patch("custom_components.lovense_wevibe.library.SAVE_DELAY", 0):
+        item = library.async_save(from_levels([1, 2], 500, name="Wave"))
+    assert item.name == "Wave (2)"  # names stay unique across the library
+    await asyncio.sleep(0.05)
+    await hass.async_block_till_done()
+    saved = hass_storage[f"{DOMAIN}.patterns"]["data"]["patterns"]
+    assert set(saved) == {migrated.id, item.id}
+    library.async_delete(item.id)
+    with pytest.raises(KeyError):
+        library.async_delete("generated:wave")
+
+
+# -- player ----------------------------------------------------------------------------
+
+
+async def test_select_plays_pattern(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio)
+    client = radio.client(LOVENSE_ADDRESS)
+    assert "Pulse" in hass.states.get(SELECT).attributes["options"]
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": SELECT, "option": "Pulse"}, blocking=True
+    )
+    assert hass.states.get(SELECT).state == "Pulse"
+    assert hass.states.get(PLAYER).state == STATE_PLAYING
+    assert hass.states.get(PLAYER).attributes["media_title"] == "Pulse"
+    await wait_for(lambda: b"Vibrate:20;" in client.writes)
+
+
+async def test_player_modifiers_and_pause(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio, options={"max_level": 16})
+    player = entry.runtime_data.player
+    client = radio.client(LOVENSE_ADDRESS)
+    player.async_set_intensity(50)
+    player.async_play(from_levels([20], 500, name="Full"))
+    # 50 % of a full-scale value, then the toy's own limit of 16
+    await wait_for(lambda: b"Vibrate:8;" in client.writes)
+    await hass.services.async_call(
+        "media_player", "media_pause", {"entity_id": PLAYER}, blocking=True
+    )
+    assert hass.states.get(PLAYER).state == STATE_PAUSED
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+    await hass.services.async_call(
+        "media_player", "media_play", {"entity_id": PLAYER}, blocking=True
+    )
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:8;")
+    # a slider takes over: playback stops and switches the pattern off
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.lovense_lush_vibration", "value": 3},
+        blocking=True,
+    )
+    assert hass.states.get(PLAYER).state == STATE_IDLE
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:3;")
+
+
+async def test_tracks_drive_matching_outputs(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio, NORA, model_key="A", adv_name="LVS-Nora")
+    client = radio.client(LOVENSE_ADDRESS)
+    pattern = Pattern(
+        name="Spin",
+        tracks={"vibrate": [Keyframe(0, 0.5)], "rotate": [Keyframe(0, -1.0), Keyframe(5000, -1.0)]},
+    )
+    entry.runtime_data.player.async_play(pattern)
+    await wait_for(lambda: b"Rotate:20;" in client.writes and b"Vibrate:10;" in client.writes)
+    assert b"RotateChange;" in client.writes  # negative = the other direction
+
+
+async def test_play_once_stops_at_the_end(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    client = radio.client(LOVENSE_ADDRESS)
+    player.async_play_sequence([10, 10], loop=False)  # 2 steps of 0.5 s
+    await wait_for(lambda: b"Vibrate:10;" in client.writes)
+    await wait_for(lambda: not player.playing, timeout=3)
+    assert client.writes[-1] == b"Vibrate:0;"
+
+
+async def test_repeat_all_walks_the_category(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    library = player.library
+    first = library.async_save(from_levels([5], 100, name="A"))
+    library.async_save(from_levels([9], 100, name="B"))
+    player.async_set_repeat("all")
+    player.async_play(first)
+    await wait_for(lambda: player.item is not None and player.item.name == "B", timeout=3)
+    await hass.services.async_call(
+        "media_player", "media_next_track", {"entity_id": PLAYER}, blocking=True
+    )
+    assert player.item.name == "A"
+
+
+async def test_media_browser_folders(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio)
+    entity = hass.data["entity_components"]["media_player"].get_entity(PLAYER)
+    root = await entity.async_browse_media()
+    assert [child.media_content_id for child in root.children] == [
+        "category:generated",
+        "category:pack",
+    ]  # "My patterns" appears once there is one
+    folder = await entity.async_browse_media(media_content_id="category:pack")
+    assert len(folder.children) == 100
+    await hass.services.async_call(
+        "media_player",
+        "play_media",
+        {"entity_id": PLAYER, "media_content_type": "music", "media_content_id": "pack:001"},
+        blocking=True,
+    )
+    assert hass.states.get(PLAYER).attributes["media_title"] == "Wave 01"
+    await hass.services.async_call(
+        "media_player", "shuffle_set", {"entity_id": PLAYER, "shuffle": True}, blocking=True
+    )
+    assert hass.states.get(PLAYER).attributes["shuffle"] is True
+
+
+async def test_save_typed_sequence(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio)
+    await hass.services.async_call(
+        "text", "set_value", {"entity_id": SEQUENCE, "value": "5,10,0"}, blocking=True
+    )
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.lovense_lush_save_pattern"}, blocking=True
+    )
+    item = get_library(hass).find("My pattern")
+    assert item is not None
+    assert item.editable
+    assert hass.states.get(SELECT).state == "My pattern"
+
+
+# -- actions ---------------------------------------------------------------------------
+
+
+async def test_play_pattern_action(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    client = radio.client(LOVENSE_ADDRESS)
+    await hass.services.async_call(
+        DOMAIN,
+        "play_pattern",
+        {"device_id": _device_id(hass), "pattern": "Pulse", "intensity": 50, "minutes": 1},
+        blocking=True,
+    )
+    await wait_for(lambda: b"Vibrate:10;" in client.writes)
+    assert entry.runtime_data.player.intensity == 50
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=1, seconds=1))
+    await hass.async_block_till_done()
+    assert not entry.runtime_data.player.playing
+    assert client.writes[-1] == b"Vibrate:0;"
+
+    # inline patterns work too, and unknown references are rejected
+    await hass.services.async_call(
+        DOMAIN, "play_pattern", {"device_id": _device_id(hass), "pattern": "3,6"}, blocking=True
+    )
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN,
+            "play_pattern",
+            {"device_id": _device_id(hass), "pattern": "Nope"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "unknown_pattern"
+
+
+async def test_import_export_delete_actions(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio)
+    result = await hass.services.async_call(
+        DOMAIN,
+        "import_pattern",
+        {"content": "V:1;F:v;S:100#20;0;20", "name": "Blink"},
+        blocking=True,
+        return_response=True,
+    )
+    assert result["name"] == "Blink"
+    exported = await hass.services.async_call(
+        DOMAIN, "export_pattern", {"pattern": "Blink"}, blocking=True, return_response=True
+    )
+    assert exported["content"].startswith("LWP1:")
+    funscript = await hass.services.async_call(
+        DOMAIN,
+        "export_pattern",
+        {"pattern": "Blink", "format": "funscript"},
+        blocking=True,
+        return_response=True,
+    )
+    assert json.loads(funscript["content"])["actions"]
+    await hass.services.async_call(DOMAIN, "delete_pattern", {"pattern": "Blink"}, blocking=True)
+    assert get_library(hass).find("Blink") is None
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "delete_pattern", {"pattern": "Wave"}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "import_pattern", {"content": "not a pattern"}, blocking=True
+        )
+
+
+async def test_import_from_url(hass: HomeAssistant, radio: FakeRadio, aioclient_mock) -> None:
+    await setup_toy(hass, radio)
+    script = {"actions": [{"at": 0, "pos": 0}, {"at": 300, "pos": 100}]}
+    aioclient_mock.get("https://example.com/clip.twist.funscript", text=json.dumps(script))
+    result = await hass.services.async_call(
+        DOMAIN,
+        "import_pattern",
+        {"url": "https://example.com/clip.twist.funscript"},
+        blocking=True,
+        return_response=True,
+    )
+    assert result["name"] == "clip"
+    assert result["tracks"] == ["rotate"]
+
+
+# -- websocket -------------------------------------------------------------------------
+
+
+async def test_websocket_api(hass: HomeAssistant, radio: FakeRadio, hass_ws_client) -> None:
+    entry = await setup_toy(hass, radio)
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/import", "content": "5,10,20", "name": "WS"}
+    )
+    response = await client.receive_json()
+    assert response["success"]
+    pattern = response["result"]["pattern"]
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/patterns/save", "pattern": pattern})
+    response = await client.receive_json()
+    saved_id = response["result"]["id"]
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/patterns/list"})
+    response = await client.receive_json()
+    assert any(item["id"] == saved_id for item in response["result"]["patterns"])
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/patterns/get", "pattern_id": saved_id})
+    response = await client.receive_json()
+    assert response["result"]["pattern"]["name"] == "WS"
+
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/preview", "device_id": _device_id(hass), "pattern": pattern}
+    )
+    response = await client.receive_json()
+    assert response["success"]
+    assert entry.runtime_data.player.playing
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/patterns/delete", "pattern_id": saved_id})
+    assert (await client.receive_json())["success"]
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/save", "pattern": {"tracks": {"bad": []}}}
+    )
+    assert (await client.receive_json())["error"]["code"] == "invalid_pattern"
+
+
+# -- import through the options flow ------------------------------------------------------
+
+
+async def test_options_flow_import(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "import_pattern"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"funscript_mode": "speed"}
+    )
+    assert result["errors"] == {"base": "no_source"}
+
+    with patch("custom_components.lovense_wevibe.config_flow.process_uploaded_file") as uploaded:
+        path = uploaded.return_value.__enter__.return_value
+        path.stat.return_value.st_size = 40
+        path.read_text.return_value = "V:1;F:v;S:100#10;20"
+        path.name = "flash.txt"
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {"file": "0123456789abcdef0123456789abcdef", "funscript_mode": "speed"},
+        )
+    assert result["step_id"] == "import_confirm"
+    assert result["description_placeholders"]["name"] == "flash"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "pattern_imported"
+    assert get_library(hass).find("flash") is not None
+    assert not entry.runtime_data.player.playing  # importing never plays

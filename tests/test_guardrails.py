@@ -66,7 +66,11 @@ def test_wrong_output_raises_protocol_error() -> None:
 
 
 def test_pattern_pack_wellformed() -> None:
-    pack = json.loads((ROOT / "patterns" / "community_pack.json").read_text(encoding="utf-8"))
+    pack = json.loads(
+        (ROOT / "custom_components" / "lovense_wevibe" / "pattern_pack.json").read_text(
+            encoding="utf-8"
+        )
+    )
     assert pack["version"] == 1
     names = [item["name"] for item in pack["patterns"]]
     assert len(names) == len(set(names)) == 100

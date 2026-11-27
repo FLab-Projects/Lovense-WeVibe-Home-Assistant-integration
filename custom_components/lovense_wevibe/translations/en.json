@@ -50,18 +50,56 @@
   "options": {
     "step": {
       "init": {
+        "title": "Toy",
+        "menu_options": {
+          "settings": "Settings",
+          "import_pattern": "Import a pattern"
+        }
+      },
+      "settings": {
         "title": "Settings",
-        "description": "Server URL with token: {url}",
         "data": {
-          "max_level": "Maximum level",
-          "port": "Port",
-          "local_only": "Accept local network clients only",
-          "require_token": "Require the secret token in the URL"
+          "max_level": "Maximum level"
         },
         "data_description": {
           "max_level": "Upper limit (1-20) for sliders, patterns, actions and Buttplug clients."
         }
+      },
+      "import_pattern": {
+        "title": "Import a pattern",
+        "description": "Upload a file or paste a link. Supported: funscript, Lovense patterns, CSV, sequences like 5,10,0, share codes and our JSON. The pattern goes into the library shared by all toys. {error}",
+        "data": {
+          "file": "File",
+          "url": "Link",
+          "name": "Name",
+          "funscript_mode": "Funscript intensity"
+        },
+        "data_description": {
+          "name": "Optional; taken from the file name otherwise.",
+          "funscript_mode": "Speed suits vibrators, position suits strokers and pumps."
+        }
+      },
+      "import_confirm": {
+        "title": "Save «{name}»?",
+        "description": "Length {duration} s, tracks: {tracks}, {keyframes} keyframes, peak {peak} %. Nothing plays until you choose the pattern."
+      },
+      "server": {
+        "title": "Buttplug server",
+        "description": "Server URL with token: {url}",
+        "data": {
+          "port": "Port",
+          "local_only": "Accept local network clients only",
+          "require_token": "Require the secret token in the URL"
+        }
       }
+    },
+    "error": {
+      "no_source": "Choose a file or enter a link.",
+      "invalid_pattern_file": "This is not a pattern the integration understands.",
+      "download_failed": "The link could not be downloaded."
+    },
+    "abort": {
+      "pattern_imported": "«{name}» was added to the pattern library."
     }
   },
   "entity": {
@@ -77,8 +115,8 @@
       "power_off": {
         "name": "Power off"
       },
-      "save_preset": {
-        "name": "Save preset"
+      "save_pattern": {
+        "name": "Save pattern"
       }
     },
     "media_player": {
@@ -108,11 +146,11 @@
       "pattern_intensity": {
         "name": "Pattern intensity"
       },
-      "pattern_speed": {
-        "name": "Pattern step time"
-      },
       "pattern_smoothness": {
         "name": "Pattern smoothness"
+      },
+      "pattern_tempo": {
+        "name": "Pattern tempo"
       }
     },
     "switch": {
@@ -133,6 +171,11 @@
       "pattern_sequence": {
         "name": "Pattern sequence"
       }
+    },
+    "select": {
+      "pattern": {
+        "name": "Pattern"
+      }
     }
   },
   "exceptions": {
@@ -148,11 +191,23 @@
     "empty_sequence": {
       "message": "The pattern sequence is empty"
     },
-    "preset_limit": {
-      "message": "Preset limit reached ({limit}); reuse a name to replace a preset"
+    "unknown_pattern": {
+      "message": "No pattern \"{pattern}\" in the library, and it is not a valid pattern either"
     },
-    "unknown_media": {
-      "message": "Unknown pattern {media_id}"
+    "pattern_not_deletable": {
+      "message": "\"{pattern}\" is not one of your patterns"
+    },
+    "invalid_pattern_file": {
+      "message": "Not a supported pattern: {error}"
+    },
+    "pattern_too_large": {
+      "message": "The pattern file is larger than 2 MB"
+    },
+    "download_failed": {
+      "message": "Could not download the pattern: {error}"
+    },
+    "library_full": {
+      "message": "The pattern library is full ({limit} patterns); delete some first"
     },
     "port_in_use": {
       "message": "Cannot listen on port {port}: {error}"
@@ -193,9 +248,9 @@
         }
       }
     },
-    "play_sequence": {
-      "name": "Play sequence",
-      "description": "Plays a sequence of vibration levels once, then stops.",
+    "play_pattern": {
+      "name": "Play pattern",
+      "description": "Plays a library pattern (by name or id), a share code or a sequence like 5,10,0.",
       "fields": {
         "device_id": {
           "name": "Toys",
@@ -203,12 +258,125 @@
         },
         "pattern": {
           "name": "Pattern",
-          "description": "Comma separated levels 0-20, e.g. 5,0,10,0."
+          "description": "Library name or id, share code, Lovense pattern or levels 0-20."
         },
-        "step_time": {
-          "name": "Step time",
-          "description": "Seconds per step."
+        "intensity": {
+          "name": "Intensity",
+          "description": "Pattern intensity in percent."
+        },
+        "tempo": {
+          "name": "Tempo",
+          "description": "Playback speed in percent."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Stop automatically after this time."
+        },
+        "loop": {
+          "name": "Loop",
+          "description": "Turn off to play the pattern only once."
         }
+      }
+    },
+    "import_pattern": {
+      "name": "Import pattern",
+      "description": "Adds a pattern from a link or from text to the library.",
+      "fields": {
+        "url": {
+          "name": "Link",
+          "description": "Address of a funscript, Lovense, CSV or JSON pattern file."
+        },
+        "content": {
+          "name": "Content",
+          "description": "The pattern itself (instead of a link)."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name in the library."
+        },
+        "filename": {
+          "name": "File name",
+          "description": "Helps detect the format (e.g. *.twist.funscript is rotation)."
+        },
+        "funscript_mode": {
+          "name": "Funscript intensity",
+          "description": "Speed suits vibrators, position suits strokers and pumps."
+        }
+      }
+    },
+    "export_pattern": {
+      "name": "Export pattern",
+      "description": "Returns a pattern as a share code, JSON, funscript or Lovense pattern.",
+      "fields": {
+        "pattern": {
+          "name": "Pattern",
+          "description": "Library name or id."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Export format."
+        }
+      }
+    },
+    "delete_pattern": {
+      "name": "Delete pattern",
+      "description": "Removes one of your patterns from the library.",
+      "fields": {
+        "pattern": {
+          "name": "Pattern",
+          "description": "Library name or id."
+        }
+      }
+    }
+  },
+  "selector": {
+    "pattern_generator": {
+      "options": {
+        "wave": "Wave",
+        "pulse": "Pulse",
+        "ramp": "Ramp",
+        "random": "Random"
+      }
+    },
+    "pack_category": {
+      "options": {
+        "wave": "Wave",
+        "pulse": "Pulse",
+        "ramp": "Ramp",
+        "swell": "Swell",
+        "tease": "Tease",
+        "edge": "Edge",
+        "drift": "Drift",
+        "combo": "Combo",
+        "stairs": "Stairs",
+        "ambient": "Ambient"
+      }
+    },
+    "pattern_category": {
+      "options": {
+        "library": "Patterns",
+        "user": "My patterns",
+        "generated": "Generated",
+        "pack": "Pattern pack"
+      }
+    },
+    "pattern_name": {
+      "options": {
+        "my_pattern": "My pattern"
+      }
+    },
+    "funscript_mode": {
+      "options": {
+        "speed": "From stroke speed",
+        "position": "From position"
+      }
+    },
+    "export_format": {
+      "options": {
+        "share_code": "Share code",
+        "json": "JSON",
+        "funscript": "Funscript",
+        "lovense": "Lovense pattern"
       }
     }
   }

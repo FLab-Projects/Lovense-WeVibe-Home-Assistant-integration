@@ -151,6 +151,10 @@ async def test_already_configured(hass: HomeAssistant, radio: FakeRadio) -> None
 async def test_toy_options_reload_with_new_cap(hass: HomeAssistant, radio: FakeRadio) -> None:
     entry = await setup_toy(hass, radio)
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "settings"}
+    )
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {CONF_MAX_LEVEL: 8}
     )

@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from ..protocols import ButtplugProtocol, ButtplugProtocolError
+from ..protocols import ButtplugProtocol, ButtplugProtocolError, Request
 
 # Matches BLE names like "LVS-EDGE36", "LVS-Lush3" (uppercase token + digits).
 _BLE_NAME_RE = re.compile(r"LVS-([A-Z]+)\d+")
@@ -20,9 +20,7 @@ _BLE_NAME_RE = re.compile(r"LVS-([A-Z]+)\d+")
 # 3rd-generation Lovense service UUIDs are variable: XY300001-002Z-4bd4-bbd5-
 # a6920e4c5653, X = 0x4/0x5, Y = 0x0-0xF, Z = 0x3/0x4 (STPIHKAL notes). The
 # tx/rx characteristics are derived from the service UUID itself.
-_VARIABLE_SERVICE_RE = re.compile(
-    r"^[0-9a-fA-F]{4}0001-002[34]-4bd4-bbd5-a6920e4c5653$"
-)
+_VARIABLE_SERVICE_RE = re.compile(r"^[0-9a-fA-F]{4}0001-002[34]-4bd4-bbd5-a6920e4c5653$")
 
 
 def variable_tx_rx(service_uuid: str) -> dict[str, str] | None:
@@ -38,6 +36,7 @@ def variable_tx_rx(service_uuid: str) -> dict[str, str] | None:
         "tx": f"{head[:4]}0002-{rest}",
         "rx": f"{head[:4]}0003-{rest}",
     }
+
 
 #: keepalive / identification / battery / power-off packets
 DEVICE_TYPE_CMD = b"DeviceType;"
@@ -123,6 +122,20 @@ def parse_battery(response: str) -> int | None:
         return None
 
 
+_DEVICE_TYPE_REPLY_RE = re.compile(r"^[A-Za-z]+:-?\d+(:[0-9A-Fa-f]*)?$")
+_BATTERY_REPLY_RE = re.compile(r"^s?\d{1,3}$")
+
+
+def is_device_type_reply(reply: str) -> bool:
+    """True for a DeviceType; answer such as ``C:11:0082059AD3BD``."""
+    return _DEVICE_TYPE_REPLY_RE.match(reply.strip()) is not None
+
+
+def is_battery_reply(reply: str) -> bool:
+    """True for a Battery; answer such as ``85`` or ``s85``."""
+    return _BATTERY_REPLY_RE.match(reply.strip()) is not None
+
+
 class LovenseResponseAccumulator:
     """Accumulates raw BLE notification chunks into complete ';'-terminated replies.
 
@@ -151,21 +164,15 @@ class LovenseResponseAccumulator:
 class LovenseProtocol(ButtplugProtocol):
     """Encodes abstract outputs into Lovense wire commands for one device.
 
-    Stateful bits (rotation direction, Mply snapshot, stroker position) mirror
-    the Rust handlers:
-    - rotate: positive speed = power-on direction (clockwise=True initially),
-      RotateChange; sent only when the sign actually flips (never at 0).
-    - mply: full snapshot of all slots after each change (Rust never sends -1).
-    - stroker: oscillate via Mply, linear position via the device layer's
-      FSetSite movement loop (update_linear_movement port).
+    Stateful bits mirror the Rust handlers:
+    - rotate: positive speed = power-on direction; RotateChange is sent only
+      when the sign actually flips (never at 0).
+    - mply: full snapshot of all slots after each change.
+    - stroker: oscillate via Mply; linear position is driven by the device
+      layer's movement loop through FSetSite steps.
     """
 
     brand = "lovense"
-    identifies_device = True
-
-    #: models where STPIHKAL documents Preset: support
-    #: (Lush, Hush, Ambi, Domi, Edge, Osci); others answer "ER;".
-    _PRESET_MODEL_LETTERS = frozenset({"S", "Z", "L", "W", "P", "O"})
 
     def __init__(
         self,
@@ -179,17 +186,12 @@ class LovenseProtocol(ButtplugProtocol):
         self._clockwise = True
         self._multi_values: dict[int, int] = {}
         if self.variant == "mply":
-            for output in device_def.get("outputs", []):
+            for output in self._outputs():
                 self._multi_values.setdefault(int(output["index"]), 0)
-        # Stroker linear movement state (LovenseStrokerState in the Rust core).
-        # FSetSite is driven by the device layer's movement loop.
-        self._stroker_position_goal = 0
-        self._stroker_current_position = 0
-        self._stroker_duration_ms = 0
-        self._need_range_zerod = model_key == "H"
-        self._services = (brand_config or {}).get("services", {})
+        self._need_range_zeroed = model_key == "H"
+        self._services: dict[str, dict[str, str]] = (brand_config or {}).get("services", {})
 
-    # -- connection phase ---------------------------------------------------
+    # -- connection phase -----------------------------------------------------
 
     def service_candidates(self) -> dict[str, dict[str, str]]:
         return self._services
@@ -197,12 +199,10 @@ class LovenseProtocol(ButtplugProtocol):
     def dynamic_tx_rx(self, service_uuid: str) -> dict[str, str] | None:
         return variable_tx_rx(service_uuid)
 
-    def identify_commands(self) -> list[bytes]:
-        return [DEVICE_TYPE_CMD]
+    def identify_request(self) -> Request:
+        return Request(DEVICE_TYPE_CMD, is_device_type_reply)
 
-    def apply_identify_reply(
-        self, reply: str
-    ) -> tuple[str | None, int | None, str | None]:
+    def parse_identify_reply(self, reply: str) -> tuple[str | None, int | None, str | None]:
         letter, version, mac = parse_device_type(reply)
         if letter is None:
             return None, None, None
@@ -211,32 +211,28 @@ class LovenseProtocol(ButtplugProtocol):
     def identify_fallback(self, adv_name: str | None) -> str | None:
         return model_from_ble_name(adv_name)
 
-    # -- capabilities --------------------------------------------------------
+    # -- capabilities ---------------------------------------------------------
 
-    def keepalive_command(self) -> bytes:
-        return DEVICE_TYPE_CMD
+    def keepalive_request(self) -> Request:
+        return Request(DEVICE_TYPE_CMD, is_device_type_reply)
 
-    def battery_command(self) -> bytes:
-        return BATTERY_CMD
+    def battery_request(self) -> Request:
+        return Request(BATTERY_CMD, is_battery_reply)
+
+    def parse_battery(self, reply: str) -> int | None:
+        return parse_battery(reply)
 
     def power_off_command(self) -> bytes:
         return POWER_OFF_CMD
 
-    def preset_command(self, index: int) -> bytes | None:
-        if self.model_letter not in self._PRESET_MODEL_LETTERS:
-            return None
-        return f"Preset:{index};".encode()
-
     def supports_linear_movement(self) -> bool:
         return self.variant == "stroker"
 
-    # -- encoding -----------------------------------------------------------
+    # -- encoding ---------------------------------------------------------------
 
-    def set_output(
-        self, output_type: str, feature_index: int, value: float
-    ) -> list[bytes]:
+    def set_output(self, output_type: str, feature_index: int, value: int) -> list[bytes]:
         """Encode an output value change; returns the raw commands to write."""
-        speed = round(value)
+        speed = value
         if self.variant == "single":
             if output_type not in ("vibrate", "oscillate"):
                 raise LovenseProtocolError(f"variant 'single' has no {output_type} output")
@@ -244,7 +240,7 @@ class LovenseProtocol(ButtplugProtocol):
 
         if self.variant == "dual":
             # Rust: Vibrate{feature_index + 1}:speed;
-            return [f"Vibrate:{feature_index + 1}:{speed};".encode()]
+            return [f"Vibrate{feature_index + 1}:{speed};".encode()]
 
         if self.variant == "max":
             if output_type == "constrict":
@@ -252,18 +248,17 @@ class LovenseProtocol(ButtplugProtocol):
             return [f"Vibrate:{speed};".encode()]
 
         if self.variant == "rotate":
-            if output_type == "rotate":
-                commands: list[bytes] = []
-                if speed != 0:
-                    clockwise = speed > 0
-                    if clockwise != self._clockwise:
-                        commands.append(b"RotateChange;")
-                        self._clockwise = clockwise
-                    commands.append(f"Rotate:{abs(speed)};".encode())
-                else:
-                    commands.append(b"Rotate:0;")
-                return commands
-            return [f"Vibrate:{speed};".encode()]
+            if output_type != "rotate":
+                return [f"Vibrate:{speed};".encode()]
+            if speed == 0:
+                return [b"Rotate:0;"]
+            commands: list[bytes] = []
+            clockwise = speed > 0
+            if clockwise != self._clockwise:
+                commands.append(b"RotateChange;")
+                self._clockwise = clockwise
+            commands.append(f"Rotate:{abs(speed)};".encode())
+            return commands
 
         if self.variant == "mply":
             if output_type not in ("vibrate", "oscillate", "rotate"):
@@ -274,75 +269,41 @@ class LovenseProtocol(ButtplugProtocol):
         if self.variant == "stroker":
             if output_type != "oscillate":
                 raise LovenseProtocolError(f"variant 'stroker' has no {output_type} output")
-            if speed == 0:
-                # Hold the current stroke position (Rust: goal = current, duration 0).
-                self._stroker_duration_ms = 0
-                self._stroker_position_goal = self._stroker_current_position
             # Motor 2 strokes with a fixed range; "H" devices need it zeroed on stop.
-            second = 0 if speed == 0 and self._need_range_zerod else 20
+            second = 0 if speed == 0 and self._need_range_zeroed else 20
             return [f"Mply:{speed}:{second};".encode()]
 
         raise LovenseProtocolError(f"variant '{self.variant}' cannot set output")
 
-    def _mply_packet(self) -> bytes:
-        values = [str(self._multi_values.get(int(o["index"]), 0)) for o in self._def_outputs()]
-        return ("Mply:" + ":".join(values) + ";").encode()
-
-    def _def_outputs(self) -> list[dict[str, Any]]:
-        return self.definition.get("outputs", [])
-
-    # -- stroker linear position ------------------------------------------
-
-    @property
-    def position_goal(self) -> int:
-        return self._stroker_position_goal
-
-    @property
-    def position_current(self) -> int:
-        return self._stroker_current_position
-
-    @property
-    def position_duration_ms(self) -> int:
-        return self._stroker_duration_ms
-
-    def set_position(self, position: int, duration_ms: int) -> list[bytes]:
-        """Set the linear goal position; the device layer drives FSetSite.
-
-        Mirrors handle_hw_position_with_duration_cmd(): no immediate command,
-        the movement loop picks the new goal up on its next iteration.
-        """
-        if self.variant != "stroker":
-            raise LovenseProtocolError(f"variant '{self.variant}' has no position output")
-        self._stroker_position_goal = int(position)
-        self._stroker_duration_ms = int(duration_ms)
-        return []
-
-    def set_position_current(self, position: int) -> None:
-        self._stroker_current_position = position
-
-    def position_step_command(self, position: int) -> bytes:
-        """One FSetSite step of the stroker movement loop."""
-        return f"FSetSite:{position};".encode()
+    def encode_outputs(self, changes: list[tuple[str, int, int]]) -> list[bytes]:
+        if self.variant != "mply" or not changes:
+            return super().encode_outputs(changes)
+        # every Mply packet is a full snapshot: send only the last one
+        packet = b""
+        for output_type, feature_index, value in changes:
+            packet = self.set_output(output_type, feature_index, value)[-1]
+        return [packet]
 
     def stop_all(self) -> list[bytes]:
-        """Encode commands that stop every output (send before disconnecting)."""
-        commands: list[bytes] = []
-        for output in self._def_outputs():
-            output_type = output["type"]
-            if self.variant == "mply":
-                continue
-            if output_type == "hw_position_with_duration":
-                # Hold the current stroke position instead of yanking it to 0.
-                self._stroker_duration_ms = 0
-                self._stroker_position_goal = self._stroker_current_position
-                continue
-            commands.extend(self.set_output(output_type, int(output["index"]), 0))
+        """Encode commands that stop every output."""
         if self.variant == "mply":
-            self._multi_values = {int(o["index"]): 0 for o in self._def_outputs()}
-            commands.append(self._mply_packet())
+            self._multi_values = {int(o["index"]): 0 for o in self._outputs()}
+            return [self._mply_packet()]
+        commands: list[bytes] = []
+        for output in self._outputs():
+            if output["type"] == "hw_position_with_duration":
+                continue  # the device layer holds the current stroke position
+            commands.extend(self.set_output(output["type"], int(output["index"]), 0))
         return commands
 
-    @staticmethod
-    def pattern_commands(levels: list[int]) -> list[bytes]:
-        """Encode a software vibration pattern (each level is 0-20)."""
-        return [f"Vibrate:{level};".encode() for level in levels]
+    def position_step_command(self, position: int) -> bytes:
+        if self.variant != "stroker":
+            raise LovenseProtocolError(f"variant '{self.variant}' has no position output")
+        return f"FSetSite:{position};".encode()
+
+    def _mply_packet(self) -> bytes:
+        values = [str(self._multi_values.get(int(o["index"]), 0)) for o in self._outputs()]
+        return ("Mply:" + ":".join(values) + ";").encode()
+
+    def _outputs(self) -> list[dict[str, Any]]:
+        return self.definition.get("outputs", [])

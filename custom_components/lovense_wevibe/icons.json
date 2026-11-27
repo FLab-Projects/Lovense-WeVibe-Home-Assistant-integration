@@ -1,0 +1,37 @@
+{
+  "entity": {
+    "button": {
+      "stop": {"default": "mdi:stop-circle-outline"},
+      "power_off": {"default": "mdi:power"},
+      "save_preset": {"default": "mdi:content-save"}
+    },
+    "media_player": {
+      "pattern_player": {"default": "mdi:play-box-multiple"}
+    },
+    "number": {
+      "vibration": {"default": "mdi:vibrate"},
+      "rotation": {"default": "mdi:rotate-right"},
+      "oscillation": {"default": "mdi:sine-wave"},
+      "air_level": {"default": "mdi:weather-windy"},
+      "position": {"default": "mdi:arrow-expand-vertical"},
+      "position_time": {"default": "mdi:timer-outline"},
+      "pattern_intensity": {"default": "mdi:sine-wave"},
+      "pattern_speed": {"default": "mdi:metronome"},
+      "pattern_smoothness": {"default": "mdi:chart-bell-curve"}
+    },
+    "switch": {
+      "pattern_output_vibration": {"default": "mdi:vibrate"},
+      "pattern_output_rotation": {"default": "mdi:rotate-right"},
+      "pattern_output_air": {"default": "mdi:weather-windy"},
+      "pattern_output_oscillation": {"default": "mdi:sine-wave"}
+    },
+    "text": {
+      "pattern_sequence": {"default": "mdi:format-list-numbered"}
+    }
+  },
+  "services": {
+    "stop": {"service": "mdi:stop-circle-outline"},
+    "vibrate_for": {"service": "mdi:timer-outline"},
+    "play_sequence": {"service": "mdi:playlist-play"}
+  }
+}

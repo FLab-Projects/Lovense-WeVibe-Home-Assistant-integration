@@ -1,0 +1,27 @@
+[project]
+name = "lovense-wevibe-home-assistant"
+version = "0.8.0"
+requires-python = ">=3.14"
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+# generated from Buttplug device configs by tools/extract_device_configs.py
+extend-exclude = ["custom_components/lovense_wevibe/device_configs.py"]
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "E", "F", "I", "PIE", "PT", "RET", "RUF", "SIM", "UP", "W"]
+ignore = ["ASYNC109"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ASYNC110"]
+
+[tool.ruff.lint.isort]
+force-sort-within-sections = true
+known-first-party = ["custom_components"]
+combine-as-imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

@@ -1,152 +1,113 @@
-"""Entity services for the Buttplug integration."""
+"""Actions (services) targeting toys by device."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
-
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import ATTR_DEVICE_ID
+from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 import voluptuous as vol
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import config_validation as cv
 
-from .const import (
-    DEFAULT_PATTERN_STEP,
-    DOMAIN,
-    SERVICE_VIBRATE_FOR,
-    SERVICE_VIBRATE_PATTERN,
+from .const import CONF_ENTRY_TYPE, DEFAULT_PATTERN_STEP, DOMAIN, ENTRY_TYPE_TOY
+from .entity import not_connected_error
+from .runtime import ToyRuntime
+from .text import parse_sequence
+from .toy import ToyNotConnectedError
+
+SERVICE_STOP = "stop"
+SERVICE_VIBRATE_FOR = "vibrate_for"
+SERVICE_PLAY_SEQUENCE = "play_sequence"
+
+ATTR_LEVEL = "level"
+ATTR_MINUTES = "minutes"
+ATTR_PATTERN = "pattern"
+ATTR_STEP_TIME = "step_time"
+
+_DEVICES = {vol.Required(ATTR_DEVICE_ID): vol.All(cv.ensure_list, [cv.string])}
+
+STOP_SCHEMA = vol.Schema(_DEVICES)
+VIBRATE_FOR_SCHEMA = vol.Schema(
+    {
+        **_DEVICES,
+        vol.Required(ATTR_LEVEL): vol.All(vol.Coerce(int), vol.Range(min=0, max=20)),
+        vol.Required(ATTR_MINUTES): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=720)),
+    }
 )
-from .entity import ButtplugEntity
-
-# Note: entity services inject their own entity_id selector; do not add one here.
-VIBRATE_PATTERN_SCHEMA = {
-    vol.Required("pattern"): cv.string,
-    vol.Optional("step_time", default=DEFAULT_PATTERN_STEP): vol.All(
-        vol.Coerce(float), vol.Range(min=0.05, max=30.0)
-    ),
-}
-
-
-def _parse_pattern(pattern: str) -> list[int]:
-    try:
-        levels = [int(part.strip()) for part in pattern.split(",") if part.strip()]
-    except ValueError as err:
-        raise HomeAssistantError(
-            f"pattern must be comma separated integers, got {pattern!r}"
-        ) from err
-    if not levels or any(level < 0 or level > 20 for level in levels):
-        raise HomeAssistantError(
-            f"pattern values must be within 0-20, got {pattern!r}"
-        )
-    return levels
-
-
-async def _handle_vibrate_pattern(
-    target: Any,
-    service: cv.ServiceCall,
-) -> None:
-    """Play a software vibration pattern on the selected devices.
-
-    pattern: comma separated levels 0-20, e.g. "5,0,5,0".
-    step_time: seconds per step (default 0.5).
-    """
-    levels = _parse_pattern(service.data["pattern"])
-    step = float(service.data["step_time"])
-    devices = {
-        entity.device
-        for entity in target.entities
-        if isinstance(entity, ButtplugEntity)
+PLAY_SEQUENCE_SCHEMA = vol.Schema(
+    {
+        **_DEVICES,
+        vol.Required(ATTR_PATTERN): cv.string,
+        vol.Optional(ATTR_STEP_TIME, default=DEFAULT_PATTERN_STEP): vol.All(
+            vol.Coerce(float), vol.Range(min=0.1, max=30)
+        ),
     }
-    for device in devices:
-        device.async_run_pattern(levels, step)
+)
 
 
-VIBRATE_FOR_SCHEMA = {
-    vol.Required("level"): vol.All(int, vol.Range(min=0, max=20)),
-    vol.Required("minutes"): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=720.0)),
-}
+def _runtimes(hass: HomeAssistant, call: ServiceCall) -> list[ToyRuntime]:
+    """Loaded toys for the call's device ids."""
+    registry = dr.async_get(hass)
+    runtimes: list[ToyRuntime] = []
+    for device_id in call.data[ATTR_DEVICE_ID]:
+        device = registry.async_get(device_id)
+        runtime = None
+        if device is not None:
+            for entry_id in device.config_entries:
+                entry = hass.config_entries.async_get_entry(entry_id)
+                if (
+                    entry is not None
+                    and entry.domain == DOMAIN
+                    and entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_TOY
+                    and entry.state is ConfigEntryState.LOADED
+                ):
+                    runtime = entry.runtime_data
+        if runtime is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="device_not_found",
+                translation_placeholders={"device_id": device_id},
+            )
+        runtimes.append(runtime)
+    return runtimes
 
 
-async def _handle_vibrate_for(
-    target: Any,
-    service: cv.ServiceCall,
-) -> None:
-    """Legacy contract (HA < 2025.5): target carries .entities."""
-    level = int(service.data["level"])
-    minutes = float(service.data["minutes"])
-    devices = {
-        entity.device
-        for entity in target.entities
-        if isinstance(entity, ButtplugEntity)
-    }
-    for device in devices:
-        await device.async_vibrate_for(level, minutes)
+@callback
+def async_setup_services(hass: HomeAssistant) -> None:
+    """Register the integration's actions (once, in async_setup)."""
 
+    async def _stop(call: ServiceCall) -> None:
+        for runtime in _runtimes(hass, call):
+            await runtime.player.async_stop()
 
-async def _handle_vibrate_pattern_entity(
-    entity: ButtplugEntity, service: cv.ServiceCall
-) -> None:
-    """Modern contract (HA >= 2025.5): dispatched once per entity."""
-    levels = _parse_pattern(service.data["pattern"])
-    step = float(service.data["step_time"])
-    entity.device.async_run_pattern(levels, step)
+    async def _vibrate_for(call: ServiceCall) -> None:
+        for runtime in _runtimes(hass, call):
+            try:
+                await runtime.player.async_vibrate_for(
+                    call.data[ATTR_LEVEL], call.data[ATTR_MINUTES]
+                )
+            except ToyNotConnectedError as err:
+                raise not_connected_error(err) from err
 
+    async def _play_sequence(call: ServiceCall) -> None:
+        try:
+            levels = parse_sequence(call.data[ATTR_PATTERN])
+        except ValueError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_pattern",
+                translation_placeholders={"pattern": call.data[ATTR_PATTERN]},
+            ) from err
+        for runtime in _runtimes(hass, call):
+            try:
+                runtime.player.async_play_sequence(levels, call.data[ATTR_STEP_TIME])
+            except ToyNotConnectedError as err:
+                raise not_connected_error(err) from err
 
-async def _handle_vibrate_for_entity(
-    entity: ButtplugEntity, service: cv.ServiceCall
-) -> None:
-    """Modern contract (HA >= 2025.5): dispatched once per entity."""
-    await entity.device.async_vibrate_for(
-        int(service.data["level"]), float(service.data["minutes"])
+    hass.services.async_register(DOMAIN, SERVICE_STOP, _stop, schema=STOP_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_VIBRATE_FOR, _vibrate_for, schema=VIBRATE_FOR_SCHEMA
     )
-
-
-def register_services(
-    hass: HomeAssistant,
-    platform_provider: Callable[[], Any] | None = None,
-) -> None:
-    """Register the entity services (called from the sensor platform setup).
-
-    New HA (2025.5+) registers entity services through the current
-    EntityPlatform; older HA had a module-level helper in
-    helpers.entity_platform. Both paths are supported so the package itself
-    never depends on a version-specific import at module level.
-    """
-    try:
-        from homeassistant.helpers import entity_platform
-
-        get_current = platform_provider or entity_platform.async_get_current_platform
-        platform = get_current()
-    except (ImportError, AttributeError, RuntimeError):
-        # Older HA (< 2025.5): module-level registration, scoped to sensors.
-        from homeassistant.helpers.entity_platform import (
-            async_register_entity_service,
-        )
-
-        async_register_entity_service(
-            hass,
-            DOMAIN,
-            SERVICE_VIBRATE_PATTERN,
-            VIBRATE_PATTERN_SCHEMA,
-            _handle_vibrate_pattern,
-            platform="sensor",
-        )
-        async_register_entity_service(
-            hass,
-            DOMAIN,
-            SERVICE_VIBRATE_FOR,
-            VIBRATE_FOR_SCHEMA,
-            _handle_vibrate_for,
-            platform="sensor",
-        )
-        return
-    platform.async_register_entity_service(
-        SERVICE_VIBRATE_PATTERN,
-        VIBRATE_PATTERN_SCHEMA,
-        _handle_vibrate_pattern_entity,
-    )
-    platform.async_register_entity_service(
-        SERVICE_VIBRATE_FOR,
-        VIBRATE_FOR_SCHEMA,
-        _handle_vibrate_for_entity,
+    hass.services.async_register(
+        DOMAIN, SERVICE_PLAY_SEQUENCE, _play_sequence, schema=PLAY_SEQUENCE_SCHEMA
     )

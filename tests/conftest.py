@@ -1,795 +1,341 @@
-"""Test fixtures: stub Home Assistant modules and a fake Bleak client.
+"""Fixtures: a fake Bluetooth radio and fake GATT clients.
 
-Installs fake `homeassistant` modules into sys.modules so the component can be
-imported outside a real HA installation, and provides FakeBleakClient used by
-the connection-layer smoke test.
+Home Assistant itself is real (pytest-homeassistant-custom-component). Only
+the radio is simulated: which addresses are "in range", the advertisement
+callbacks the integration registers, and the GATT client returned by
+bleak-retry-connector.
 """
 
 from __future__ import annotations
 
-import sys
-import types
+import asyncio
+from collections.abc import Callable, Generator
+from dataclasses import dataclass, field, replace
+import time
+from typing import Any
+from unittest.mock import patch
 
+from bleak.backends.device import BLEDevice
+from bleak.backends.scanner import AdvertisementData
+from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
+from homeassistant.const import CONF_ADDRESS
+from homeassistant.core import HomeAssistant
 import pytest
-import voluptuous as vol
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-try:
-    import homeassistant.core  # noqa: F401
+from custom_components.lovense_wevibe.const import (
+    CONF_ADV_NAME,
+    CONF_BRAND,
+    CONF_ENTRY_TYPE,
+    CONF_MODEL_KEY,
+    DOMAIN,
+    ENTRY_TYPE_TOY,
+)
 
-    HAVE_HA = True
-except ImportError:
-    HAVE_HA = False
+LOVENSE_ADDRESS = "AA:BB:CC:DD:EE:01"
+WEVIBE_ADDRESS = "AA:BB:CC:DD:EE:02"
 
-
-def _install_module(name: str) -> types.ModuleType:
-    module = types.ModuleType(name)
-    sys.modules[name] = module
-    return module
-
-
-def _install_package(name: str) -> types.ModuleType:
-    """Register a package (with __path__) and its parent chain in sys.modules."""
-    parts = name.split(".")
-    for index in range(1, len(parts) + 1):
-        full = ".".join(parts[:index])
-        if full in sys.modules:
-            continue
-        module = types.ModuleType(full)
-        module.__path__ = []
-        sys.modules[full] = module
-        if index > 1:
-            setattr(sys.modules[".".join(parts[: index - 1])], parts[index - 1], module)
-    return sys.modules[name]
+LOVENSE_SERVICE = "5a300001-0023-4bd4-bbd5-a6920e4c5653"
+LOVENSE_TX = "5a300002-0023-4bd4-bbd5-a6920e4c5653"
+LOVENSE_RX = "5a300003-0023-4bd4-bbd5-a6920e4c5653"
+WEVIBE_SERVICE = "f000bb03-0451-4000-b000-000000000000"
+WEVIBE_TX = "f000c000-0451-4000-b000-000000000000"
+WEVIBE_RX = "f000b000-0451-4000-b000-000000000000"
 
 
-class FakeCharacteristic:
-    """Minimal GATT characteristic."""
-
-    def __init__(self, uuid: str) -> None:
-        self.uuid = uuid
+@pytest.fixture(autouse=True)
+def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
+    """Load custom_components/ in every test."""
 
 
+# -- fake GATT ----------------------------------------------------------------
+
+
+@dataclass
+class FakeChar:
+    uuid: str
+    properties: list[str]
+
+
+@dataclass
 class FakeService:
-    """Minimal GATT service with a couple of characteristics."""
+    uuid: str
+    chars: dict[str, FakeChar]
 
-    def __init__(self, uuid: str, chars: dict[str, str]) -> None:
-        self.uuid = uuid
-        self._chars = {uuid: FakeCharacteristic(uuid) for uuid in chars.values()}
-
-    def get_characteristic(self, uuid: str):
-        return self._chars.get(uuid)
+    def get_characteristic(self, uuid: str) -> FakeChar | None:
+        return self.chars.get(uuid)
 
 
 class FakeServices:
-    """Minimal GATT service collection (bleak-like .services dict)."""
+    def __init__(self, services: list[FakeService]) -> None:
+        self._services = services
 
-    def __init__(self, services: dict[str, FakeService]) -> None:
-        self.services = services
+    def get_service(self, uuid: str) -> FakeService | None:
+        return next((s for s in self._services if s.uuid == uuid), None)
+
+    def __iter__(self):
+        return iter(self._services)
 
 
-class FakeBleakClient:
-    """Duck-typed BleakClient: records writes and emits canned notifications."""
+def lovense_services() -> FakeServices:
+    return FakeServices(
+        [
+            FakeService(
+                LOVENSE_SERVICE,
+                {
+                    LOVENSE_TX: FakeChar(LOVENSE_TX, ["write", "write-without-response"]),
+                    LOVENSE_RX: FakeChar(LOVENSE_RX, ["notify"]),
+                },
+            )
+        ]
+    )
 
-    from typing import ClassVar
 
-    instances: ClassVar[list[FakeBleakClient]] = []
-    reply_map: ClassVar[dict[bytes, bytes]] = {}
-    #: custom GATT services for tests (None = default lovense+wevibe set)
-    services_override: ClassVar[dict[str, dict[str, str]] | None] = None
-    #: key the fake service map by int handles (bleak 3.x layout)
-    services_by_handle: ClassVar[bool] = False
-    #: return an empty service list on the first discovery (retry tests)
-    empty_first_discovery: ClassVar[bool] = False
-    #: simulate bleak 3.x (no get_services() method)
-    no_get_services: ClassVar[bool] = False
-    #: simulate "service discovery not performed" (services property raises)
-    services_raise: ClassVar[bool] = False
-    #: number of initial connect() calls that fail (retry-connector tests)
-    fail_connect_times: ClassVar[int] = 0
+def wevibe_services() -> FakeServices:
+    return FakeServices(
+        [
+            FakeService(
+                WEVIBE_SERVICE,
+                {
+                    WEVIBE_TX: FakeChar(WEVIBE_TX, ["write"]),
+                    WEVIBE_RX: FakeChar(WEVIBE_RX, ["notify"]),
+                },
+            )
+        ]
+    )
 
-    def __init__(self, ble_device, disconnected_callback=None, timeout=None, **kwargs):
-        self.ble_device = ble_device
-        self.disconnected_callback = disconnected_callback
-        self.connected = False
+
+@dataclass
+class ToyProfile:
+    """How a fake toy behaves on the air."""
+
+    name: str
+    services: Callable[[], FakeServices]
+    model_letter: str | None = None  # Lovense DeviceType answer
+    battery: int = 85
+    replies: bool = True
+    fail_connect: Exception | None = None
+
+
+class FakeClient:
+    """Stands in for BleakClientWithServiceCache."""
+
+    def __init__(self, radio: FakeRadio, address: str, disconnected_callback: Any) -> None:
+        self.radio = radio
+        self.address = address
+        self.profile = radio.profiles[address]
+        self.services = self.profile.services()
+        self._disconnected_callback = disconnected_callback
+        self._notify: Callable[[Any, bytearray], None] | None = None
+        self.connected = True
         self.writes: list[bytes] = []
         self.write_flags: list[bool] = []
-        self.notify_cb = None
-        self._discovery_calls = 0
-        self._connect_attempts = 0
-        if FakeBleakClient.services_override is not None:
-            if FakeBleakClient.services_by_handle:
-                services = {
-                    index: FakeService(uuid, chars)
-                    for index, (uuid, chars) in enumerate(
-                        FakeBleakClient.services_override.items()
-                    )
-                }
-            else:
-                services = {
-                    uuid: FakeService(uuid, chars)
-                    for uuid, chars in FakeBleakClient.services_override.items()
-                }
-        else:
-            services = {
-                "6e400001-b5a3-f393-e0a9-e50e24dcca9e": FakeService(
-                    "6e400001-b5a3-f393-e0a9-e50e24dcca9e",
-                    {
-                        "tx": "6e400002-b5a3-f393-e0a9-e50e24dcca9e",
-                        "rx": "6e400003-b5a3-f393-e0a9-e50e24dcca9e",
-                    },
-                ),
-                "f000bb03-0451-4000-b000-000000000000": FakeService(
-                    "f000bb03-0451-4000-b000-000000000000",
-                    {
-                        "tx": "f000c000-0451-4000-b000-000000000000",
-                        "rx": "f000b000-0451-4000-b000-000000000000",
-                    },
-                ),
-            }
-        self._services = FakeServices(services)
-        FakeBleakClient.instances.append(self)
 
     @property
-    def services(self):
-        """bleak-3.x-style services property (post-connect discovery)."""
-        if FakeBleakClient.services_raise:
-            from bleak import BleakError
+    def is_connected(self) -> bool:
+        return self.connected
 
-            raise BleakError("Service Discovery has not been performed yet")
-        return self._services
+    async def start_notify(self, char: Any, callback: Any) -> None:
+        self._notify = callback
 
-    @classmethod
-    def reset(cls) -> None:
-        cls.instances.clear()
+    async def write_gatt_char(self, char: Any, data: bytes, response: bool = False) -> None:
+        if not self.connected:
+            from bleak.exc import BleakError
 
-    async def connect(self, **kwargs) -> bool:
-        self._connect_attempts += 1
-        if self._connect_attempts <= FakeBleakClient.fail_connect_times:
-            from bleak import BleakError
+            raise BleakError("not connected")
+        self.writes.append(bytes(data))
+        self.write_flags.append(response)
+        reply = self._reply(bytes(data))
+        if reply is not None and self._notify is not None and self.profile.replies:
+            notify = self._notify
+            asyncio.get_running_loop().call_soon(notify, None, bytearray(reply))
 
-            raise BleakError("simulated transient connect failure")
-        self.connected = True
-        return True
+    def _reply(self, data: bytes) -> bytes | None:
+        if self.profile.model_letter is None:
+            return None
+        if data == b"DeviceType;":
+            return f"{self.profile.model_letter}:11:0082059AD3BD;".encode()
+        if data == b"Battery;":
+            return f"{self.profile.battery};".encode()
+        return b"OK;"
 
     async def disconnect(self) -> bool:
-        self.connected = False
+        self.drop()
         return True
 
-    async def get_services(self):
-        """Fresh service discovery (bleak <= 2.x semantics)."""
-        if FakeBleakClient.no_get_services:
-            raise AttributeError("bleak 3.x has no get_services()")
-        self._discovery_calls += 1
-        if FakeBleakClient.empty_first_discovery and self._discovery_calls == 1:
-            return FakeServices({})
-        return self._services
+    async def clear_cache(self) -> bool:
+        return True
 
-    async def start_notify(self, _uuid: str, callback) -> None:
-        self.notify_cb = callback
-
-    async def write_gatt_char(self, _uuid: str, data, response=False) -> None:
-        self.writes.append(bytes(data))
-        self.write_flags.append(bool(response))
-        reply = self.reply_map.get(bytes(data))
-        if reply is not None and self.notify_cb is not None:
-            self.notify_cb(None, bytearray(reply))
-
-    def deliver(self, data: bytes) -> None:
-        """Simulate an unsolicited notification (e.g. chunked reply)."""
-        if self.notify_cb is not None:
-            self.notify_cb(None, bytearray(data))
+    def drop(self) -> None:
+        """Simulate the link going away."""
+        if self.connected:
+            self.connected = False
+            self._disconnected_callback(self)
 
 
-if not HAVE_HA:
-    # --- homeassistant.core -------------------------------------------------
-    core = _install_package("homeassistant.core")
+@dataclass
+class FakeRadio:
+    """The simulated radio environment."""
 
-    class HomeAssistant:
-        """Minimal stand-in; tests set .loop to the running loop."""
+    profiles: dict[str, ToyProfile] = field(default_factory=dict)
+    present: set[str] = field(default_factory=set)
+    callbacks: dict[str, Any] = field(default_factory=dict)
+    clients: list[FakeClient] = field(default_factory=list)
+    connect_attempts: int = 0
 
-        def __init__(self) -> None:
-            self.loop = None
-            self.data: dict = {}
-            self.http = _FakeHttp()
-            self.config_entries = _FakeConfigEntries()
+    def add(self, address: str, profile: ToyProfile, present: bool = True) -> ToyProfile:
+        """Place a toy in range; returns its private (mutable) profile."""
+        self.profiles[address] = profile = replace(profile)
+        if present:
+            self.present.add(address)
+        return profile
 
-    class _FakeHttp:
-        def __init__(self) -> None:
-            self.registered: list = []
+    def client(self, address: str) -> FakeClient:
+        return next(c for c in reversed(self.clients) if c.address == address)
 
-        def register_view(self, view) -> None:
-            self.registered.append(view)
+    def service_info(self, address: str) -> BluetoothServiceInfoBleak:
+        profile = self.profiles[address]
+        uuids = [LOVENSE_SERVICE] if profile.model_letter else []
+        return make_service_info(address, profile.name, service_uuids=uuids)
 
-    class _FakeConfigEntries:
-        async def async_forward_entry_setups(self, entry, platforms) -> None:
-            return None
+    def advertise(self, address: str) -> None:
+        """Deliver an advertisement to the integration's callback."""
+        self.present.add(address)
+        if (callback := self.callbacks.get(address)) is not None:
+            callback(self.service_info(address), None)
 
-        async def async_unload_platforms(self, entry, platforms) -> bool:
-            return True
 
-        async def async_reload_entry(self, entry_id) -> None:
-            return None
-
-    core.HomeAssistant = HomeAssistant
-    core.callback = lambda func: func
-
-    # --- homeassistant.exceptions -------------------------------------------
-    exceptions = _install_package("homeassistant.exceptions")
-
-    class ConfigEntryNotReady(Exception):
-        pass
-
-    class HomeAssistantError(Exception):
-        pass
-
-    exceptions.ConfigEntryNotReady = ConfigEntryNotReady
-    exceptions.HomeAssistantError = HomeAssistantError
-
-    # --- homeassistant.const ------------------------------------------------
-    const = _install_package("homeassistant.const")
-
-    class _Platform:
-        NUMBER = "number"
-        SENSOR = "sensor"
-        BUTTON = "button"
-        SELECT = "select"
-        BINARY_SENSOR = "binary_sensor"
-        SWITCH = "switch"
-        TEXT = "text"
-        MEDIA_PLAYER = "media_player"
-
-    const.Platform = _Platform()
-    const.CONF_ADDRESS = "address"
-    const.PERCENTAGE = "%"
-    const.ATTR_ENTITY_ID = "entity_id"
-
-    class _EntityCategory:
-        DIAGNOSTIC = "diagnostic"
-
-    const.EntityCategory = _EntityCategory()
-
-    # --- homeassistant.config_entries ---------------------------------------
-    config_entries = _install_package("homeassistant.config_entries")
-
-    class ConfigEntry:
-        entry_id = "test"
-
-        def as_dict(self):
-            return {"entry_id": "test", "data": {}}
-
-    class ConfigFlow:
-        def __init_subclass__(cls, **kwargs):
-            """Accept keyword class args like domain=..., mirroring HA."""
-
-        async def async_set_unique_id(self, unique_id):
-            self.unique_id = unique_id
-
-        def _abort_if_unique_id_configured(self):
-            return None
-
-        def _async_current_entries(self):
-            return []
-
-        def async_create_entry(self, title, data):
-            self._created = (title, data)
-            return {"result": "created"}
-
-        def async_show_form(self, **kwargs):
-            self._last_form = kwargs
-            return {"result": "form"}
-
-    class OptionsFlow:
-        pass
-
-    class OptionsFlowWithReload(OptionsFlow):
-        def __init_subclass__(cls, **kwargs):
-            """Accept keyword class args, mirroring HA."""
-
-        def __init__(self, config_entry):
-            self.config_entry = config_entry
-            self.hass = None
-
-        def async_create_entry(self, title, data):
-            self._created = (title, data)
-            return {"result": "created"}
-
-        def async_show_form(self, **kwargs):
-            self._last_form = kwargs
-            return {"result": "form"}
-
-    config_entries.ConfigEntry = ConfigEntry
-    config_entries.ConfigFlow = ConfigFlow
-    config_entries.OptionsFlow = OptionsFlow
-    config_entries.OptionsFlowWithReload = OptionsFlowWithReload
-    config_entries.ConfigFlowResult = dict
-
-    # --- homeassistant.components + bluetooth --------------------------------
-    _install_package("homeassistant.components")
-    bluetooth = _install_package("homeassistant.components.bluetooth")
-
-    http = _install_package("homeassistant.components.http")
-
-    class HomeAssistantView:
-        """Minimal stand-in for the HTTP view base class."""
-
-        url = ""
-        name = ""
-        requires_auth = True
-
-        async def get(self, request):
-            raise NotImplementedError
-
-    http.HomeAssistantView = HomeAssistantView
-
-    class _BluetoothScanningMode:
-        ACTIVE = "active"
-
-    class _BluetoothChange:
-        ADVERTISEMENT = "advertisement"
-
-    class BluetoothServiceInfoBleak:
-        pass
-
-    bluetooth.BluetoothScanningMode = _BluetoothScanningMode()
-    bluetooth.BluetoothChange = _BluetoothChange()
-    bluetooth.BluetoothServiceInfoBleak = BluetoothServiceInfoBleak
-
-    # Default no-op implementations; tests replace them via the ble_env fixture.
-    bluetooth.async_ble_device_from_address = (
-        lambda hass, address, connectable=True: None
+def make_service_info(
+    address: str,
+    name: str | None,
+    *,
+    manufacturer_data: dict[int, bytes] | None = None,
+    service_uuids: list[str] | None = None,
+) -> BluetoothServiceInfoBleak:
+    advertisement = AdvertisementData(
+        local_name=name,
+        manufacturer_data=manufacturer_data or {},
+        service_data={},
+        service_uuids=service_uuids or [],
+        tx_power=None,
+        rssi=-60,
+        platform_data=(),
     )
-    bluetooth.async_last_service_info = (
-        lambda hass, address, connectable=True: None
+    return BluetoothServiceInfoBleak(
+        name=name or address,
+        address=address,
+        rssi=-60,
+        manufacturer_data=manufacturer_data or {},
+        service_data={},
+        service_uuids=service_uuids or [],
+        source="esphome-proxy-1",
+        device=BLEDevice(address, name, None),
+        advertisement=advertisement,
+        connectable=True,
+        time=time.monotonic(),
+        tx_power=None,
     )
-    bluetooth.async_discovered_service_info = lambda hass, connectable=True: []
-    bluetooth.async_register_callback = lambda *a, **k: (lambda: None)
-
-    wrappers = _install_package("homeassistant.components.bluetooth.wrappers")
-    wrappers.HaBleakClientWrapper = FakeBleakClient
-    wrappers.BleakClientWithConnection = FakeBleakClient
-
-    # --- homeassistant.helpers ----------------------------------------------
-    helpers = _install_package("homeassistant.helpers")
-
-    update_coordinator = _install_package("homeassistant.helpers.update_coordinator")
-
-    class UpdateFailed(Exception):
-        pass
-
-    from typing import Generic, TypeVar
-
-    _T = TypeVar("_T")
-
-    class DataUpdateCoordinator(Generic[_T]):
-        def __init__(
-            self, hass, logger, name=None, update_interval=None, config_entry=None
-        ):
-            self.data = None
-            self.last_update_success = True
-
-        async def async_config_entry_first_refresh(self):
-            self.last_update_success = True
-
-        def async_set_updated_data(self, data):
-            self.data = data
-
-    class CoordinatorEntity(Generic[_T]):
-        def __init__(self, coordinator, context=None):
-            self.coordinator = coordinator
-            self.hass = getattr(coordinator, "hass", None)
-
-        @property
-        def available(self):
-            return True
-
-        async def async_added_to_hass(self):
-            pass
-
-        async def async_will_remove_from_hass(self):
-            pass
-
-    update_coordinator.UpdateFailed = UpdateFailed
-    update_coordinator.DataUpdateCoordinator = DataUpdateCoordinator
-    update_coordinator.CoordinatorEntity = CoordinatorEntity
-
-    cv = _install_package("homeassistant.helpers.config_validation")
-    cv.comp_entity_ids = lambda x: x
-    cv.string = str
-
-    device_registry = _install_package("homeassistant.helpers.device_registry")
-    device_registry.CONNECTION_BLUETOOTH = "bluetooth"
-
-    class DeviceInfo:
-        def __init__(self, **kwargs):
-            self.kwargs = kwargs
-
-    device_registry.DeviceInfo = DeviceInfo
-
-    restore_state = _install_package("homeassistant.helpers.restore_state")
-
-    class RestoreEntity:
-        """Minimal stand-in: async_get_last_state returns None."""
-
-        async def async_get_last_state(self):
-            return None
-
-    restore_state.RestoreEntity = RestoreEntity
-
-    storage = _install_package("homeassistant.helpers.storage")
-
-    class Store:
-        def __init__(self, hass, version, key):
-            self.hass = hass
-            self.data = None
-
-        async def async_load(self):
-            return self.data
-
-        async def async_save(self, data):
-            self.data = data
-
-    storage.Store = Store
-
-    selector = _install_package("homeassistant.helpers.selector")
-
-    class _SelectSelectorMode:
-        LIST = "list"
-
-    class _SelectSelectorConfig:
-        def __init__(self, options=None, mode=None, **kwargs):
-            self.options = options
-            self.mode = mode
-
-    class _SelectSelector(vol.Schema):  # real HA selectors subclass vol.Schema
-        def __init__(self, config=None):
-            super().__init__({}, extra=vol.ALLOW_EXTRA)
-
-    selector.SelectSelectorMode = _SelectSelectorMode()
-    selector.SelectSelectorConfig = _SelectSelectorConfig
-    selector.SelectSelector = _SelectSelector
-
-    entity_platform = _install_package("homeassistant.helpers.entity_platform")
-    entity_platform.async_register_entity_service = lambda *a, **k: None
-    entity_platform.AddEntitiesCallback = object
-
-    class _FakeEntityPlatform:
-        """Stand-in for the current EntityPlatform (new HA registration)."""
-
-        def __init__(self) -> None:
-            self.registrations: list[tuple[str, object]] = []
-
-        def async_register_entity_service(self, name, schema, func, **kwargs):
-            self.registrations.append((name, func))
-
-    entity_platform.async_get_current_platform = lambda: _FakeEntityPlatform()
-
-    number = _install_package("homeassistant.components.number")
-
-    class _NumberMode:
-        SLIDER = "slider"
-        BOX = "box"
-
-    class NumberEntity:
-        def async_write_ha_state(self):
-            pass
-
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-        @property
-        def native_min_value(self):
-            return getattr(self, "_attr_native_min_value", None)
-
-        @property
-        def native_max_value(self):
-            return getattr(self, "_attr_native_max_value", None)
-
-    class NumberEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    number.NumberMode = _NumberMode()
-    number.NumberEntity = NumberEntity
-    number.NumberEntityDescription = NumberEntityDescription
-
-    select = _install_package("homeassistant.components.select")
-
-    class SelectEntity:
-        def async_write_ha_state(self):
-            pass
-
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-        @property
-        def current_option(self):
-            return getattr(self, "_attr_current_option", None)
-
-        @property
-        def options(self):
-            return list(getattr(self, "_attr_options", []))
-
-    class SelectEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    select.SelectEntity = SelectEntity
-    select.SelectEntityDescription = SelectEntityDescription
-
-    sensor = _install_package("homeassistant.components.sensor")
-
-    class _SensorDeviceClass:
-        BATTERY = "battery"
-
-    class _SensorStateClass:
-        MEASUREMENT = "measurement"
-
-    class SensorEntity:
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-    class SensorEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    sensor.SensorDeviceClass = _SensorDeviceClass()
-    sensor.SensorStateClass = _SensorStateClass()
-    sensor.SensorEntity = SensorEntity
-    sensor.SensorEntityDescription = SensorEntityDescription
-
-    button = _install_package("homeassistant.components.button")
-
-    class ButtonEntity:
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-    class ButtonEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    button.ButtonEntity = ButtonEntity
-    button.ButtonEntityDescription = ButtonEntityDescription
-
-    binary_sensor = _install_package("homeassistant.components.binary_sensor")
-
-    class _BinarySensorDeviceClass:
-        CONNECTIVITY = "connectivity"
-
-    class BinarySensorEntity:
-        def async_write_ha_state(self):
-            pass
-
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-    class BinarySensorEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    binary_sensor.BinarySensorDeviceClass = _BinarySensorDeviceClass()
-    binary_sensor.BinarySensorEntity = BinarySensorEntity
-    binary_sensor.BinarySensorEntityDescription = BinarySensorEntityDescription
-
-
-    switch = _install_package("homeassistant.components.switch")
-
-    class SwitchEntity:
-        def async_write_ha_state(self):
-            pass
-
-        @property
-        def is_on(self):
-            return bool(getattr(self, "_attr_is_on", False))
-
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-    class SwitchEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    switch.SwitchEntity = SwitchEntity
-    switch.SwitchEntityDescription = SwitchEntityDescription
-
-    text = _install_package("homeassistant.components.text")
-
-    class TextEntity:
-        def async_write_ha_state(self):
-            pass
-
-        @property
-        def native_value(self):
-            return getattr(self, "_attr_native_value", None)
-
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-    class TextEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    text.TextEntity = TextEntity
-    text.TextEntityDescription = TextEntityDescription
-
-    media_player = _install_package("homeassistant.components.media_player")
-
-    class MediaPlayerEntityFeature:
-        PLAY = 1
-        PAUSE = 2
-        STOP = 4
-        VOLUME_SET = 8
-        PREVIOUS_TRACK = 16
-        NEXT_TRACK = 32
-        BROWSE_MEDIA = 64
-        PLAY_MEDIA = 128
-        TURN_OFF = 256
-
-    class MediaPlayerState:
-        OFF = "off"
-        PLAYING = "playing"
-        PAUSED = "paused"
-
-    class RepeatMode:
-        ALL = "all"
-
-    class MediaType:
-        MUSIC = "music"
-        URL = "url"
-
-    class BrowseMedia:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-            self.children = kwargs.get("children")
-
-    class MediaPlayerEntity:
-        def async_write_ha_state(self):
-            pass
-
-        @property
-        def state(self):
-            return getattr(self, "_attr_state", None)
-
-        @property
-        def media_title(self):
-            return getattr(self, "_attr_media_title", None)
-
-        @property
-        def volume_level(self):
-            return getattr(self, "_attr_volume_level", None)
-
-        @property
-        def name(self):
-            description = getattr(self, "entity_description", None)
-            if description is None:
-                return None
-            return getattr(description, "translation_key", None) or getattr(
-                description, "name", None
-            )
-
-        @property
-        def unique_id(self):
-            return getattr(self, "_attr_unique_id", None)
-
-    class MediaPlayerEntityDescription:
-        def __init__(self, **kwargs):
-            self.__dict__.update(kwargs)
-
-    media_player.MediaPlayerEntityFeature = MediaPlayerEntityFeature
-    media_player.MediaPlayerState = MediaPlayerState
-    media_player.RepeatMode = RepeatMode
-    media_player.MediaType = MediaType
-    media_player.BrowseMedia = BrowseMedia
-    media_player.MediaPlayerEntity = MediaPlayerEntity
-    media_player.MediaPlayerEntityDescription = MediaPlayerEntityDescription
-
-
-# --- shared fixture: fake Bluetooth API + device module ----------------------
-
-
-class FakeBLEDevice:
-    """Duck-typed BLEDevice for the wrapper."""
-
-    address = "AA:BB:CC:DD:EE:FF"
-
-    def __init__(self) -> None:
-        # bleak_retry_connector's Linux connected-device check reads
-        # device.details; a plain dict without "path" makes it return [].
-        self.details: dict = {}
 
 
 @pytest.fixture
-def ble_env(monkeypatch):
-    """Wire the fake Bluetooth API into the device module (device tests)."""
-    import homeassistant.components.bluetooth as bt
+def radio() -> Generator[FakeRadio]:
+    radio = FakeRadio()
+    bt = "homeassistant.components.bluetooth"
 
-    bt.async_ble_device_from_address = lambda hass, address, connectable=True: (
-        FakeBLEDevice()
+    def _present(_hass: HomeAssistant, address: str, connectable: bool = True) -> bool:
+        return address in radio.present
+
+    def _ble_device(_hass: HomeAssistant, address: str, connectable: bool = True) -> Any:
+        if address not in radio.present:
+            return None
+        return BLEDevice(address, radio.profiles[address].name, None)
+
+    def _last_info(_hass: HomeAssistant, address: str, connectable: bool = True) -> Any:
+        return radio.service_info(address) if address in radio.present else None
+
+    def _register(_hass: HomeAssistant, callback: Any, matcher: Any, _mode: Any) -> Any:
+        address = matcher["address"]
+        radio.callbacks[address] = callback
+        return lambda: radio.callbacks.pop(address, None)
+
+    def _discovered(_hass: HomeAssistant, connectable: bool = True) -> list[Any]:
+        return [radio.service_info(address) for address in sorted(radio.present)]
+
+    async def _establish(
+        _client_class: Any, device: BLEDevice, _name: str, **kwargs: Any
+    ) -> FakeClient:
+        radio.connect_attempts += 1
+        profile = radio.profiles[device.address]
+        if profile.fail_connect is not None:
+            raise profile.fail_connect
+        client = FakeClient(radio, device.address, kwargs["disconnected_callback"])
+        radio.clients.append(client)
+        return client
+
+    with (
+        patch(f"{bt}.async_address_present", _present),
+        patch(f"{bt}.async_ble_device_from_address", _ble_device),
+        patch(f"{bt}.async_last_service_info", _last_info),
+        patch(f"{bt}.async_register_callback", _register),
+        patch(f"{bt}.async_discovered_service_info", _discovered),
+        patch(f"{bt}.async_scanner_by_source", lambda _hass, _source: None),
+        patch("custom_components.lovense_wevibe.connection.establish_connection", _establish),
+        patch("homeassistant.components.bluetooth.async_setup", return_value=True),
+        patch("homeassistant.components.bluetooth_adapters.async_setup", return_value=True),
+    ):
+        yield radio
+
+
+LUSH = ToyProfile(name="LVS-Lush3", services=lovense_services, model_letter="S")
+EDGE = ToyProfile(name="LVS-Edge2", services=lovense_services, model_letter="P")
+NORA = ToyProfile(name="LVS-Nora", services=lovense_services, model_letter="A")
+SOLACE_PRO = ToyProfile(name="LVS-SolacePro", services=lovense_services, model_letter="BA")
+BLOOM = ToyProfile(name="Bloom", services=wevibe_services)
+
+
+def toy_entry(
+    address: str = LOVENSE_ADDRESS,
+    brand: str = "lovense",
+    model_key: str | None = "S",
+    adv_name: str = "LVS-Lush3",
+    options: dict[str, Any] | None = None,
+) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        unique_id=address,
+        title=adv_name,
+        data={
+            CONF_ENTRY_TYPE: ENTRY_TYPE_TOY,
+            CONF_ADDRESS: address,
+            CONF_BRAND: brand,
+            CONF_MODEL_KEY: model_key,
+            CONF_ADV_NAME: adv_name,
+        },
+        options=options or {},
     )
-    bt.async_last_service_info = lambda hass, address, connectable=True: object()
-    FakeBleakClient.reset()
-    FakeBleakClient.services_override = None
-    FakeBleakClient.services_by_handle = False
-    FakeBleakClient.empty_first_discovery = False
-    FakeBleakClient.no_get_services = False
-    FakeBleakClient.services_raise = False
-    FakeBleakClient.fail_connect_times = 0
-    FakeBleakClient.reply_map = {
-        b"DeviceType;": b"C:11:00AA00AA00AA;",
-        b"Battery;": b"85;",
-    }
 
-    from custom_components.lovense_wevibe import device as device_mod
 
-    monkeypatch.setattr(device_mod, "PING_INTERVAL", 3600.0)
-    monkeypatch.setattr(device_mod, "RECONNECT_BACKOFF", (0.05, 0.1))
-    return device_mod
+async def wait_for(predicate: Callable[[], bool], timeout: float = 2.0) -> None:
+    """Let background tasks run until predicate() holds."""
+    async with asyncio.timeout(timeout):
+        while not predicate():
+            await asyncio.sleep(0.01)
+
+
+async def setup_toy(
+    hass: HomeAssistant,
+    radio: FakeRadio,
+    profile: ToyProfile = LUSH,
+    *,
+    connect: bool = True,
+    **entry_kwargs: Any,
+) -> MockConfigEntry:
+    address = entry_kwargs.get("address", LOVENSE_ADDRESS)
+    radio.add(address, profile, present=connect)
+    entry = toy_entry(**entry_kwargs)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    if connect:
+        await wait_for(lambda: entry.runtime_data.toy.connected)
+    return entry

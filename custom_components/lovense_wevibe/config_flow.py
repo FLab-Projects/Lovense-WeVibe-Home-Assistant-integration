@@ -1,223 +1,264 @@
-"""Config flow: pick a device discovered by the Bluetooth integration."""
+"""Config flow: add a toy (discovered over Bluetooth) or the Buttplug server."""
 
 from __future__ import annotations
 
-import fnmatch
-from typing import TYPE_CHECKING, Any
+import asyncio
+import logging
+import secrets
+from typing import Any
 
-import voluptuous as vol
+from bleak.exc import BleakError
 from homeassistant.components import bluetooth
-from homeassistant.config_entries import ConfigFlow, OptionsFlowWithReload
-from homeassistant.const import CONF_ADDRESS
-from homeassistant.helpers import selector
-
-from .const import (
-    CONF_BRAND,
-    CONF_MAX_LEVEL,
-    DEFAULT_MAX_LEVEL,
-    DOMAIN,
-    MANUFACTURER_DATA,
-    MANUFACTURER_ID,
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
 )
-from .device_configs import BRAND_CONFIGS
+from homeassistant.const import CONF_ADDRESS, CONF_PORT
+from homeassistant.core import callback
+from homeassistant.helpers import selector
+import voluptuous as vol
 
-if TYPE_CHECKING:
-    from homeassistant.components.bluetooth import BluetoothServiceInfoBleak
-    from homeassistant.config_entries import ConfigFlowResult
+from . import catalog
+from .const import (
+    CONF_ADV_NAME,
+    CONF_BRAND,
+    CONF_ENTRY_TYPE,
+    CONF_LOCAL_ONLY,
+    CONF_MAX_LEVEL,
+    CONF_MODEL_KEY,
+    CONF_REQUIRE_TOKEN,
+    CONF_TOKEN,
+    DEFAULT_MAX_LEVEL,
+    DEFAULT_SERVER_PORT,
+    DOMAIN,
+    ENTRY_TYPE_SERVER,
+    ENTRY_TYPE_TOY,
+    SERVER_UNIQUE_ID,
+)
+from .toy import async_probe
 
-LOCAL_NAME_PATTERNS = ("LVS-*", "LOVE-*")
-
-
-def matches_lovense(info: Any) -> bool:
-    """True when an advertisement belongs to a Lovense device."""
-    data = (getattr(info, "manufacturer_data", None) or {}).get(MANUFACTURER_ID)
-    if (
-        info.name is not None
-        and any(fnmatch.fnmatch(info.name, pat) for pat in LOCAL_NAME_PATTERNS)
-    ) or (data is not None and data.startswith(bytes(MANUFACTURER_DATA))):
-        return True
-    # Some Lovense devices advertise only their GATT service UUIDs
-    # (e.g. older Max units) — match them like Intiface does: every service
-    # from the advertised list plus every service from the tx/rx map.
-    lovense_config = BRAND_CONFIGS["lovense"]
-    known_services = set(lovense_config["advertised_services"]) | set(
-        lovense_config["services"]
-    )
-    service_uuids = getattr(info, "service_uuids", None) or []
-    return bool(known_services.intersection(service_uuids))
-
-
-def brand_for_advertisement(info: Any) -> str | None:
-    """Detect the brand from an advertisement; None when unsupported."""
-    if matches_lovense(info):
-        return "lovense"
-    for brand in ("wevibe", "wevibe-8bit", "wevibe-chorus"):
-        if info.name and info.name in BRAND_CONFIGS[brand]["devices"]:
-            return brand
-    return None
+_LOGGER = logging.getLogger(__name__)
 
 
-class ConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for a Buttplug BLE device."""
+def _brand_of(info: bluetooth.BluetoothServiceInfoBleak) -> str | None:
+    return catalog.detect_brand(info.name, info.manufacturer_data, info.service_uuids)
+
+
+def server_url(port: int, token: str, require_token: bool) -> str:
+    path = f"/{token}" if require_token else ""
+    return f"ws://<home-assistant-ip>:{port}{path}"
+
+
+class LovenseWeVibeConfigFlow(ConfigFlow, domain=DOMAIN):
+    """Add toys and the optional Buttplug server."""
 
     VERSION = 1
 
     def __init__(self) -> None:
-        self._discovery_info: Any = None
+        self._address: str | None = None
+        self._name: str | None = None
+        self._brand: str | None = None
+        self._probe_task: asyncio.Task[tuple[str | None, int | None]] | None = None
+        self._probe_result: tuple[str | None, int | None] | None = None
+        self._probe_error = ""
+        #: the next probe_failed call comes from the progress step, not a retry
+        self._probe_just_failed = False
 
-    async def async_step_user(
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlowWithReload:
+        if config_entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_SERVER:
+            return ServerOptionsFlow()
+        return ToyOptionsFlow()
+
+    # -- entry points -------------------------------------------------------------
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return self.async_show_menu(step_id="user", menu_options=["toy", "server"])
+
+    async def async_step_bluetooth(
+        self, discovery_info: bluetooth.BluetoothServiceInfoBleak
+    ) -> ConfigFlowResult:
+        brand = _brand_of(discovery_info)
+        if brand is None:
+            return self.async_abort(reason="not_supported")
+        await self.async_set_unique_id(discovery_info.address)
+        self._abort_if_unique_id_configured()
+        self._address = discovery_info.address
+        self._name = discovery_info.name
+        self._brand = brand
+        self.context["title_placeholders"] = {"name": self._title}
+        return await self.async_step_bluetooth_confirm()
+
+    async def async_step_bluetooth_confirm(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Let the user pick a discovered device."""
         if user_input is not None:
-            address = user_input[CONF_ADDRESS]
-            info = next(
-                (
-                    item
-                    for item in self._discovered_devices()
-                    if item.address == address
-                ),
-                None,
-            )
-            brand = brand_for_advertisement(info) if info else "lovense"
-            return self._create_entry(address, info.name if info else None, brand)
+            return await self.async_step_probe()
+        self._set_confirm_only()
+        return self.async_show_form(
+            step_id="bluetooth_confirm",
+            description_placeholders={"name": self._title, "address": self._address or ""},
+        )
 
-        discovered = self._discovered_devices()
-        if not discovered:
-            # Show what HA can see at all: distinguishes "toy not advertising"
-            # from "toy advertises with an unsupported identifier".
-            all_connectable = bluetooth.async_discovered_service_info(
-                self.hass, connectable=True
-            )
-            names = [
-                info.name or info.address
-                for info in all_connectable
-            ][:5]
-            return self.async_show_form(
-                step_id="user",
-                errors={"base": "no_devices_found"},
-                description_placeholders={
-                    "domain": DOMAIN,
-                    "count": str(len(all_connectable)),
-                    "names": ", ".join(names) if names else "—",
-                },
-            )
-
+    async def async_step_toy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Pick one of the supported toys Home Assistant currently sees."""
+        configured = self._async_current_ids(include_ignore=False)
+        found = {
+            info.address: info
+            for info in bluetooth.async_discovered_service_info(self.hass, connectable=True)
+            if info.address not in configured and _brand_of(info) is not None
+        }
+        if user_input is not None:
+            info = found.get(user_input[CONF_ADDRESS])
+            if info is None:
+                return self.async_abort(reason="no_devices_found")
+            await self.async_set_unique_id(info.address, raise_on_progress=False)
+            self._abort_if_unique_id_configured()
+            self._address = info.address
+            self._name = info.name
+            self._brand = _brand_of(info)
+            return await self.async_step_probe()
+        if not found:
+            return self.async_abort(reason="no_devices_found")
         options = [
-            {
-                "value": info.address,
-                "label": (
-                    f"{info.name or 'Device'} ({info.address}, "
-                    f"{brand_for_advertisement(info) or 'unknown'})"
-                ),
-            }
-            for info in discovered
+            selector.SelectOptionDict(value=address, label=f"{info.name or address} ({address})")
+            for address, info in found.items()
         ]
         return self.async_show_form(
-            step_id="user",
+            step_id="toy",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_ADDRESS): selector.SelectSelector(
                         selector.SelectSelectorConfig(
-                            options=options,
-                            mode=selector.SelectSelectorMode.LIST,
+                            options=options, mode=selector.SelectSelectorMode.LIST
                         )
                     )
                 }
             ),
         )
 
-    async def async_step_bluetooth(
-        self, discovery_info: BluetoothServiceInfoBleak
-    ) -> ConfigFlowResult:
-        """Handle a Bluetooth discovery event from the manifest matchers."""
-        address = discovery_info.address
-        await self.async_set_unique_id(address)
-        self._abort_if_unique_id_configured()
-        self._discovery_info = discovery_info
-        return await self.async_step_confirm()
+    # -- identification ----------------------------------------------------------------
 
-    async def async_step_confirm(
+    @property
+    def _title(self) -> str:
+        return self._name or self._address or "Toy"
+
+    async def async_step_probe(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Connect once and identify the model (shown as a progress step)."""
+        assert self._address is not None
+        assert self._brand is not None
+        if self._probe_task is None:
+            self._probe_task = self.hass.async_create_task(
+                async_probe(self.hass, self._address, self._brand, self._name)
+            )
+        if not self._probe_task.done():
+            return self.async_show_progress(
+                step_id="probe",
+                progress_action="connecting",
+                progress_task=self._probe_task,
+                description_placeholders={"name": self._title},
+            )
+        task, self._probe_task = self._probe_task, None
+        try:
+            self._probe_result = task.result()
+        except (BleakError, TimeoutError) as err:
+            _LOGGER.debug("probe of %s failed: %s", self._address, err)
+            self._probe_error = str(err) or type(err).__name__
+            self._probe_just_failed = True
+            return self.async_show_progress_done(next_step_id="probe_failed")
+        return self.async_show_progress_done(next_step_id="finish")
+
+    async def async_step_probe_failed(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Confirm adding the discovered device."""
-        if user_input is not None:
-            assert self._discovery_info is not None
-            brand = brand_for_advertisement(self._discovery_info) or "lovense"
-            return self._create_entry(
-                self._discovery_info.address, self._discovery_info.name, brand
-            )
-        assert self._discovery_info is not None
+        if user_input is not None and not self._probe_just_failed:
+            return await self.async_step_probe()
+        self._probe_just_failed = False
         return self.async_show_form(
-            step_id="confirm",
-            description_placeholders={
-                "name": self._discovery_info.name
-                or self._discovery_info.address,
-                "address": self._discovery_info.address,
-            },
+            step_id="probe_failed",
+            description_placeholders={"name": self._title, "error": self._probe_error},
         )
 
-    def _create_entry(
-        self, address: str, name: str | None, brand: str
-    ) -> ConfigFlowResult:
-        title = (name or address).strip()
+    async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        assert self._address is not None
+        assert self._brand is not None
+        model_key, _firmware = self._probe_result or (None, None)
         return self.async_create_entry(
-            title=title,
+            title=catalog.model_name(self._brand, model_key, self._name),
             data={
-                CONF_ADDRESS: address,
-                "device_name": name,
-                CONF_BRAND: brand,
+                CONF_ENTRY_TYPE: ENTRY_TYPE_TOY,
+                CONF_ADDRESS: self._address,
+                CONF_BRAND: self._brand,
+                CONF_MODEL_KEY: model_key,
+                CONF_ADV_NAME: self._name,
             },
         )
 
-    def _discovered_devices(self) -> list[BluetoothServiceInfoBleak]:
-        """Recently discovered, connectable, supported devices not yet configured."""
-        configured = {
-            entry.data[CONF_ADDRESS]
-            for entry in self._async_current_entries()
-            if CONF_ADDRESS in entry.data
-        }
-        return [
-            info
-            for info in bluetooth.async_discovered_service_info(
-                self.hass, connectable=True
-            )
-            if info.address not in configured
-            and brand_for_advertisement(info) is not None
-        ]
+    # -- Buttplug server ------------------------------------------------------------------
 
-    @staticmethod
-    def async_get_options_flow(config_entry):
-        """Options: per-device output level cap."""
-        return ButtplugOptionsFlow(config_entry)
-
-
-class ButtplugOptionsFlow(OptionsFlowWithReload):
-    """Options for one device: maximum output level."""
-
-    def __init__(self, config_entry) -> None:
-        self._config_entry = config_entry
-
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Let the user pick the level cap."""
+    async def async_step_server(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        await self.async_set_unique_id(SERVER_UNIQUE_ID)
+        self._abort_if_unique_id_configured()
         if user_input is not None:
-            await self.hass.config_entries.async_reload_entry(
-                self._config_entry.entry_id
-            )
             return self.async_create_entry(
-                title="",
-                data={CONF_MAX_LEVEL: user_input[CONF_MAX_LEVEL]},
+                title="Buttplug server",
+                data={CONF_ENTRY_TYPE: ENTRY_TYPE_SERVER, CONF_TOKEN: secrets.token_urlsafe(16)},
+                options=user_input,
             )
-        current = self._config_entry.options.get(CONF_MAX_LEVEL, DEFAULT_MAX_LEVEL)
+        return self.async_show_form(step_id="server", data_schema=server_schema({}))
+
+
+def server_schema(current: dict[str, Any]) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(CONF_PORT, default=current.get(CONF_PORT, DEFAULT_SERVER_PORT)): vol.All(
+                vol.Coerce(int), vol.Range(min=1024, max=65535)
+            ),
+            vol.Required(CONF_LOCAL_ONLY, default=current.get(CONF_LOCAL_ONLY, True)): bool,
+            vol.Required(CONF_REQUIRE_TOKEN, default=current.get(CONF_REQUIRE_TOKEN, False)): bool,
+        }
+    )
+
+
+class ToyOptionsFlow(OptionsFlowWithReload):
+    """Per-toy power limit."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        current = self.config_entry.options.get(CONF_MAX_LEVEL, DEFAULT_MAX_LEVEL)
         return self.async_show_form(
             step_id="init",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_MAX_LEVEL, default=current): vol.All(
-                        int, vol.Range(min=1, max=20)
+                    vol.Required(CONF_MAX_LEVEL, default=current): selector.NumberSelector(
+                        selector.NumberSelectorConfig(
+                            min=1, max=20, step=1, mode=selector.NumberSelectorMode.SLIDER
+                        )
                     )
                 }
             ),
+        )
+
+
+class ServerOptionsFlow(OptionsFlowWithReload):
+    """Port and access rules of the Buttplug server."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(data=user_input)
+        options = dict(self.config_entry.options)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=server_schema(options),
+            description_placeholders={
+                "url": server_url(
+                    options.get(CONF_PORT, DEFAULT_SERVER_PORT),
+                    self.config_entry.data[CONF_TOKEN],
+                    True,
+                )
+            },
         )

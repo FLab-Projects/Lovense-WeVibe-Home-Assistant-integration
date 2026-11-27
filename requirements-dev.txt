@@ -1,3 +1,13 @@
-pytest>=8.0
-pytest-asyncio>=0.23
-ruff>=0.6
+# Home Assistant + its test harness (pins HA, pytest and friends)
+pytest-homeassistant-custom-component
+# Bluetooth stack used by the bluetooth integration in tests
+aiousbwatcher
+bleak
+bleak-retry-connector
+bluetooth-adapters
+bluetooth-auto-recovery
+bluetooth-data-tools
+dbus-fast
+habluetooth
+serialx
+ruff

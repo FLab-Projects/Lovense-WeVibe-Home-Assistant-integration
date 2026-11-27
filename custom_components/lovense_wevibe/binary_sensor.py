@@ -1,70 +1,40 @@
-"""Binary sensor: connection state (for automations like "device turned on")."""
+"""Connectivity sensor."""
 
 from __future__ import annotations
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntity,
-    BinarySensorEntityDescription,
 )
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DATA_KEY
-from .coordinator import ButtplugCoordinator
-from .device import ButtplugDevice
-from .entity import ButtplugEntity
+from .entity import ToyEntity
+from .runtime import ToyConfigEntry
+
+PARALLEL_UPDATES = 0
 
 
-class ButtplugConnectedBinarySensor(ButtplugEntity, BinarySensorEntity):
-    """On while the GATT connection to the toy is up."""
+class ToyConnectedSensor(ToyEntity, BinarySensorEntity):
+    """On while the toy is connected; never unavailable so automations can use it."""
 
     _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
-
-    def __init__(
-        self,
-        coordinator: ButtplugCoordinator,
-        device: ButtplugDevice,
-        entity_description: BinarySensorEntityDescription,
-    ) -> None:
-        super().__init__(coordinator, device)
-        self.entity_description = entity_description
-        self._attr_unique_id = f"{device.address}_connected"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "connected"
 
     @property
     def available(self) -> bool:
-        # A connectivity sensor must show Off (not "unavailable") when the
-        # device disconnects — otherwise automations cannot trigger on it.
         return True
 
     @property
     def is_on(self) -> bool:
-        if self.coordinator.data is None:
-            return False
-        return bool(self.coordinator.data.get("connected"))
+        return self.toy.connected
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: ToyConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the connectivity binary sensor."""
-    data: dict = hass.data[DATA_KEY][entry.entry_id]
-    device: ButtplugDevice = data["device"]
-    coordinator: ButtplugCoordinator = data["coordinator"]
-
-    async_add_entities(
-        [
-            ButtplugConnectedBinarySensor(
-                coordinator,
-                device,
-                BinarySensorEntityDescription(
-                    key="connected",
-                    translation_key="connected",
-                    device_class=BinarySensorDeviceClass.CONNECTIVITY,
-                ),
-            )
-        ]
-    )
+    async_add_entities([ToyConnectedSensor(entry.runtime_data, "connected")])

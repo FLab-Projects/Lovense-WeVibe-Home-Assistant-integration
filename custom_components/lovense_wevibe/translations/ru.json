@@ -1,207 +1,73 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "Добавить устройство Lovense & WeVibe",
-        "description": "Выберите обнаруженное устройство (Lovense, WeVibe) для управления через Home Assistant. Устройства работают через локальные Bluetooth-адаптеры и ESPHome Bluetooth Proxy.",
-        "data": {
-          "address": "Устройство"
+        "title": "Lovense & WeVibe",
+        "menu_options": {
+          "toy": "Добавить игрушку",
+          "server": "Включить Buttplug-сервер (игры, синхронизация с видео)"
         }
       },
-      "confirm": {
-        "title": "Добавить устройство Lovense & WeVibe",
-        "description": "Добавить {name} ({address})?"
+      "toy": {
+        "title": "Добавить игрушку",
+        "description": "Игрушки, которые Home Assistant сейчас видит через локальные Bluetooth-адаптеры и ESPHome Bluetooth Proxy. Включите игрушку и убедитесь, что она не подключена к другому приложению.",
+        "data": {
+          "address": "Игрушка"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Добавить {name}",
+        "description": "Добавить {name} ({address})? Home Assistant один раз подключится, чтобы определить модель, — не выключайте игрушку."
+      },
+      "probe_failed": {
+        "title": "Не удалось подключиться к {name}",
+        "description": "Home Assistant не смог подключиться к {name}: {error}\n\nПроверьте, что игрушка включена, закройте другие приложения, которые могут быть к ней подключены, поднесите её ближе к адаптеру или прокси и нажмите «Отправить», чтобы повторить."
+      },
+      "server": {
+        "title": "Buttplug-сервер",
+        "description": "Позволяет Buttplug-клиентам (игры, плееры скриптов) управлять игрушками, подключёнными к Home Assistant, — как Intiface Central. Сервер слушает отдельный порт и никогда не доступен через Home Assistant Cloud.",
+        "data": {
+          "port": "Порт",
+          "local_only": "Принимать только клиентов из локальной сети",
+          "require_token": "Требовать секретный токен в адресе"
+        },
+        "data_description": {
+          "port": "Клиенты подключаются к ws://<ip-home-assistant>:<порт>. 12345 — порт Intiface по умолчанию.",
+          "require_token": "Адрес с токеном будет показан в настройках сервера после установки."
+        }
       }
     },
-    "error": {
-      "no_devices_found": "Поддерживаемые устройства не найдены. Home Assistant сейчас видит {count} BLE-устройств с поддержкой подключения: {names}. Полностью выключите и включите игрушку (кнопка питания), чтобы она снова начала рекламироваться, и убедитесь, что она не подключена к другому приложению."
+    "progress": {
+      "connecting": "Подключаюсь к {name} и определяю модель…"
     },
     "abort": {
-      "already_configured": "Это устройство уже добавлено"
+      "already_configured": "Эта игрушка уже добавлена",
+      "not_supported": "Это устройство не поддерживается",
+      "no_devices_found": "Поддерживаемые игрушки не найдены. Включите игрушку (помогает полностью выключить и включить снова), отключите её от других приложений и повторите."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Настройки устройства",
-        "description": "Ограничение максимальной мощности действует на слайдеры, генератор паттернов, сервисы и Buttplug-сервер.",
+        "title": "Настройки",
+        "description": "Адрес сервера с токеном: {url}",
         "data": {
-          "max_level": "Максимальный уровень (0-20)"
-        }
-      }
-    }
-  },
-  "services": {
-    "vibrate_pattern": {
-      "name": "Проиграть вибропаттерн",
-      "description": "Проигрывает программный вибропаттерн на выбранном устройстве.",
-      "fields": {
-        "entity_id": {
-          "name": "Устройство",
-          "description": "Любая сенсорная сущность целевого устройства."
+          "max_level": "Максимальный уровень",
+          "port": "Порт",
+          "local_only": "Принимать только клиентов из локальной сети",
+          "require_token": "Требовать секретный токен в адресе"
         },
-        "pattern": {
-          "name": "Паттерн",
-          "description": "Уровни вибрации через запятую, 0-20, например 5,0,5,0."
-        },
-        "step_time": {
-          "name": "Длительность шага",
-          "description": "Секунд на шаг (по умолчанию 0.5)."
-        }
-      }
-    },
-    "vibrate_for": {
-      "name": "Вибрация N минут",
-      "description": "Вибрация на заданном уровне указанное время, затем автостоп.",
-      "fields": {
-        "entity_id": {
-          "name": "Устройство",
-          "description": "Любая сенсорная сущность целевого устройства."
-        },
-        "level": {
-          "name": "Уровень",
-          "description": "Уровень вибрации 0-20."
-        },
-        "minutes": {
-          "name": "Минуты",
-          "description": "Сколько вибрировать (0.1-720)."
+        "data_description": {
+          "max_level": "Верхний предел (1–20) для слайдеров, паттернов, действий и Buttplug-клиентов."
         }
       }
     }
   },
   "entity": {
-    "vibration": {
-      "name": "Вибрация{index}"
-    },
-    "rotation": {
-      "name": "Вращение{index}"
-    },
-    "oscillation": {
-      "name": "Осцилляция{index}"
-    },
-    "air_level": {
-      "name": "Надув{index}"
-    },
-    "position": {
-      "name": "Позиция"
-    },
-    "position_time": {
-      "name": "Время позиционирования"
-    },
-    "pattern_intensity": {
-      "name": "Интенсивность паттерна"
-    },
-    "pattern_speed": {
-      "name": "Скорость паттерна"
-    },
-    "pattern_smoothness": {
-      "name": "Плавность паттерна"
-    },
-    "battery": {
-      "name": "Батарея"
-    },
-    "model": {
-      "name": "Модель"
-    },
-    "firmware": {
-      "name": "Прошивка"
-    },
-    "stop": {
-      "name": "Стоп"
-    },
-    "power_off": {
-      "name": "Выключить"
-    },
-    "preset": {
-      "name": "Пресет",
-      "state": {
-        "stop": "Стоп",
-        "pattern_1": "Паттерн 1",
-        "pattern_2": "Паттерн 2",
-        "pattern_3": "Паттерн 3",
-        "pattern_4": "Паттерн 4",
-        "pattern_5": "Паттерн 5",
-        "pattern_6": "Паттерн 6",
-        "pattern_7": "Паттерн 7",
-        "pattern_8": "Паттерн 8",
-        "pattern_9": "Паттерн 9",
-        "pattern_10": "Паттерн 10"
-      }
-    },
-    "pattern_mode": {
-      "name": "Режим паттерна",
-      "state": {
-        "off": "Выкл",
-        "wave": "Волна",
-        "pulse": "Пульс",
-        "ramp": "Пила",
-        "random": "Случайно",
-        "custom": "Свой",
-        "random_preset": "Случайный пресет"
-      }
-    },
-    "pattern_output_vibration": {
-      "name": "Вибрация в паттерне"
-    },
-    "pattern_output_rotation": {
-      "name": "Вращение в паттерне"
-    },
-    "pattern_output_air": {
-      "name": "Надув в паттерне"
-    },
-    "pattern_output_oscillation": {
-      "name": "Осцилляция в паттерне"
-    },
-    "connected": {
-      "name": "Подключено"
-    },
-    "pattern_sequence": {
-      "name": "Последовательность паттерна"
-    },
-    "save_preset": {
-      "name": "Сохранить пресет"
-    },
-    "preset_pattern": {
-      "name": "Пресет-паттерн"
-    },
-    "number": {
-      "vibration": {
-        "name": "Вибрация{index}"
-      },
-      "rotation": {
-        "name": "Вращение{index}"
-      },
-      "oscillation": {
-        "name": "Осцилляция{index}"
-      },
-      "air_level": {
-        "name": "Надув{index}"
-      },
-      "position": {
-        "name": "Позиция"
-      },
-      "position_time": {
-        "name": "Время позиционирования"
-      },
-      "pattern_intensity": {
-        "name": "Интенсивность паттерна"
-      },
-      "pattern_speed": {
-        "name": "Скорость паттерна"
-      },
-      "pattern_smoothness": {
-        "name": "Плавность паттерна"
-      }
-    },
-    "sensor": {
-      "battery": {
-        "name": "Батарея"
-      },
-      "model": {
-        "name": "Модель"
-      },
-      "firmware": {
-        "name": "Прошивка"
+    "binary_sensor": {
+      "connected": {
+        "name": "Подключено"
       }
     },
     "button": {
@@ -215,69 +81,134 @@
         "name": "Сохранить пресет"
       }
     },
-    "select": {
-      "preset": {
-        "name": "Пресет",
-        "state": {
-          "stop": "Стоп",
-          "pattern_1": "Паттерн 1",
-          "pattern_2": "Паттерн 2",
-          "pattern_3": "Паттерн 3",
-          "pattern_4": "Паттерн 4",
-          "pattern_5": "Паттерн 5",
-          "pattern_6": "Паттерн 6",
-          "pattern_7": "Паттерн 7",
-          "pattern_8": "Паттерн 8",
-          "pattern_9": "Паттерн 9",
-          "pattern_10": "Паттерн 10"
-        }
+    "media_player": {
+      "pattern_player": {
+        "name": "Паттерны"
+      }
+    },
+    "number": {
+      "vibration": {
+        "name": "Вибрация{index}"
       },
-      "pattern_mode": {
-        "name": "Режим паттерна",
-        "state": {
-          "off": "Выкл",
-          "wave": "Волна",
-          "pulse": "Пульс",
-          "ramp": "Пила",
-          "random": "Случайно",
-          "custom": "Свой",
-          "random_preset": "Случайный пресет"
-        }
+      "rotation": {
+        "name": "Вращение{index}"
       },
-      "preset_pattern": {
-        "name": "Пресет-паттерн"
+      "oscillation": {
+        "name": "Осцилляция{index}"
+      },
+      "air_level": {
+        "name": "Уровень воздуха{index}"
+      },
+      "position": {
+        "name": "Позиция"
+      },
+      "position_time": {
+        "name": "Время перемещения"
+      },
+      "pattern_intensity": {
+        "name": "Интенсивность паттерна"
+      },
+      "pattern_speed": {
+        "name": "Шаг паттерна"
+      },
+      "pattern_smoothness": {
+        "name": "Плавность паттерна"
       }
     },
     "switch": {
       "pattern_output_vibration": {
-        "name": "Вибрация в паттерне"
+        "name": "Вибрация в паттернах"
       },
       "pattern_output_rotation": {
-        "name": "Вращение в паттерне"
+        "name": "Вращение в паттернах"
       },
       "pattern_output_air": {
-        "name": "Надув в паттерне"
+        "name": "Воздух в паттернах"
       },
       "pattern_output_oscillation": {
-        "name": "Осцилляция в паттерне"
-      }
-    },
-    "binary_sensor": {
-      "connected": {
-        "name": "Подключено"
+        "name": "Осцилляция в паттернах"
       }
     },
     "text": {
       "pattern_sequence": {
         "name": "Последовательность паттерна"
       }
+    }
+  },
+  "exceptions": {
+    "not_connected": {
+      "message": "Игрушка не подключена"
     },
-    "pattern_player": {
-      "name": "Плеер паттернов"
+    "device_not_found": {
+      "message": "{device_id} — не загруженная игрушка Lovense & WeVibe"
     },
-    "media_player": {
-      "pattern_player": {
-        "name": "Плеер паттернов"
+    "invalid_pattern": {
+      "message": "Неверный паттерн «{pattern}»: укажите уровни 0–20 через запятую, например 5,0,10"
+    },
+    "empty_sequence": {
+      "message": "Последовательность паттерна пуста"
+    },
+    "preset_limit": {
+      "message": "Достигнут предел пресетов ({limit}); чтобы заменить пресет, используйте существующее имя"
+    },
+    "unknown_media": {
+      "message": "Неизвестный паттерн {media_id}"
+    },
+    "port_in_use": {
+      "message": "Не удалось открыть порт {port}: {error}"
+    }
+  },
+  "issues": {
+    "no_connection_slots": {
+      "title": "Нет свободного Bluetooth-слота для {name}",
+      "description": "У всех Bluetooth-адаптеров и прокси, которые видят {name} ({address}), заняты все слоты подключений. Каждая подключённая игрушка постоянно занимает один слот. Отключите другое устройство, увеличьте `connection_slots` в конфигурации ESPHome-прокси или поставьте ещё один прокси рядом с игрушкой."
+    }
+  },
+  "services": {
+    "stop": {
+      "name": "Стоп",
+      "description": "Останавливает все выходы и паттерны выбранных игрушек.",
+      "fields": {
+        "device_id": {
+          "name": "Игрушки",
+          "description": "Какие игрушки остановить."
+        }
+      }
+    },
+    "vibrate_for": {
+      "name": "Вибрация на время",
+      "description": "Вибрирует на заданном уровне, затем автоматически останавливается.",
+      "fields": {
+        "device_id": {
+          "name": "Игрушки",
+          "description": "Какими игрушками управлять."
+        },
+        "level": {
+          "name": "Уровень",
+          "description": "Уровень вибрации 0–20 (ограничен максимальным уровнем игрушки)."
+        },
+        "minutes": {
+          "name": "Минуты",
+          "description": "Сколько вибрировать."
+        }
+      }
+    },
+    "play_sequence": {
+      "name": "Проиграть последовательность",
+      "description": "Один раз проигрывает последовательность уровней вибрации и останавливается.",
+      "fields": {
+        "device_id": {
+          "name": "Игрушки",
+          "description": "Какими игрушками управлять."
+        },
+        "pattern": {
+          "name": "Паттерн",
+          "description": "Уровни 0–20 через запятую, например 5,0,10,0."
+        },
+        "step_time": {
+          "name": "Шаг",
+          "description": "Секунд на шаг."
+        }
       }
     }
   }

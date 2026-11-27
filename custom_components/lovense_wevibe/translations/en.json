@@ -1,98 +1,90 @@
 {
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Lovense & WeVibe",
+        "menu_options": {
+          "toy": "Add a toy",
+          "server": "Enable the Buttplug server (games, video sync)"
+        }
+      },
+      "toy": {
+        "title": "Add a toy",
+        "description": "Toys Home Assistant currently sees through local Bluetooth adapters and ESPHome Bluetooth proxies. Switch the toy on and make sure it is not connected to another app.",
+        "data": {
+          "address": "Toy"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Add {name}",
+        "description": "Add {name} ({address})? Home Assistant will connect once to identify the model; keep the toy switched on."
+      },
+      "probe_failed": {
+        "title": "Could not reach {name}",
+        "description": "Home Assistant could not connect to {name}: {error}\n\nMake sure the toy is switched on, close other apps that may be connected to it, move it closer to an adapter or proxy and submit to try again."
+      },
+      "server": {
+        "title": "Buttplug server",
+        "description": "Lets Buttplug clients (games, script players) control the toys connected to Home Assistant, like Intiface Central does. The server listens on its own port and is never reachable through Home Assistant Cloud.",
+        "data": {
+          "port": "Port",
+          "local_only": "Accept local network clients only",
+          "require_token": "Require the secret token in the URL"
+        },
+        "data_description": {
+          "port": "Clients connect to ws://<home-assistant-ip>:<port>. 12345 is the Intiface default.",
+          "require_token": "The URL with the token is shown in the server options after setup."
+        }
+      }
+    },
+    "progress": {
+      "connecting": "Connecting to {name} and identifying the model…"
+    },
+    "abort": {
+      "already_configured": "This toy is already configured",
+      "not_supported": "This device is not a supported toy",
+      "no_devices_found": "No supported toys found. Switch the toy on (fully off and on again helps), disconnect it from other apps and try again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "description": "Server URL with token: {url}",
+        "data": {
+          "max_level": "Maximum level",
+          "port": "Port",
+          "local_only": "Accept local network clients only",
+          "require_token": "Require the secret token in the URL"
+        },
+        "data_description": {
+          "max_level": "Upper limit (1-20) for sliders, patterns, actions and Buttplug clients."
+        }
+      }
+    }
+  },
   "entity": {
-    "vibration": {
-      "name": "Vibration{index}"
-    },
-    "rotation": {
-      "name": "Rotation{index}"
-    },
-    "oscillation": {
-      "name": "Oscillation{index}"
-    },
-    "air_level": {
-      "name": "Air level{index}"
-    },
-    "position": {
-      "name": "Position"
-    },
-    "position_time": {
-      "name": "Position time"
-    },
-    "pattern_intensity": {
-      "name": "Pattern intensity"
-    },
-    "pattern_speed": {
-      "name": "Pattern speed"
-    },
-    "pattern_smoothness": {
-      "name": "Pattern smoothness"
-    },
-    "battery": {
-      "name": "Battery"
-    },
-    "model": {
-      "name": "Model"
-    },
-    "firmware": {
-      "name": "Firmware"
-    },
-    "stop": {
-      "name": "Stop"
-    },
-    "power_off": {
-      "name": "Power off"
-    },
-    "preset": {
-      "name": "Preset",
-      "state": {
-        "stop": "Stop",
-        "pattern_1": "Pattern 1",
-        "pattern_2": "Pattern 2",
-        "pattern_3": "Pattern 3",
-        "pattern_4": "Pattern 4",
-        "pattern_5": "Pattern 5",
-        "pattern_6": "Pattern 6",
-        "pattern_7": "Pattern 7",
-        "pattern_8": "Pattern 8",
-        "pattern_9": "Pattern 9",
-        "pattern_10": "Pattern 10"
+    "binary_sensor": {
+      "connected": {
+        "name": "Connected"
       }
     },
-    "pattern_mode": {
-      "name": "Pattern mode",
-      "state": {
-        "off": "Off",
-        "wave": "Wave",
-        "pulse": "Pulse",
-        "ramp": "Ramp",
-        "random": "Random",
-        "custom": "Custom",
-        "random_preset": "Random preset"
+    "button": {
+      "stop": {
+        "name": "Stop"
+      },
+      "power_off": {
+        "name": "Power off"
+      },
+      "save_preset": {
+        "name": "Save preset"
       }
     },
-    "pattern_output_vibration": {
-      "name": "Vibration in pattern"
-    },
-    "pattern_output_rotation": {
-      "name": "Rotation in pattern"
-    },
-    "pattern_output_air": {
-      "name": "Air in pattern"
-    },
-    "pattern_output_oscillation": {
-      "name": "Oscillation in pattern"
-    },
-    "connected": {
-      "name": "Connected"
-    },
-    "pattern_sequence": {
-      "name": "Pattern sequence"
-    },
-    "save_preset": {
-      "name": "Save preset"
-    },
-    "preset_pattern": {
-      "name": "Preset pattern"
+    "media_player": {
+      "pattern_player": {
+        "name": "Patterns"
+      }
     },
     "number": {
       "vibration": {
@@ -111,103 +103,112 @@
         "name": "Position"
       },
       "position_time": {
-        "name": "Position time"
+        "name": "Position move time"
       },
       "pattern_intensity": {
         "name": "Pattern intensity"
       },
       "pattern_speed": {
-        "name": "Pattern speed"
+        "name": "Pattern step time"
       },
       "pattern_smoothness": {
         "name": "Pattern smoothness"
       }
     },
-    "sensor": {
-      "battery": {
-        "name": "Battery"
-      },
-      "model": {
-        "name": "Model"
-      },
-      "firmware": {
-        "name": "Firmware"
-      }
-    },
-    "button": {
-      "stop": {
-        "name": "Stop"
-      },
-      "power_off": {
-        "name": "Power off"
-      },
-      "save_preset": {
-        "name": "Save preset"
-      }
-    },
-    "select": {
-      "preset": {
-        "name": "Preset",
-        "state": {
-          "stop": "Stop",
-          "pattern_1": "Pattern 1",
-          "pattern_2": "Pattern 2",
-          "pattern_3": "Pattern 3",
-          "pattern_4": "Pattern 4",
-          "pattern_5": "Pattern 5",
-          "pattern_6": "Pattern 6",
-          "pattern_7": "Pattern 7",
-          "pattern_8": "Pattern 8",
-          "pattern_9": "Pattern 9",
-          "pattern_10": "Pattern 10"
-        }
-      },
-      "pattern_mode": {
-        "name": "Pattern mode",
-        "state": {
-          "off": "Off",
-          "wave": "Wave",
-          "pulse": "Pulse",
-          "ramp": "Ramp",
-          "random": "Random",
-          "custom": "Custom",
-          "random_preset": "Random preset"
-        }
-      },
-      "preset_pattern": {
-        "name": "Preset pattern"
-      }
-    },
     "switch": {
       "pattern_output_vibration": {
-        "name": "Vibration in pattern"
+        "name": "Vibration in patterns"
       },
       "pattern_output_rotation": {
-        "name": "Rotation in pattern"
+        "name": "Rotation in patterns"
       },
       "pattern_output_air": {
-        "name": "Air in pattern"
+        "name": "Air in patterns"
       },
       "pattern_output_oscillation": {
-        "name": "Oscillation in pattern"
-      }
-    },
-    "binary_sensor": {
-      "connected": {
-        "name": "Connected"
+        "name": "Oscillation in patterns"
       }
     },
     "text": {
       "pattern_sequence": {
         "name": "Pattern sequence"
       }
+    }
+  },
+  "exceptions": {
+    "not_connected": {
+      "message": "The toy is not connected"
     },
-    "pattern_player": {
-      "name": "Pattern player"
+    "device_not_found": {
+      "message": "{device_id} is not a loaded Lovense & WeVibe toy"
     },
-    "media_player": {
-      "pattern_player": {
-        "name": "Pattern player"
+    "invalid_pattern": {
+      "message": "Invalid pattern \"{pattern}\": use comma separated levels 0-20, e.g. 5,0,10"
+    },
+    "empty_sequence": {
+      "message": "The pattern sequence is empty"
+    },
+    "preset_limit": {
+      "message": "Preset limit reached ({limit}); reuse a name to replace a preset"
+    },
+    "unknown_media": {
+      "message": "Unknown pattern {media_id}"
+    },
+    "port_in_use": {
+      "message": "Cannot listen on port {port}: {error}"
+    }
+  },
+  "issues": {
+    "no_connection_slots": {
+      "title": "No Bluetooth connection slot for {name}",
+      "description": "Every Bluetooth adapter and proxy that can reach {name} ({address}) is out of connection slots. Each connected toy keeps one slot busy. Disconnect another device, raise `connection_slots` in the ESPHome proxy configuration or add another proxy near the toy."
+    }
+  },
+  "services": {
+    "stop": {
+      "name": "Stop",
+      "description": "Stops every output and pattern of the selected toys.",
+      "fields": {
+        "device_id": {
+          "name": "Toys",
+          "description": "Toys to stop."
+        }
+      }
+    },
+    "vibrate_for": {
+      "name": "Vibrate for a while",
+      "description": "Vibrates at a fixed level, then stops automatically.",
+      "fields": {
+        "device_id": {
+          "name": "Toys",
+          "description": "Toys to control."
+        },
+        "level": {
+          "name": "Level",
+          "description": "Vibration level 0-20 (limited by the toy's maximum level)."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "How long to vibrate."
+        }
+      }
+    },
+    "play_sequence": {
+      "name": "Play sequence",
+      "description": "Plays a sequence of vibration levels once, then stops.",
+      "fields": {
+        "device_id": {
+          "name": "Toys",
+          "description": "Toys to control."
+        },
+        "pattern": {
+          "name": "Pattern",
+          "description": "Comma separated levels 0-20, e.g. 5,0,10,0."
+        },
+        "step_time": {
+          "name": "Step time",
+          "description": "Seconds per step."
+        }
       }
     }
   }

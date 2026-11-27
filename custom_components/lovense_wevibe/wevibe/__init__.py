@@ -53,20 +53,20 @@ class WeVibeProtocol(ButtplugProtocol):
     def identify_fallback(self, adv_name: str | None) -> str | None:
         return adv_name  # advertised name doubles as the device-config key
 
-    # -- capabilities --------------------------------------------------------
-
-    def battery_command(self) -> bytes | None:
-        return None  # the reference implementation does not read WeVibe battery
-
     # -- encoding -----------------------------------------------------------
 
-    def set_output(
-        self, output_type: str, feature_index: int, value: float
-    ) -> list[bytes]:
+    def set_output(self, output_type: str, feature_index: int, value: int) -> list[bytes]:
         if output_type != "vibrate":
             raise ButtplugProtocolError(f"wevibe has no {output_type} output")
-        self._speeds[feature_index] = round(value)
+        max_speed = self._max_speed(feature_index)
+        self._speeds[feature_index] = max(0, min(max_speed, value))
         return [self._packet()]
+
+    def _max_speed(self, feature_index: int) -> int:
+        for output in self.definition.get("outputs", []):
+            if output["type"] == "vibrate" and int(output["index"]) == feature_index:
+                return int((output.get("range") or (0, 15))[1])
+        return 15
 
     def _packet(self) -> bytes:
         # Rust: int = speeds[0], ext = speeds[1] when dual, speeds[0] when single.

@@ -1,79 +1,63 @@
-"""Persistent storage for the integration (saved pattern presets)."""
+"""Persistent pattern presets (.storage/lovense_wevibe.presets)."""
 
 from __future__ import annotations
 
-import asyncio
-import logging
 from typing import Any
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
+from homeassistant.util.hass_dict import HassKey
 
-_LOGGER = logging.getLogger(__name__)
+from .const import DOMAIN
 
-STORAGE_KEY = "lovense_wevibe"
-
-#: pre-rename storage file (.storage/buttplug); presets are migrated from it
-LEGACY_STORAGE_KEY = "buttplug"
+STORAGE_KEY = f"{DOMAIN}.presets"
 STORAGE_VERSION = 1
+SAVE_DELAY = 5
+
+_DATA_KEY: HassKey[PresetStore] = HassKey(f"{DOMAIN}_preset_store")
 
 
-def _empty_data() -> dict[str, Any]:
-    return {"presets": {}}
+class PresetStore:
+    """Presets of every toy entry: {"presets": {entry_id: [{name, levels}]}}."""
 
+    def __init__(self, hass: HomeAssistant) -> None:
+        self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
+        self._data: dict[str, Any] = {"presets": {}}
 
-class ButtplugStore:
-    """JSON store wrapper: {entry_id: [presets]}."""
+    async def async_load(self) -> None:
+        data = await self._store.async_load()
+        if isinstance(data, dict) and isinstance(data.get("presets"), dict):
+            self._data = data
 
-    def __init__(self, store: Store, legacy_store: Store | None = None) -> None:
-        self._store = store
-        self._legacy_store = legacy_store
-        self._lock = asyncio.Lock()
-
-    @classmethod
-    async def create(cls, hass: HomeAssistant) -> ButtplugStore:
-        store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
-        return cls(store, Store(hass, STORAGE_VERSION, LEGACY_STORAGE_KEY))
-
-    async def load_presets(self, entry_id: str) -> list[dict[str, Any]]:
-        presets = await self._load_from(self._store, entry_id)
-        # one-time migration from the pre-rename storage key: merge into the
-        # new store without touching other entries.
-        if not presets and self._legacy_store is not None:
-            presets = await self._load_from(self._legacy_store, entry_id)
-            if presets:
-                _LOGGER.info("migrating %d preset(s) from legacy storage", len(presets))
-                async with self._lock:
-                    new_data = await self._store.async_load()
-                    if not isinstance(new_data, dict):
-                        new_data = _empty_data()
-                    new_data.setdefault("presets", {})[entry_id] = presets
-                    await self._store.async_save(new_data)
-        return presets
-
-    async def _load_from(self, store: Store, entry_id: str) -> list[dict[str, Any]]:
-        data = await store.async_load()
-        if not isinstance(data, dict):
-            return []
-        presets = data.get("presets", {}).get(entry_id, [])
+    def presets(self, entry_id: str) -> list[dict[str, Any]]:
+        items = self._data["presets"].get(entry_id, [])
         return [
-            {"name": str(item["name"]), "levels": [int(x) for x in item["levels"]]}
-            for item in presets
+            item
+            for item in items
             if isinstance(item, dict)
             and isinstance(item.get("name"), str)
             and isinstance(item.get("levels"), list)
         ]
 
-    async def save_presets(
-        self, entry_id: str, presets: list[dict[str, Any]]
-    ) -> None:
-        serialized = [
-            {"name": str(item["name"]), "levels": [int(x) for x in item["levels"]]}
-            for item in presets
+    @callback
+    def async_set(self, entry_id: str, presets: list[dict[str, Any]]) -> None:
+        self._data["presets"][entry_id] = [
+            {"name": item["name"], "levels": list(item["levels"])} for item in presets
         ]
-        async with self._lock:
-            data = await self._store.async_load()
-            if not isinstance(data, dict):
-                data = _empty_data()
-            data.setdefault("presets", {})[entry_id] = serialized
-            await self._store.async_save(data)
+        self._store.async_delay_save(lambda: self._data, SAVE_DELAY)
+
+    @callback
+    def async_remove(self, entry_id: str) -> None:
+        if self._data["presets"].pop(entry_id, None) is not None:
+            self._store.async_delay_save(lambda: self._data, SAVE_DELAY)
+
+
+async def async_setup_preset_store(hass: HomeAssistant) -> None:
+    """Load the shared store once (component setup)."""
+    store = PresetStore(hass)
+    await store.async_load()
+    hass.data[_DATA_KEY] = store
+
+
+def get_preset_store(hass: HomeAssistant) -> PresetStore:
+    return hass.data[_DATA_KEY]

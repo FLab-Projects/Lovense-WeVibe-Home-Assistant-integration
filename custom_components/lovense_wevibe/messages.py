@@ -2,8 +2,8 @@
 
 Wire format mirrors the Rust reference (serde JSON): every message is an object
 with a single PascalCase MessageType key, frames are JSON arrays of messages.
-Sources: docs.buttplug.io-master/docs/spec/ and
-buttplug-master/crates/buttplug_core/src/message/v4/.
+Reference: the Buttplug spec (docs.buttplug.io) and
+crates/buttplug_core/src/message/v4/ of github.com/buttplugio/buttplug.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from typing import Any
 PROTOCOL_MAJOR = 4
 PROTOCOL_MINOR = 0
 
-SERVER_NAME = "Home Assistant Buttplug"
+SERVER_NAME = "Home Assistant (Lovense & WeVibe)"
 
 # Buttplug error codes (spec, status.md).
 ERROR_UNKNOWN = 0
@@ -36,7 +36,7 @@ _NAME_TO_TYPE = {name: key for key, name in OUTPUT_TYPE_NAMES.items()}
 POSITION_DURATION_RANGE = [0, 100000]
 
 
-def encode(messages: list[dict[str, Any]]) -> str:
+def encode(messages: list[tuple[str, dict[str, Any]]]) -> str:
     """Encode a list of messages into a JSON frame."""
     return json.dumps([{name: body} for name, body in messages])
 
@@ -49,7 +49,7 @@ def parse(raw: str) -> list[tuple[str, dict[str, Any]]]:
     messages: list[tuple[str, dict[str, Any]]] = []
     for item in payload:
         if isinstance(item, dict) and len(item) == 1:
-            (name, body), = item.items()
+            ((name, body),) = item.items()
             messages.append((name, body if isinstance(body, dict) else {}))
     return messages
 
@@ -58,9 +58,7 @@ def ok(message_id: int) -> tuple[str, dict[str, Any]]:
     return ("Ok", {"Id": message_id})
 
 
-def error(
-    message_id: int, code: int, message: str
-) -> tuple[str, dict[str, Any]]:
+def error(message_id: int, code: int, message: str) -> tuple[str, dict[str, Any]]:
     return (
         "Error",
         {"Id": message_id, "ErrorCode": code, "ErrorMessage": message},
@@ -80,20 +78,16 @@ def server_info(message_id: int) -> tuple[str, dict[str, Any]]:
     )
 
 
-def scanning_finished() -> tuple[str, dict[str, Any]]:
-    return ("ScanningFinished", {"Id": 0})
-
-
 def device_entry(
-    index: int, address: str, model_name: str | None, definition: dict[str, Any]
+    index: int, address: str, model_name: str | None, outputs: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """Build one DeviceMessageInfoV4 entry from a device definition.
+    """Build one DeviceMessageInfoV4 entry from a list of outputs.
 
     Outputs sharing a feature index are grouped into one DeviceFeature with
     several entries in the Output map (mirrors DeviceFeatureOutput).
     """
     features_by_index: dict[int, dict[str, Any]] = {}
-    for output in definition.get("outputs", []):
+    for output in outputs:
         output_type = output["type"]
         wire_name = OUTPUT_TYPE_NAMES.get(output_type)
         if wire_name is None:
@@ -127,9 +121,7 @@ def device_entry(
     }
 
 
-def device_list(
-    message_id: int, entries: list[dict[str, Any]]
-) -> tuple[str, dict[str, Any]]:
+def device_list(message_id: int, entries: list[dict[str, Any]]) -> tuple[str, dict[str, Any]]:
     return (
         "DeviceList",
         {"Id": message_id, "Devices": {str(entry["DeviceIndex"]): entry for entry in entries}},

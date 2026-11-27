@@ -1,14 +1,6 @@
 {
+  "domain": "lovense_wevibe",
   "name": "Lovense & WeVibe",
-  "codeowners": [],
-  "config_flow": true,
-  "dependencies": [
-    "bluetooth"
-  ],
-  "integration_type": "device",
-  "iot_class": "local_polling",
-  "requirements": [],
-  "version": "0.7.8",
   "bluetooth": [
     {
       "local_name": "LVS-*"
@@ -24,111 +16,6 @@
       ]
     },
     {
-      "local_name": "Cougar"
-    },
-    {
-      "local_name": "4 Plus"
-    },
-    {
-      "local_name": "4_Plus"
-    },
-    {
-      "local_name": "4plus"
-    },
-    {
-      "local_name": "Bloom"
-    },
-    {
-      "local_name": "classic"
-    },
-    {
-      "local_name": "Classic"
-    },
-    {
-      "local_name": "Ditto"
-    },
-    {
-      "local_name": "Gala"
-    },
-    {
-      "local_name": "Jive"
-    },
-    {
-      "local_name": "Nova"
-    },
-    {
-      "local_name": "Pivot"
-    },
-    {
-      "local_name": "Rave"
-    },
-    {
-      "local_name": "Sync"
-    },
-    {
-      "local_name": "Verge"
-    },
-    {
-      "local_name": "Wish"
-    },
-    {
-      "local_name": "Melt"
-    },
-    {
-      "local_name": "Melt 2"
-    },
-    {
-      "local_name": "Moxie"
-    },
-    {
-      "local_name": "Vector"
-    },
-    {
-      "local_name": "Wand"
-    },
-    {
-      "local_name": "Wand 2"
-    },
-    {
-      "local_name": "Bond"
-    },
-    {
-      "local_name": "Nelson"
-    },
-    {
-      "local_name": "Nova2"
-    },
-    {
-      "local_name": "Nova_2"
-    },
-    {
-      "local_name": "Nova 2"
-    },
-    {
-      "local_name": "Jive 2"
-    },
-    {
-      "local_name": "Jive Lite"
-    },
-    {
-      "local_name": "Chorus"
-    },
-    {
-      "local_name": "skeena"
-    },
-    {
-      "local_name": "Sync 2"
-    },
-    {
-      "local_name": "Sync O"
-    },
-    {
-      "local_name": "Sync Lite"
-    },
-    {
-      "service_uuid": "0000fff0-0000-1000-8000-00805f9b34fb"
-    },
-    {
       "service_uuid": "414e0001-0023-4bd4-bbd5-a6920e4c5653"
     },
     {
@@ -142,9 +29,6 @@
     },
     {
       "service_uuid": "43410001-0023-4bd4-bbd5-a6920e4c5653"
-    },
-    {
-      "service_uuid": "43420001-0023-4bd4-bbd5-a6920e4c5653"
     },
     {
       "service_uuid": "45410001-0023-4bd4-bbd5-a6920e4c5653"
@@ -243,13 +127,98 @@
       "service_uuid": "5a300001-0024-4bd4-bbd5-a6920e4c5653"
     },
     {
-      "service_uuid": "5a410001-0023-4bd4-bbd5-a6920e4c5653"
+      "local_name": "Cougar"
     },
     {
-      "service_uuid": "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+      "local_name": "4 Plus"
+    },
+    {
+      "local_name": "4_Plus"
+    },
+    {
+      "local_name": "4plus"
+    },
+    {
+      "local_name": "Bloom"
+    },
+    {
+      "local_name": "Ditto"
+    },
+    {
+      "local_name": "Gala"
+    },
+    {
+      "local_name": "Jive"
+    },
+    {
+      "local_name": "Pivot"
+    },
+    {
+      "local_name": "Rave"
+    },
+    {
+      "local_name": "Verge"
+    },
+    {
+      "local_name": "Melt"
+    },
+    {
+      "local_name": "Melt 2"
+    },
+    {
+      "local_name": "Moxie"
+    },
+    {
+      "local_name": "Vector"
+    },
+    {
+      "local_name": "Wand 2"
+    },
+    {
+      "local_name": "Nelson"
+    },
+    {
+      "local_name": "Nova2"
+    },
+    {
+      "local_name": "Nova_2"
+    },
+    {
+      "local_name": "Nova 2"
+    },
+    {
+      "local_name": "Jive 2"
+    },
+    {
+      "local_name": "Jive Lite"
+    },
+    {
+      "local_name": "Chorus"
+    },
+    {
+      "local_name": "skeena"
+    },
+    {
+      "local_name": "Sync 2"
+    },
+    {
+      "local_name": "Sync O"
+    },
+    {
+      "local_name": "Sync Lite"
     }
   ],
-  "domain": "lovense_wevibe",
-  "documentation": "https://github.com/buttplug-ha/buttplug-ha",
-  "issue_tracker": "https://github.com/buttplug-ha/buttplug-ha/issues"
+  "codeowners": [
+    "@FLab-Projects"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "bluetooth_adapters"
+  ],
+  "documentation": "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/issues",
+  "requirements": [],
+  "version": "0.8.0"
 }

@@ -1,69 +1,85 @@
-"""Button entities: save-preset.
-
-Stop and power-off now live in the media player (stop / power button).
-"""
+"""Buttons: stop, power off, save preset."""
 
 from __future__ import annotations
 
-import logging
-
-from homeassistant.components.button import ButtonEntity, ButtonEntityDescription
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import DATA_KEY
-from .coordinator import ButtplugCoordinator
-from .device import ButtplugDevice
-from .entity import ButtplugEntity
+from .const import DOMAIN, MAX_PRESETS
+from .entity import ToyEntity, not_connected_error
+from .pattern_player import PresetLimitError
+from .runtime import ToyConfigEntry, ToyRuntime
+from .toy import ToyNotConnectedError
 
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 0
 
 
-class ButtplugSavePresetButton(ButtplugEntity, ButtonEntity):
-    """Save the current pattern sequence as a named preset."""
+class StopButton(ToyEntity, ButtonEntity):
+    """Stop every output and pattern."""
 
-    def __init__(
-        self,
-        coordinator: ButtplugCoordinator,
-        device: ButtplugDevice,
-        entity_description: ButtonEntityDescription,
-    ) -> None:
-        super().__init__(coordinator, device)
-        self.entity_description = entity_description
-        self._attr_unique_id = f"{device.address}_{entity_description.key}"
+    _attr_translation_key = "stop"
+
+    def __init__(self, runtime: ToyRuntime) -> None:
+        super().__init__(runtime, "stop")
 
     async def async_press(self) -> None:
-        if not self.device.custom_pattern_levels:
-            _LOGGER.debug(
-                "%s: nothing to save, pattern sequence is empty",
-                self.device.address,
+        await self.player.async_stop()
+
+
+class PowerOffButton(ToyEntity, ButtonEntity):
+    """Switch the toy off."""
+
+    _attr_translation_key = "power_off"
+
+    def __init__(self, runtime: ToyRuntime) -> None:
+        super().__init__(runtime, "power_off")
+
+    async def async_press(self) -> None:
+        await self.player.async_stop()
+        try:
+            await self.toy.async_power_off()
+        except ToyNotConnectedError as err:
+            raise not_connected_error(err) from err
+
+
+class SavePresetButton(ToyEntity, ButtonEntity):
+    """Save the current pattern sequence as a preset."""
+
+    _attr_translation_key = "save_preset"
+
+    def __init__(self, runtime: ToyRuntime) -> None:
+        super().__init__(runtime, "save_preset")
+
+    @property
+    def available(self) -> bool:
+        return True
+
+    async def async_press(self) -> None:
+        if not self.player.custom_levels:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="empty_sequence"
             )
-            return
-        self.device.add_preset(self.device.custom_pattern_levels)
+        try:
+            self.player.async_save_preset(self.player.custom_levels)
+        except PresetLimitError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="preset_limit",
+                translation_placeholders={"limit": str(MAX_PRESETS)},
+            ) from err
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: ToyConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up buttons for one device."""
-    data: dict = hass.data[DATA_KEY][entry.entry_id]
-    device: ButtplugDevice = data["device"]
-    coordinator: ButtplugCoordinator = data["coordinator"]
-
-    entities: list[ButtplugSavePresetButton] = []
-    if device.supports_generated_patterns():
-        entities.append(
-            ButtplugSavePresetButton(
-                coordinator,
-                device,
-                ButtonEntityDescription(
-                    key="save_preset",
-                    translation_key="save_preset",
-                    icon="mdi:content-save",
-                ),
-            )
-        )
+    runtime = entry.runtime_data
+    entities: list[ButtonEntity] = [StopButton(runtime)]
+    if runtime.toy.can_power_off:
+        entities.append(PowerOffButton(runtime))
+    if runtime.player.supported:
+        entities.append(SavePresetButton(runtime))
     async_add_entities(entities)

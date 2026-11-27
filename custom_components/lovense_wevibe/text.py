@@ -1,102 +1,77 @@
-"""Text entity: custom pattern sequence for the 'custom' pattern mode."""
+"""Text entity: the sequence looped by the 'custom' pattern mode."""
 
 from __future__ import annotations
 
+import contextlib
 import re
 
-from homeassistant.components.text import TextEntity, TextEntityDescription
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.components.text import TextEntity, TextMode
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
-from .const import DATA_KEY
-from .coordinator import ButtplugCoordinator
-from .device import ButtplugDevice
-from .entity import ButtplugEntity
+from .const import DOMAIN
+from .entity import ToyEntity
+from .runtime import ToyConfigEntry, ToyRuntime
 
-_PATTERN_RE = re.compile(r"^\s*\d{1,2}(?:\s*,\s*\d{1,2})*\s*$")
+PARALLEL_UPDATES = 0
+
+_SEQUENCE_RE = re.compile(r"^\s*\d{1,2}(?:\s*,\s*\d{1,2})*\s*$")
 
 
-def parse_pattern_sequence(value: str) -> list[int]:
+def parse_sequence(value: str, max_level: int = 20) -> list[int]:
     """Parse "5,0,10" into levels; raises ValueError on bad input."""
-    if not _PATTERN_RE.match(value):
-        raise ValueError(f"invalid pattern sequence: {value!r}")
+    if not _SEQUENCE_RE.match(value):
+        raise ValueError(value)
     levels = [int(part) for part in value.split(",")]
-    if any(level > 20 for level in levels):
-        raise ValueError(f"pattern levels must be 0-20, got {value!r}")
+    if any(level > max_level for level in levels):
+        raise ValueError(value)
     return levels
 
 
-class ButtplugPatternSequenceText(ButtplugEntity, TextEntity):
-    """Comma separated levels looped by the 'custom' pattern mode."""
+class PatternSequenceText(ToyEntity, TextEntity, RestoreEntity):
+    """Comma separated levels for the 'custom' pattern mode."""
 
+    _attr_translation_key = "pattern_sequence"
+    _attr_mode = TextMode.TEXT
     _attr_native_min = 1
-    _attr_native_max = 64
-    _attr_pattern = r"[0-9,\s]*"
-    _attr_mode = "text"
+    _attr_native_max = 255
+    _attr_pattern = r"^\s*\d{1,2}(\s*,\s*\d{1,2})*\s*$"
 
-    def __init__(
-        self,
-        coordinator: ButtplugCoordinator,
-        device: ButtplugDevice,
-        entity_description: TextEntityDescription,
-    ) -> None:
-        super().__init__(coordinator, device)
-        self.entity_description = entity_description
-        self._attr_unique_id = f"{device.address}_pattern_sequence"
-        self._attr_native_value = self._levels_to_text(
-            device.custom_pattern_levels
-        )
+    def __init__(self, runtime: ToyRuntime) -> None:
+        super().__init__(runtime, "pattern_sequence")
 
-    @staticmethod
-    def _levels_to_text(levels: list[int]) -> str:
-        # never empty: real HA TextEntity raises when len(value) < min
-        return ",".join(str(level) for level in levels) or "0"
+    @property
+    def available(self) -> bool:
+        return True
+
+    @property
+    def native_value(self) -> str:
+        return ",".join(str(level) for level in self.player.custom_levels) or "0"
 
     async def async_added_to_hass(self) -> None:
-        """Sync the text value when a preset loads a different sequence."""
         await super().async_added_to_hass()
-        self.device.set_custom_pattern_callback(self._on_custom_changed)
-
-    def _on_custom_changed(self, levels: list[int]) -> None:
-        value = self._levels_to_text(levels)
-        if self._attr_native_value != value:
-            self._attr_native_value = value
-            self.async_write_ha_state()
-
-    async def async_will_remove_from_hass(self) -> None:
-        self.device.set_custom_pattern_callback(None)
-        await super().async_will_remove_from_hass()
+        if (state := await self.async_get_last_state()) is not None:
+            with contextlib.suppress(ValueError):
+                self.player.async_set_custom_levels(parse_sequence(state.state))
 
     async def async_set_value(self, value: str) -> None:
-        """Parse and store the sequence on the device."""
-        self.device.set_custom_pattern(parse_pattern_sequence(value))
-        self._attr_native_value = value
-        self.async_write_ha_state()
+        try:
+            levels = parse_sequence(value)
+        except ValueError as err:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="invalid_pattern",
+                translation_placeholders={"pattern": value},
+            ) from err
+        self.player.async_set_custom_levels(levels)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: ToyConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up the pattern-sequence text entity (devices with vibration)."""
-    data: dict = hass.data[DATA_KEY][entry.entry_id]
-    device: ButtplugDevice = data["device"]
-    coordinator: ButtplugCoordinator = data["coordinator"]
-
-    if not device.supports_generated_patterns():
-        return
-    async_add_entities(
-        [
-            ButtplugPatternSequenceText(
-                coordinator,
-                device,
-                TextEntityDescription(
-                    key="pattern_sequence",
-                    translation_key="pattern_sequence",
-                    icon="mdi:format-list-numbered",
-                ),
-            )
-        ]
-    )
+    if entry.runtime_data.player.supported:
+        async_add_entities([PatternSequenceText(entry.runtime_data)])

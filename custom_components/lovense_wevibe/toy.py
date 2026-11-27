@@ -1,0 +1,680 @@
+"""One toy: connection lifecycle, identification and output control.
+
+The toy object exists for the whole life of its config entry; the BLE link
+comes and goes. Entities are built from the stored model, so setup never
+waits for the toy to be switched on.
+
+Connection policy
+- An advertisement from the toy (any local adapter or proxy) starts an
+  attempt immediately; failures back off (RECONNECT_BACKOFF) with a timer,
+  because HA does not repeat callbacks for unchanged advertisements.
+- Everything bound to a link (keepalive, battery polling, stroker movement,
+  output flushes) runs as a session task and is cancelled when it drops.
+- On disconnect all outputs are considered off: requested levels reset to 0
+  and pattern playback stops. Nothing resumes on its own after a reconnect.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections import deque
+from collections.abc import Callable, Coroutine
+import contextlib
+import logging
+import time
+from typing import Any
+
+from bleak import BleakClient
+from bleak.exc import BleakError
+from bleak_retry_connector import BleakOutOfConnectionSlotsError
+from homeassistant.components import bluetooth
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import async_call_later
+
+from . import catalog
+from .connection import History, ToyLink, async_open_link
+from .const import (
+    BATTERY_INTERVAL,
+    CONNECT_TIMEOUT,
+    DEFAULT_MAX_LEVEL,
+    DOMAIN,
+    IDENTIFY_ATTEMPTS,
+    IDENTIFY_TIMEOUT,
+    MIN_WRITE_INTERVAL,
+    MOVEMENT_TICK,
+    PING_INTERVAL,
+    PING_MAX_FAILURES,
+    RECONNECT_BACKOFF,
+    REQUEST_TIMEOUT,
+    SIGNAL_TOY_CONNECTION,
+)
+from .protocols import ButtplugProtocolError
+
+_LOGGER = logging.getLogger(__name__)
+
+OutputKey = tuple[str, int]
+
+#: output types limited by the user's max level
+_CAPPED_TYPES = frozenset({"vibrate", "oscillate", "rotate", "constrict"})
+#: secondary outputs that fall off quadratically with the power scale
+_SECONDARY_TYPES = frozenset({"rotate", "constrict", "oscillate"})
+POSITION_TYPE = "hw_position_with_duration"
+
+
+class ToyNotConnectedError(Exception):
+    """A command needs a live connection."""
+
+
+class Toy:
+    """A configured toy and its (optional) live BLE link."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        *,
+        address: str,
+        brand: str,
+        model_key: str | None,
+        adv_name: str | None,
+        max_level: int = DEFAULT_MAX_LEVEL,
+    ) -> None:
+        self.hass = hass
+        self.address = address
+        self.brand = brand
+        self.model_key = model_key
+        self.adv_name = adv_name
+        self.max_level = max_level
+        self.protocol = catalog.create_protocol(brand, model_key)
+        self.definition: dict[str, Any] = self.protocol.definition
+        self.model_name = catalog.model_name(brand, model_key, adv_name)
+        self.firmware: int | None = None
+        self.battery: int | None = None
+
+        #: called after a successful identification: (model_key, firmware)
+        self.on_identified: Callable[[str | None, int | None], None] | None = None
+
+        self.connected = False
+        self._link: ToyLink | None = None
+        self._generation = 0
+        self._closed = False
+        self._failures = 0
+        self._next_attempt = 0.0
+        self._connect_task: asyncio.Task[None] | None = None
+        self._retry_unsub: CALLBACK_TYPE | None = None
+        self._adv_unsub: CALLBACK_TYPE | None = None
+        self._session_tasks: set[asyncio.Task[Any]] = set()
+        self._slots_issue = False
+        self.source: str | None = None
+        self.last_error: str | None = None
+        self.history: History = deque(maxlen=50)
+
+        self._listeners: list[Callable[[], None]] = []
+        self._link_lost_listeners: list[Callable[[], None]] = []
+
+        # outputs
+        self.power_scale = 1.0
+        self._requested: dict[OutputKey, float] = {}
+        self._desired: dict[OutputKey, int] = {}
+        self._sent: dict[OutputKey, int] = {}
+        self._last_flush = 0.0
+        self._last_activity = 0.0
+        self._flush_task: asyncio.Task[None] | None = None
+
+        # stroker linear movement (port of the Rust update_linear_movement)
+        self.position_time_s = 0.0
+        self.requested_position = 0.0
+        self._position_goal = 0
+        self._position_current = 0
+        self._position_duration_ms = 0
+
+    # -- listeners ------------------------------------------------------------
+
+    @callback
+    def async_add_listener(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
+        """Called on any state change (connection, battery, levels)."""
+        self._listeners.append(listener)
+        return lambda: self._listeners.remove(listener)
+
+    @callback
+    def async_add_link_lost_listener(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
+        """Called when a live link drops (before state listeners)."""
+        self._link_lost_listeners.append(listener)
+        return lambda: self._link_lost_listeners.remove(listener)
+
+    @callback
+    def async_notify(self) -> None:
+        for listener in list(self._listeners):
+            listener()
+
+    # -- capabilities -----------------------------------------------------------
+
+    @property
+    def outputs(self) -> list[dict[str, Any]]:
+        return list(self.definition.get("outputs", []))
+
+    @property
+    def level_outputs(self) -> list[dict[str, Any]]:
+        """Outputs controlled by a level (everything except stroker position)."""
+        return [output for output in self.outputs if output["type"] != POSITION_TYPE]
+
+    @property
+    def supports_position(self) -> bool:
+        return self.protocol.supports_linear_movement() and any(
+            output["type"] == POSITION_TYPE for output in self.outputs
+        )
+
+    @property
+    def has_battery(self) -> bool:
+        return self.protocol.battery_request() is not None
+
+    @property
+    def can_power_off(self) -> bool:
+        return self.protocol.power_off_command() is not None
+
+    def output_range(self, output_type: str, index: int) -> tuple[int, int]:
+        for output in self.outputs:
+            if output["type"] == output_type and int(output["index"]) == index:
+                low, high = output.get("range") or (0, 20)
+                return int(low), int(high)
+        return 0, 0
+
+    def user_range(self, output_type: str, index: int) -> tuple[int, int]:
+        """Output range after the user's max-level cap."""
+        low, high = self.output_range(output_type, index)
+        if output_type in _CAPPED_TYPES:
+            return max(low, -self.max_level), min(high, self.max_level)
+        return low, high
+
+    def requested_level(self, output_type: str, index: int) -> float:
+        return self._requested.get((output_type, index), 0.0)
+
+    # -- lifecycle --------------------------------------------------------------
+
+    @callback
+    def async_start(self) -> None:
+        """Watch advertisements and connect whenever the toy shows up."""
+        self._adv_unsub = bluetooth.async_register_callback(
+            self.hass,
+            self._async_on_advertisement,
+            bluetooth.BluetoothCallbackMatcher(address=self.address, connectable=True),
+            bluetooth.BluetoothScanningMode.ACTIVE,
+        )
+        if bluetooth.async_address_present(self.hass, self.address, connectable=True):
+            self._async_start_connect()
+
+    async def async_stop(self) -> None:
+        """Stop outputs, drop the link and cancel everything."""
+        self._closed = True
+        if self._adv_unsub is not None:
+            self._adv_unsub()
+            self._adv_unsub = None
+        self._cancel_retry()
+        if self._connect_task is not None:
+            self._connect_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._connect_task
+        link = self._link
+        if link is not None and self.connected:
+            with contextlib.suppress(BleakError, TimeoutError, ButtplugProtocolError):
+                async with asyncio.timeout(3):
+                    for command in self.protocol.stop_all():
+                        await link.async_write(command)
+        self._drop_link()
+        if link is not None:
+            await link.async_close()
+        if self._slots_issue:
+            ir.async_delete_issue(self.hass, DOMAIN, self._slots_issue_id)
+
+    @callback
+    def _async_on_advertisement(
+        self,
+        service_info: bluetooth.BluetoothServiceInfoBleak,
+        change: bluetooth.BluetoothChange,
+    ) -> None:
+        if time.monotonic() >= self._next_attempt:
+            self._async_start_connect()
+
+    @callback
+    def async_kick(self) -> None:
+        """Try to connect now (e.g. user pressed reconnect)."""
+        self._failures = 0
+        self._next_attempt = 0.0
+        self._async_start_connect()
+
+    @callback
+    def _async_start_connect(self) -> None:
+        if self._closed or self.connected:
+            return
+        if self._connect_task is not None and not self._connect_task.done():
+            return
+        self._cancel_retry()
+        self._connect_task = self.hass.async_create_background_task(
+            self._async_connect(), f"{DOMAIN} connect {self.address}"
+        )
+
+    @callback
+    def _cancel_retry(self) -> None:
+        if self._retry_unsub is not None:
+            self._retry_unsub()
+            self._retry_unsub = None
+
+    @callback
+    def _async_schedule_retry(self) -> None:
+        delay = RECONNECT_BACKOFF[min(self._failures, len(RECONNECT_BACKOFF) - 1)]
+        self._next_attempt = time.monotonic() + delay
+        self._cancel_retry()
+
+        @callback
+        def _retry(_now: Any) -> None:
+            self._retry_unsub = None
+            if bluetooth.async_address_present(self.hass, self.address, connectable=True):
+                self._async_start_connect()
+            # otherwise the next advertisement starts the attempt
+
+        self._retry_unsub = async_call_later(self.hass, max(delay, 0.01), _retry)
+
+    async def _async_connect(self) -> None:
+        if not bluetooth.async_address_present(self.hass, self.address, connectable=True):
+            return
+        self._generation += 1
+        generation = self._generation
+        link: ToyLink | None = None
+        try:
+            async with asyncio.timeout(CONNECT_TIMEOUT):
+                link = await async_open_link(
+                    self.hass,
+                    self.address,
+                    self.model_name,
+                    self.protocol,
+                    lambda client: self._on_ble_disconnected(generation, client),
+                    self.history,
+                )
+                await self._async_handshake(link)
+                if not link.client.is_connected:
+                    raise BleakError("link lost during the handshake")
+        except asyncio.CancelledError:
+            if link is not None:
+                await link.async_close()
+            raise
+        except Exception as err:  # every failure must lead to a retry
+            if link is not None:
+                await link.async_close()
+            if not isinstance(err, (BleakError, TimeoutError, ButtplugProtocolError)):
+                _LOGGER.exception("%s: unexpected error while connecting", self.address)
+            self._failures += 1
+            self.last_error = f"{type(err).__name__}: {err}"
+            self._handle_slot_error(err)
+            _LOGGER.debug("%s: connect attempt %d failed: %s", self.address, self._failures, err)
+            if not self._closed:
+                self._async_schedule_retry()
+            self.async_notify()
+            return
+
+        self._link = link
+        self.connected = True
+        self._failures = 0
+        self._next_attempt = 0.0
+        self.last_error = None
+        self._clear_slot_issue()
+        service_info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        self.source = service_info.source if service_info else None
+        self._last_activity = time.monotonic()
+        self._start_session_task(self._async_maintenance(link), "maintenance")
+        if self.supports_position:
+            self._start_session_task(self._async_movement(link), "movement")
+        _LOGGER.info(
+            "%s: connected (%s, fw %s) via %s",
+            self.address,
+            self.model_name,
+            self.firmware,
+            self.source,
+        )
+        async_dispatcher_send(self.hass, SIGNAL_TOY_CONNECTION, self)
+        self.async_notify()
+
+    async def _async_handshake(self, link: ToyLink) -> None:
+        """Initialize, identify and bring every output to a known (off) state."""
+        for command in self.protocol.initialize_commands():
+            await link.async_write(command)
+        request = self.protocol.identify_request()
+        if request is not None:
+            for _attempt in range(IDENTIFY_ATTEMPTS):
+                reply = await link.async_request(request, IDENTIFY_TIMEOUT)
+                if reply is None:
+                    continue
+                model_key, firmware, _mac = self.protocol.parse_identify_reply(reply)
+                if model_key is not None:
+                    self.firmware = firmware
+                    if not catalog.is_known_model(self.brand, model_key):
+                        model_key = None
+                    if self.on_identified is not None:
+                        self.on_identified(model_key, firmware)
+                    break
+            else:
+                _LOGGER.warning(
+                    "%s: no identification reply, using stored model %s",
+                    self.address,
+                    self.model_key,
+                )
+        for command in self.protocol.stop_all():
+            await link.async_write(command)
+
+    def _handle_slot_error(self, err: Exception) -> None:
+        if not isinstance(err, BleakOutOfConnectionSlotsError) or self._slots_issue:
+            return
+        self._slots_issue = True
+        _LOGGER.warning(
+            "%s: no free Bluetooth connection slot on any adapter or proxy near "
+            "the toy; free a slot or add another proxy",
+            self.address,
+        )
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._slots_issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="no_connection_slots",
+            translation_placeholders={"name": self.model_name, "address": self.address},
+        )
+
+    def _clear_slot_issue(self) -> None:
+        if self._slots_issue:
+            self._slots_issue = False
+            ir.async_delete_issue(self.hass, DOMAIN, self._slots_issue_id)
+
+    @property
+    def _slots_issue_id(self) -> str:
+        return f"no_connection_slots_{self.address}"
+
+    # -- link loss ----------------------------------------------------------------
+
+    def _on_ble_disconnected(self, generation: int, _client: BleakClient) -> None:
+        """Bleak callback; may arrive from another thread."""
+        self.hass.loop.call_soon_threadsafe(self._async_link_lost, generation)
+
+    @callback
+    def _async_link_lost(self, generation: int) -> None:
+        if generation != self._generation or not self.connected:
+            return
+        _LOGGER.info("%s: disconnected", self.address)
+        self._drop_link()
+        for listener in list(self._link_lost_listeners):
+            listener()
+        async_dispatcher_send(self.hass, SIGNAL_TOY_CONNECTION, self)
+        self.async_notify()
+        if not self._closed:
+            self._failures = 0
+            self._async_start_connect()
+
+    @callback
+    def _drop_link(self) -> None:
+        """Forget the link and every piece of state bound to it."""
+        self.connected = False
+        self._link = None
+        for task in list(self._session_tasks):
+            task.cancel()
+        self._session_tasks.clear()
+        if self._flush_task is not None:
+            self._flush_task.cancel()
+            self._flush_task = None
+        self._requested.clear()
+        self._desired.clear()
+        self._sent.clear()
+        self.requested_position = 0.0
+        self._position_goal = self._position_current
+        self._position_duration_ms = 0
+
+    def _start_session_task(self, coro: Coroutine[Any, Any, None], name: str) -> asyncio.Task[None]:
+        task = self.hass.async_create_background_task(coro, f"{DOMAIN} {name} {self.address}")
+        self._session_tasks.add(task)
+        task.add_done_callback(self._session_tasks.discard)
+        return task
+
+    async def _async_force_disconnect(self, link: ToyLink) -> None:
+        generation = self._generation
+        await link.async_close()
+        self._async_link_lost(generation)
+
+    # -- session tasks ------------------------------------------------------------
+
+    async def _async_maintenance(self, link: ToyLink) -> None:
+        """Battery polling and idle keepalive for one link."""
+        battery_request = self.protocol.battery_request()
+        keepalive = self.protocol.keepalive_request()
+        if battery_request is None and keepalive is None:
+            return
+        failures = 0
+        next_battery = time.monotonic()
+        while True:
+            now = time.monotonic()
+            reply: str | None
+            if battery_request is not None and now >= next_battery:
+                next_battery = now + BATTERY_INTERVAL
+                reply = await self._async_safe_request(link, battery_request)
+                if reply is not None:
+                    level = self.protocol.parse_battery(reply)
+                    if level is not None and level != self.battery:
+                        self.battery = level
+                        self.async_notify()
+            elif keepalive is not None and now - self._last_activity >= PING_INTERVAL:
+                reply = await self._async_safe_request(link, keepalive)
+            else:
+                await asyncio.sleep(min(PING_INTERVAL, max(1.0, next_battery - now)))
+                continue
+            if reply is None:
+                failures += 1
+                _LOGGER.debug("%s: missed reply %d", self.address, failures)
+                if failures >= PING_MAX_FAILURES:
+                    _LOGGER.info("%s: unresponsive, reconnecting", self.address)
+                    await self._async_force_disconnect(link)
+                    return
+            else:
+                failures = 0
+                self._last_activity = time.monotonic()
+
+    async def _async_safe_request(self, link: ToyLink, request: Any) -> str | None:
+        try:
+            return await link.async_request(request, REQUEST_TIMEOUT)
+        except BleakError as err:
+            _LOGGER.debug("%s: request failed: %s", self.address, err)
+            return None
+
+    async def _async_movement(self, link: ToyLink) -> None:
+        """Drive FSetSite steps toward the goal (port of update_linear_movement)."""
+        last_goal = self._position_goal
+        move_amount = 0
+        while True:
+            goal = self._position_goal
+            if goal != last_goal:
+                last_goal = goal
+                # Move every 100ms, in that many chunks (Rust: duration/100, min 1).
+                steps = max(1, self._position_duration_ms // 100)
+                distance = goal - self._position_current
+                move_amount = int(distance / steps)
+                if move_amount == 0:
+                    move_amount = (distance > 0) - (distance < 0)
+            if self._position_current != last_goal and move_amount:
+                current = self._position_current + move_amount
+                current = max(current, last_goal) if move_amount < 0 else min(current, last_goal)
+                self._position_current = current
+                await link.async_write(self.protocol.position_step_command(current))
+                self._last_activity = time.monotonic()
+            await asyncio.sleep(MOVEMENT_TICK)
+
+    # -- output control ------------------------------------------------------------
+
+    def require_link(self) -> ToyLink:
+        if not self.connected or self._link is None:
+            raise ToyNotConnectedError(self.address)
+        return self._link
+
+    def _final_value(self, output_type: str, index: int, value: float) -> int:
+        """Apply user cap, device range and power scale to a level."""
+        low, high = self.user_range(output_type, index)
+        value = max(low, min(high, value))
+        if self.power_scale < 1.0:
+            if output_type in _SECONDARY_TYPES:
+                value = 0 if self.power_scale <= 0.1 else value * self.power_scale**2
+            else:
+                value = value * self.power_scale
+        return int(max(low, min(high, round(value))))
+
+    @callback
+    def async_set_level(self, output_type: str, index: int, value: float) -> None:
+        """User/client level for one output (sliders, services, Buttplug)."""
+        self.require_link()
+        low, high = self.user_range(output_type, index)
+        self._requested[(output_type, index)] = float(max(low, min(high, value)))
+        self.async_apply_output(output_type, index, value)
+        self.async_notify()
+
+    @callback
+    def async_apply_output(self, output_type: str, index: int, value: float) -> None:
+        """Drive an output without touching the requested level (patterns)."""
+        if not self.connected:
+            return
+        final = self._final_value(output_type, index, value)
+        if output_type == "oscillate" and final == 0 and self.protocol.supports_linear_movement():
+            self._hold_position()
+        self._desired[(output_type, index)] = final
+        if self._flush_task is None or self._flush_task.done():
+            self._flush_task = self._start_session_task(self._async_flush(), "flush")
+
+    @callback
+    def async_reapply_levels(self) -> None:
+        """Re-send requested levels (after a power-scale change)."""
+        for (output_type, index), value in self._requested.items():
+            self.async_apply_output(output_type, index, value)
+
+    async def _async_flush(self) -> None:
+        """Send pending output changes, at most every MIN_WRITE_INTERVAL."""
+        while self.connected and self._link is not None:
+            pending = [
+                (key, value) for key, value in self._desired.items() if self._sent.get(key) != value
+            ]
+            if not pending:
+                return
+            wait = MIN_WRITE_INTERVAL - (time.monotonic() - self._last_flush)
+            if wait > 0:
+                await asyncio.sleep(wait)
+                continue  # re-read: newer values replace older ones
+            link = self._link
+            changes = [(key[0], key[1], value) for key, value in pending]
+            try:
+                commands = self.protocol.encode_outputs(changes)
+            except ButtplugProtocolError as err:
+                _LOGGER.warning("%s: %s", self.address, err)
+                for key, _value in pending:
+                    self._desired.pop(key, None)
+                continue
+            self._last_flush = time.monotonic()
+            self._last_activity = self._last_flush
+            try:
+                for command in commands:
+                    await link.async_write(command)
+            except BleakError as err:
+                _LOGGER.debug("%s: write failed: %s", self.address, err)
+                return
+            for key, value in pending:
+                self._sent[key] = value
+
+    async def async_stop_all(self) -> None:
+        """Stop every output now (bypasses the coalescing scheduler)."""
+        self._requested.clear()
+        self.requested_position = float(self._position_current)
+        self._hold_position()
+        link = self._link
+        if self.connected and link is not None:
+            if self._flush_task is not None:
+                self._flush_task.cancel()
+                self._flush_task = None
+            for output in self.level_outputs:
+                key = (output["type"], int(output["index"]))
+                self._desired[key] = 0
+                self._sent[key] = 0
+            try:
+                for command in self.protocol.stop_all():
+                    await link.async_write(command)
+            except BleakError as err:
+                _LOGGER.debug("%s: stop failed: %s", self.address, err)
+        self.async_notify()
+
+    async def async_power_off(self) -> None:
+        """Ask the toy to switch itself off; it drops the link on its own."""
+        command = self.protocol.power_off_command()
+        if command is None:
+            return
+        link = self.require_link()
+        self._requested.clear()
+        await link.async_write(command)
+        self.async_notify()
+
+    # -- stroker position ----------------------------------------------------------
+
+    def _hold_position(self) -> None:
+        self._position_duration_ms = 0
+        self._position_goal = self._position_current
+
+    @callback
+    def async_set_position(self, position: float, duration_ms: int | None = None) -> None:
+        """Move a stroker to a 0-100 position."""
+        self.require_link()
+        if not self.supports_position:
+            raise ButtplugProtocolError(f"{self.model_name} has no linear position")
+        if duration_ms is None:
+            duration_ms = int(self.position_time_s * 1000)
+        self.requested_position = float(max(0, min(100, position)))
+        self._position_duration_ms = max(0, int(duration_ms))
+        self._position_goal = int(self.requested_position)
+        self.async_notify()
+
+    # -- power scale -----------------------------------------------------------------
+
+    @callback
+    def async_set_power_scale(self, scale: float) -> None:
+        self.power_scale = min(1.0, max(0.0, float(scale)))
+        self.async_reapply_levels()
+        self.async_notify()
+
+
+async def async_probe(
+    hass: HomeAssistant, address: str, brand: str, adv_name: str | None
+) -> tuple[str | None, int | None]:
+    """Connect once, identify the model and disconnect (config flow).
+
+    Returns (model_key, firmware). Raises BleakError/TimeoutError when the toy
+    cannot be reached or has no known UART service.
+    """
+    protocol = catalog.create_protocol(brand, None)
+    history: History = deque(maxlen=10)
+    async with asyncio.timeout(CONNECT_TIMEOUT):
+        link = await async_open_link(
+            hass, address, adv_name or address, protocol, lambda _client: None, history
+        )
+        try:
+            for command in protocol.initialize_commands():
+                await link.async_write(command)
+            request = protocol.identify_request()
+            if request is not None:
+                for _attempt in range(IDENTIFY_ATTEMPTS):
+                    reply = await link.async_request(request, IDENTIFY_TIMEOUT)
+                    if reply is None:
+                        continue
+                    model_key, firmware, _mac = protocol.parse_identify_reply(reply)
+                    if model_key is not None:
+                        if catalog.is_known_model(brand, model_key):
+                            return model_key, firmware
+                        _LOGGER.warning(
+                            "%s: unknown %s model %r, using generic controls; please report it",
+                            address,
+                            brand,
+                            model_key,
+                        )
+                        return None, firmware
+            model_key = protocol.identify_fallback(adv_name)
+            return (model_key if catalog.is_known_model(brand, model_key) else None), None
+        finally:
+            await link.async_close()

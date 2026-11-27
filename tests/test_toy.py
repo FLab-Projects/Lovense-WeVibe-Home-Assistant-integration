@@ -1,0 +1,188 @@
+"""Toy lifecycle: setup without the toy, connect, outputs, disconnect."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import replace
+from datetime import timedelta
+from unittest.mock import patch
+
+from bleak_retry_connector import BleakOutOfConnectionSlotsError
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.util import dt as dt_util
+import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+from custom_components.lovense_wevibe.const import CONF_MODEL_KEY, DOMAIN
+
+from .conftest import (
+    EDGE,
+    LOVENSE_ADDRESS,
+    LUSH,
+    NORA,
+    FakeRadio,
+    setup_toy,
+    toy_entry,
+    wait_for,
+)
+
+VIBRATION = "number.lovense_lush_vibration"
+CONNECTED = "binary_sensor.lovense_lush_connected"
+BATTERY = "sensor.lovense_lush_battery"
+
+
+async def test_setup_without_toy_creates_entities(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Setup never waits for the toy: entities exist and are unavailable."""
+    entry = await setup_toy(hass, radio, connect=False)
+    assert entry.state is ConfigEntryState.LOADED
+    assert hass.states.get(VIBRATION).state == STATE_UNAVAILABLE
+    assert hass.states.get(CONNECTED).state == STATE_OFF
+    assert radio.connect_attempts == 0
+
+
+async def test_advertisement_connects(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio, connect=False)
+    radio.advertise(LOVENSE_ADDRESS)
+    await wait_for(lambda: entry.runtime_data.toy.connected)
+    await hass.async_block_till_done()
+    assert hass.states.get(CONNECTED).state == STATE_ON
+    assert hass.states.get(VIBRATION).state == "0.0"
+    client = radio.client(LOVENSE_ADDRESS)
+    # identification, then a stop to start from a known state
+    assert client.writes[0] == b"DeviceType;"
+    assert b"Vibrate:0;" in client.writes
+    await wait_for(lambda: hass.states.get(BATTERY).state == "85")
+
+
+async def test_slider_writes_and_caps(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio, options={"max_level": 12})
+    client = radio.client(LOVENSE_ADDRESS)
+    state = hass.states.get(VIBRATION)
+    assert state.attributes["max"] == 12
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": VIBRATION, "value": 7}, blocking=True
+    )
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:7;")
+    assert hass.states.get(VIBRATION).state == "7.0"
+    # values above the cap are clamped
+    entry.runtime_data.toy.async_set_level("vibrate", 0, 20)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:12;")
+
+
+async def test_rapid_commands_coalesce(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """A burst of values sends far fewer packets and always ends on the last one."""
+    entry = await setup_toy(hass, radio)
+    toy = entry.runtime_data.toy
+    client = radio.client(LOVENSE_ADDRESS)
+    before = len(client.writes)
+    for level in range(1, 21):
+        toy.async_set_level("vibrate", 0, level)
+        await asyncio.sleep(0.005)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:20;")
+    sent = [w for w in client.writes[before:] if w.startswith(b"Vibrate")]
+    assert len(sent) < 10
+
+
+async def test_dual_motor_command_format(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio, EDGE, model_key="P", adv_name="LVS-Edge2")
+    client = radio.client(LOVENSE_ADDRESS)
+    entry.runtime_data.toy.async_set_level("vibrate", 1, 9)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate2:9;")
+
+
+async def test_disconnect_resets_and_reconnects(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    toy = entry.runtime_data.toy
+    player = entry.runtime_data.player
+    toy.async_set_level("vibrate", 0, 10)
+    player.async_set_mode("wave")
+    radio.client(LOVENSE_ADDRESS).drop()
+    await hass.async_block_till_done()
+    # nothing is assumed to keep running after a link loss
+    assert player.mode == "off"
+    assert toy.requested_level("vibrate", 0) == 0
+    # and the toy reconnects on its own, without resuming anything
+    await wait_for(lambda: toy.connected)
+    assert len(radio.clients) == 2
+    assert player.mode == "off"
+
+
+async def test_no_duplicate_session_tasks(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Fast reconnects must not stack keepalive loops."""
+    entry = await setup_toy(hass, radio)
+    toy = entry.runtime_data.toy
+    for _ in range(3):
+        radio.client(LOVENSE_ADDRESS).drop()
+        await hass.async_block_till_done()
+        await wait_for(lambda: toy.connected)
+    maintenance = [t for t in toy._session_tasks if "maintenance" in t.get_name()]
+    assert len(maintenance) == 1
+
+
+async def test_unresponsive_toy_is_dropped(hass: HomeAssistant, radio: FakeRadio) -> None:
+    with (
+        patch("custom_components.lovense_wevibe.toy.REQUEST_TIMEOUT", 0.05),
+        patch("custom_components.lovense_wevibe.toy.BATTERY_INTERVAL", 0.01),
+        patch("custom_components.lovense_wevibe.toy.PING_INTERVAL", 0.01),
+    ):
+        entry = await setup_toy(hass, radio)
+        first = radio.client(LOVENSE_ADDRESS)
+        first.profile.replies = False
+        await wait_for(lambda: not first.connected)
+        first.profile.replies = True
+        await wait_for(lambda: entry.runtime_data.toy.connected)
+
+
+async def test_offline_command_raises(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio, connect=False)
+    hass.states.async_set(VIBRATION, "0")  # bypass availability check of the UI
+    entity = hass.data["entity_components"]["number"].get_entity(VIBRATION)
+    with pytest.raises(HomeAssistantError):
+        await entity.async_set_native_value(5)
+
+
+async def test_identification_updates_model(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """A different identified model is stored and the entry reloads."""
+    radio.add(LOVENSE_ADDRESS, NORA)
+    entry = toy_entry(model_key=None, adv_name="LVS-Nora")
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await wait_for(lambda: entry.data[CONF_MODEL_KEY] == "A")
+    await hass.async_block_till_done()
+    await wait_for(lambda: entry.state is ConfigEntryState.LOADED)
+    registry = er.async_get(hass)
+    assert registry.async_get_entity_id("number", DOMAIN, f"{LOVENSE_ADDRESS}_rotate_1")
+
+
+async def test_retry_backoff_and_slot_issue(hass: HomeAssistant, radio: FakeRadio) -> None:
+    profile = replace(LUSH, fail_connect=BleakOutOfConnectionSlotsError("full"))
+    entry = await setup_toy(hass, radio, profile, connect=False)
+    radio.advertise(LOVENSE_ADDRESS)
+    await wait_for(lambda: radio.connect_attempts == 1)
+    await hass.async_block_till_done()
+    issues = ir.async_get(hass)
+    assert issues.async_get_issue(DOMAIN, f"no_connection_slots_{LOVENSE_ADDRESS}")
+    # an advertisement inside the backoff window does not hammer the proxy
+    radio.advertise(LOVENSE_ADDRESS)
+    await hass.async_block_till_done()
+    assert radio.connect_attempts == 1
+    # the retry timer fires after the backoff; success clears the issue
+    radio.profiles[LOVENSE_ADDRESS].fail_connect = None
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+    await wait_for(lambda: entry.runtime_data.toy.connected)
+    assert not issues.async_get_issue(DOMAIN, f"no_connection_slots_{LOVENSE_ADDRESS}")
+
+
+async def test_unload_stops_outputs(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    client = radio.client(LOVENSE_ADDRESS)
+    entry.runtime_data.toy.async_set_level("vibrate", 0, 10)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:10;")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert client.writes[-1] == b"Vibrate:0;"
+    assert not client.connected
+    assert LOVENSE_ADDRESS not in radio.callbacks

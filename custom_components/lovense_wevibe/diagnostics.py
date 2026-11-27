@@ -1,44 +1,62 @@
-"""Diagnostics for the Buttplug integration (downloadable from the HA UI)."""
+"""Diagnostics (downloadable from the device page)."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.components import bluetooth
+from homeassistant.components.diagnostics import async_redact_data
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant
 
-from .const import DATA_KEY
-from .coordinator import ButtplugCoordinator
-from .device import ButtplugDevice
+from .const import CONF_ENTRY_TYPE, CONF_TOKEN, ENTRY_TYPE_SERVER
+from .runtime import ToyRuntime
+
+TO_REDACT = {CONF_ADDRESS, CONF_TOKEN, "address", "unique_id", "title"}
 
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: ConfigEntry
 ) -> dict[str, Any]:
-    """Return diagnostics for a configured device."""
-    data: dict = hass.data.get(DATA_KEY, {}).get(entry.entry_id, {})
-    device: ButtplugDevice | None = data.get("device")
-    coordinator: ButtplugCoordinator | None = data.get("coordinator")
+    data: dict[str, Any] = {"entry": async_redact_data(entry.as_dict(), TO_REDACT)}
+    if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_SERVER:
+        server = entry.runtime_data
+        data["server"] = {
+            "port": server.port,
+            "require_token": server.require_token,
+            "local_only": server.local_only,
+            "clients": server.client_count,
+        }
+        return data
 
-    if device is None:
-        return {"entry": entry.as_dict(), "error": "no runtime data"}
-
-    return {
-        "entry": entry.as_dict(),
-        "device": {
-            "address": device.address,
-            "advertised_name": device.adv_name,
-            "brand": device.brand,
-            "connected": device.connected,
-            "model_name": device.model_name,
-            "model_letter": device.protocol.model_letter,
-            "variant": device.protocol.variant,
-            "firmware_version": device.firmware_version,
-            "device_mac": device.mac_address,
-            "position_time_s": device.position_time_s,
-            "definition": device.definition,
-            "last_write_ago_s": device.last_write_ago_s,
-            "command_history": device.command_history,
-        },
-        "coordinator": coordinator.data if coordinator is not None else None,
+    runtime: ToyRuntime = entry.runtime_data
+    toy = runtime.toy
+    service_info = bluetooth.async_last_service_info(hass, toy.address, connectable=True)
+    scanner = (
+        bluetooth.async_scanner_by_source(hass, service_info.source)
+        if service_info is not None
+        else None
+    )
+    data["toy"] = {
+        "brand": toy.brand,
+        "model_key": toy.model_key,
+        "model_name": toy.model_name,
+        "variant": toy.protocol.variant,
+        "firmware": toy.firmware,
+        "connected": toy.connected,
+        "connected_via": toy.source
+        and getattr(bluetooth.async_scanner_by_source(hass, toy.source), "name", toy.source),
+        "last_seen_via": getattr(scanner, "name", None),
+        "rssi": service_info.rssi if service_info is not None else None,
+        "last_error": toy.last_error,
+        "max_level": toy.max_level,
+        "power_scale": toy.power_scale,
+        "definition": toy.definition,
+        "gatt_history": list(toy.history),
     }
+    data["patterns"] = {
+        "mode": runtime.player.mode,
+        "presets": len(runtime.player.presets),
+    }
+    return data

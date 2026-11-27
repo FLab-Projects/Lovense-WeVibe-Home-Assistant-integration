@@ -1,12 +1,14 @@
 """Common protocol interface implemented by every brand module.
 
 Mirrors the split between Buttplug's ProtocolHandler (device logic) and the
-Hardware layer: brand modules know nothing about GATT, the device layer knows
-nothing about vendor command syntax.
+hardware layer: brand modules know nothing about GATT, the device layer knows
+nothing about vendor command syntax. No Home Assistant imports here.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 
@@ -14,111 +16,102 @@ class ButtplugProtocolError(Exception):
     """Raised when a command cannot be encoded by the selected protocol."""
 
 
+@dataclass(frozen=True, slots=True)
+class Request:
+    """A command that expects a notification reply.
+
+    ``accepts`` tells the transport which reply belongs to this request, so a
+    late answer to an earlier request is never mistaken for the current one.
+    """
+
+    command: bytes
+    accepts: Callable[[str], bool]
+
+
 class ButtplugProtocol:
     """Base class for vendor protocol implementations.
 
-    Commands are raw bytes to be written to the TX characteristic. Subclasses
-    report their capabilities via the ``*_command`` hooks: the device layer and
-    entity platforms only expose features the protocol actually supports.
+    Commands are raw bytes written to the TX characteristic. Capabilities are
+    reported through the ``*_request``/``*_command`` hooks: the device layer
+    and the entity platforms only expose what the protocol supports.
     """
 
     brand: str = ""
-    #: writes need a GATT acknowledgement instead of a notification reply
+    #: writes need a GATT acknowledgement (write-with-response)
     write_ack_mode = False
-    #: protocol runs a DeviceType-style identification exchange after connect
-    identifies_device = False
 
     def __init__(self, device_def: dict[str, Any], model_key: str | None = None) -> None:
         self.definition = device_def
         self.model_key = model_key
-        self.model_name: str | None = device_def.get("name")
         self.variant: str = "unsupported"
 
-    # -- connection phase ---------------------------------------------------
+    # -- connection phase -----------------------------------------------------
 
     def service_candidates(self) -> dict[str, dict[str, str]]:
         """GATT services this brand may use: {service_uuid: {tx, rx}}."""
         return {}
 
     def dynamic_tx_rx(self, service_uuid: str) -> dict[str, str] | None:
-        """Resolve {tx, rx} for a service UUID not present in the static table.
-
-        Some brands use variable service UUIDs (e.g. Lovense 3rd generation);
-        return None when the UUID does not belong to this brand's pattern.
-        """
+        """Resolve {tx, rx} for a service UUID missing from the static table."""
         return None
 
     def initialize_commands(self) -> list[bytes]:
-        """Commands sent once right after connecting (no reply expected)."""
+        """Commands written once right after connecting (no reply expected)."""
         return []
 
-    def identify_commands(self) -> list[bytes]:
-        """Commands of the identification exchange (reply via notification)."""
-        return []
+    def identify_request(self) -> Request | None:
+        """Identification exchange, or None when the brand identifies by name."""
+        return None
 
-    def apply_identify_reply(
-        self, reply: str
-    ) -> tuple[str | None, int | None, str | None]:
-        """Parse an identification reply into (model_key, version, mac)."""
+    def parse_identify_reply(self, reply: str) -> tuple[str | None, int | None, str | None]:
+        """Parse an identification reply into (model_key, firmware, mac)."""
         return None, None, None
 
     def identify_fallback(self, adv_name: str | None) -> str | None:
-        """Model key derived from the advertised name when no reply arrives."""
+        """Model key derived from the advertised name."""
         return None
 
-    # -- capabilities --------------------------------------------------------
+    # -- capabilities ---------------------------------------------------------
 
-    def keepalive_command(self) -> bytes | None:
-        """Idle ping command, or None when the brand needs no keepalive."""
+    def keepalive_request(self) -> Request | None:
+        """Idle ping, or None when the brand needs no keepalive."""
         return None
 
-    def battery_command(self) -> bytes | None:
-        """Battery query command, or None when unsupported."""
+    def battery_request(self) -> Request | None:
+        """Battery query, or None when unsupported."""
+        return None
+
+    def parse_battery(self, reply: str) -> int | None:
+        """Battery percentage from a battery reply."""
         return None
 
     def power_off_command(self) -> bytes | None:
         """Power-off command, or None when unsupported."""
         return None
 
-    def preset_command(self, index: int) -> bytes | None:
-        """Device-pattern command, or None when unsupported."""
-        return None
-
     def supports_linear_movement(self) -> bool:
-        """True when the stroker FSetSite-style movement loop applies."""
+        """True when the stroker position loop applies."""
         return False
 
     # -- outputs --------------------------------------------------------------
 
-    def set_output(
-        self, output_type: str, feature_index: int, value: float
-    ) -> list[bytes]:
-        """Encode an output value change; returns raw commands to write."""
+    def set_output(self, output_type: str, feature_index: int, value: int) -> list[bytes]:
+        """Encode an output change; returns raw commands to write."""
         raise ButtplugProtocolError(f"{self.brand}: no outputs supported")
+
+    def encode_outputs(self, changes: list[tuple[str, int, int]]) -> list[bytes]:
+        """Encode several output changes at once (one flush of the scheduler)."""
+        commands: list[bytes] = []
+        for output_type, feature_index, value in changes:
+            commands.extend(self.set_output(output_type, feature_index, value))
+        return commands
 
     def stop_all(self) -> list[bytes]:
-        """Encode commands that stop every output (sent before disconnecting)."""
+        """Encode commands that stop every output."""
         raise ButtplugProtocolError(f"{self.brand}: no outputs supported")
 
-    # -- stroker linear position (optional) ------------------------------------
-
-    @property
-    def position_goal(self) -> int:
-        raise ButtplugProtocolError(f"{self.brand}: no linear movement")
-
-    @property
-    def position_current(self) -> int:
-        raise ButtplugProtocolError(f"{self.brand}: no linear movement")
-
-    @property
-    def position_duration_ms(self) -> int:
-        raise ButtplugProtocolError(f"{self.brand}: no linear movement")
-
-    def set_position(self, position: int, duration_ms: int) -> list[bytes]:
-        raise ButtplugProtocolError(f"{self.brand}: no linear movement")
-
-    def set_position_current(self, position: int) -> None:
-        raise ButtplugProtocolError(f"{self.brand}: no linear movement")
+    # -- stroker linear position (optional) -----------------------------------
 
     def position_step_command(self, position: int) -> bytes:
+        """One step of the stroker movement loop."""
         raise ButtplugProtocolError(f"{self.brand}: no linear movement")

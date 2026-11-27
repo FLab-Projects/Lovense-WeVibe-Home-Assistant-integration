@@ -10,9 +10,7 @@ import math
 import random
 from typing import Literal
 
-PatternMode = Literal[
-    "off", "wave", "pulse", "ramp", "random", "custom", "random_preset"
-]
+PatternMode = Literal["off", "wave", "pulse", "ramp", "random", "custom", "random_preset"]
 
 MODES: tuple[PatternMode, ...] = (
     "off",
@@ -81,18 +79,12 @@ class PatternEngine:
             delta = self._rng.uniform(-0.4, 0.4) * self.intensity
             self._target = min(self.intensity, max(0.0, self._current + delta))
         elif self.mode in ("custom", "random_preset"):
-            if (
-                self._custom_index == 0
-                and self.mode == "random_preset"
-                and self.preset_pool
-            ):
+            if self._custom_index == 0 and self.mode == "random_preset" and self.preset_pool:
                 # each full cycle picks another saved sequence at random
                 self.custom_levels = list(self._rng.choice(self.preset_pool))
             if self.custom_levels:
                 self._target = float(self.custom_levels[self._custom_index])
-                self._custom_index = (self._custom_index + 1) % len(
-                    self.custom_levels
-                )
+                self._custom_index = (self._custom_index + 1) % len(self.custom_levels)
             else:
                 self._target = 0.0
         else:  # off

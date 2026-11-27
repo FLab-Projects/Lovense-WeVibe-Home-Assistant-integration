@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "custom_components" / "lovense_wevibe"))
-
-from patterns import PatternEngine
+from custom_components.lovense_wevibe.patterns import PatternEngine
 
 
 def test_off_mode_returns_zero() -> None:
@@ -111,14 +106,10 @@ def test_random_preset_cycles_pool() -> None:
     engine = PatternEngine(mode="random_preset", smoothness=0.0)
     engine.preset_pool = [[5, 0], [9, 9]]
     engine.seed(1)
-    seen = set()
-    levels = [engine.next_level() for _ in range(12)]
-    assert all(level in {5, 0, 9} for level in levels)
-    # each full sequence comes from the pool
-    for seq in ([5, 0], [9, 9]):
-        assert all(level in {5, 0, 9} for level in levels)
-    seen.update(levels)
-    assert 5 in seen or 9 in seen
+    levels = [engine.next_level() for _ in range(40)]
+    # every level comes from the pool, and over many cycles both sequences play
+    assert set(levels) <= {5, 0, 9}
+    assert {5, 9} <= set(levels)
 
 
 def test_random_preset_empty_pool_is_off() -> None:

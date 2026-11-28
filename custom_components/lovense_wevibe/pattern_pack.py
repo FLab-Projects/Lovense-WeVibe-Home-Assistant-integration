@@ -43,6 +43,8 @@ CATEGORIES = (
 TRACKS = ("vibrate", "vibrate:1", "vibrate:2", "rotate", "constrict", "oscillate")
 #: samples per track before simplifying (rhythmic categories need fine steps)
 _SAMPLE_BUDGET = 6_000
+#: how much of a session is composed first, so playback starts at once
+HEAD_MS = 90_000
 _MIN_STEP_MS = {"pulse": 150, "heartbeat": 150}
 _TOLERANCE = 0.02
 
@@ -60,7 +62,9 @@ class _Noise:
     """Smooth 1-D value noise: random points every ``spacing`` ms, eased between."""
 
     def __init__(self, rng: random.Random, spacing: float, low: float = 0.0, high: float = 1.0):
-        self._rng = rng
+        # its own generator: points are drawn lazily, and how far one curve is
+        # sampled must not change the others (a session's head equals its start)
+        self._rng = random.Random(rng.random())
         self._spacing = spacing
         self._low, self._high = low, high
         self._points: dict[int, float] = {}
@@ -201,21 +205,32 @@ class _Motif:
 
 
 def _sampled(
-    function: Callable[[float], float], duration: int, step: int, low: float = 0.0
+    function: Callable[[float], float],
+    duration: int,
+    step: int,
+    low: float = 0.0,
+    head_ms: int | None = None,
 ) -> list[Keyframe]:
     frames = []
-    for index, t in enumerate(range(0, duration, step)):
+    end = min(duration, head_ms) if head_ms else duration
+    for index, t in enumerate(range(0, end, step)):
         frames.append(Keyframe(t, round(min(1.0, max(low, function(t))), 3)))
         if index % 250 == 0:
             # composing runs in a worker thread: hand the GIL back to Home
             # Assistant's event loop now and then, so the UI never stalls
             time.sleep(0)
-    frames.append(Keyframe(duration, frames[0].value))  # seamless loop
+    # seamless loop; a head only holds its last value until the full pattern arrives
+    frames.append(Keyframe(duration, frames[-1].value if end < duration else frames[0].value))
     return simplify(frames, _TOLERANCE)
 
 
-def compose(recipe: dict[str, Any], name: str) -> Pattern:
-    """Build the pattern a recipe describes (same recipe, same pattern)."""
+def compose(recipe: dict[str, Any], name: str, head_ms: int | None = None) -> Pattern:
+    """Build the pattern a recipe describes (same recipe, same pattern).
+
+    ``head_ms`` samples only the beginning (the rest holds): a few
+    milliseconds of work, so a session starts at once while the whole of it
+    is composed in the background. Up to ``head_ms`` it is the same pattern.
+    """
     category = recipe["category"]
     rng = random.Random(f"{category}-{recipe['seed']}")
     duration = int(recipe["minutes"] * 60_000)
@@ -229,11 +244,11 @@ def compose(recipe: dict[str, Any], name: str) -> Pattern:
         return lambda t: arc(t) * (floor + (1 - floor) * depth * motif(t) + (1 - depth) * 0.5)
 
     tracks = {
-        "vibrate": _sampled(voice(1.0), duration, step),
+        "vibrate": _sampled(voice(1.0), duration, step, head_ms=head_ms),
         # the second motor answers the first: half a cycle later
-        "vibrate:1": _sampled(voice(1.0, offset=math.pi), duration, step),
+        "vibrate:1": _sampled(voice(1.0, offset=math.pi), duration, step, head_ms=head_ms),
         # the third: half the tempo, a deeper voice
-        "vibrate:2": _sampled(voice(0.5, depth=0.8), duration, step),
+        "vibrate:2": _sampled(voice(0.5, depth=0.8), duration, step, head_ms=head_ms),
     }
 
     # rotation: speed follows the arc and a slow sway, direction turns at phrase ends
@@ -255,7 +270,7 @@ def compose(recipe: dict[str, Any], name: str) -> Pattern:
         ease = _smoothstep(nearest / 1_500)
         return direction * arc(time) * sway(time) * ease
 
-    tracks["rotate"] = _sampled(rotate, duration, step, low=-1.0)
+    tracks["rotate"] = _sampled(rotate, duration, step, low=-1.0, head_ms=head_ms)
 
     # air: the pump is slow, so steady holds of 6-15 s that follow the arc
     holds: list[Keyframe] = []
@@ -269,7 +284,9 @@ def compose(recipe: dict[str, Any], name: str) -> Pattern:
 
     # thrusting speed: the arc with a slow sway of its own
     thrust = _Noise(rng, 7_000, 0.55, 1.0)
-    tracks["oscillate"] = _sampled(lambda time: arc(time) * thrust(time), duration, step)
+    tracks["oscillate"] = _sampled(
+        lambda time: arc(time) * thrust(time), duration, step, head_ms=head_ms
+    )
 
     return Pattern(name=name, tracks=tracks, loop=True, tags=[category])
 

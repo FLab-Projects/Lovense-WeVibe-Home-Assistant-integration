@@ -73,24 +73,25 @@ const STYLE = `
 :host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; --primary-color: var(--accent-a); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-.toolbar { position: relative; display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; color: white; background: linear-gradient(110deg, color-mix(in srgb, var(--accent-a) 82%, #000), color-mix(in srgb, var(--accent-b) 82%, #000)); }
-.toolbar .logo { display: inline-flex; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .25)); }
+/* one surface: the header is the page's own colour */
+.toolbar { position: relative; display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; color: var(--primary-text-color); background: var(--primary-background-color); --app-header-text-color: var(--primary-text-color); }
+.toolbar .logo { display: inline-flex; color: var(--accent-a); }
 .toolbar .title { font-size: 20px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.toolbar button, .toolbar .sel-button { color: inherit; background: transparent; border-color: rgba(255, 255, 255, .45); }
+.toolbar button, .toolbar .sel-button { color: inherit; background: transparent; border-color: var(--divider-color); }
 .toolbar .toy-select { max-width: 40vw; }
 .toolbar .toy-select .sel-button { border-radius: 999px; }
-.toolbar button:hover:not(:disabled), .toolbar .sel-button:hover:not(:disabled) { background: rgba(255, 255, 255, .12); border-color: currentColor; }
+.toolbar button:hover:not(:disabled), .toolbar .sel-button:hover:not(:disabled) { background: var(--secondary-background-color); border-color: var(--divider-color); }
 .toolbar button.icon-button { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 50%; }
 .toolbar button.panic { background: #E24B4A; border-color: #E24B4A; color: white; font-weight: 500; border-radius: 999px; box-shadow: 0 2px 10px rgba(226, 75, 74, .35); }
 .toolbar button.panic:hover:not(:disabled) { background: #c93b3a; border-color: #c93b3a; }
-.status { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, .14); font-size: 13px; white-space: nowrap; }
+.status { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); font-size: 13px; white-space: nowrap; }
 .status .led { width: 8px; height: 8px; border-radius: 50%; background: #9e9e9e; }
 .status.on .led { background: #5BD08A; box-shadow: 0 0 0 0 rgba(91, 208, 138, .7); animation: led 2.4s ease-out infinite; }
 .status .battery { display: inline-flex; align-items: center; gap: 3px; }
 .status .battery-icon { position: relative; width: 18px; height: 10px; border: 1.5px solid currentColor; border-radius: 3px; }
 .status .battery-icon::after { content: ""; position: absolute; right: -4px; top: 2px; width: 2px; height: 3px; background: currentColor; border-radius: 0 1px 1px 0; }
 .status .battery-icon i { position: absolute; left: 1px; top: 1px; bottom: 1px; border-radius: 1px; background: currentColor; }
-.status.low .battery-icon i { background: #FF8A80; }
+.status.low .battery-icon i { background: var(--error-color, #db4437); }
 .status:empty { display: none; }
 @keyframes led { 70% { box-shadow: 0 0 0 7px rgba(91, 208, 138, 0); } 100% { box-shadow: 0 0 0 0 rgba(91, 208, 138, 0); } }
 .body { position: relative; height: calc(100% - var(--header-height, 56px)); overflow: hidden; display: flex; flex-direction: column; }

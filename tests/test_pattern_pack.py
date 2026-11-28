@@ -41,6 +41,21 @@ def test_every_session_uses_every_output(recipe: dict) -> None:
     )
 
 
+def test_head_is_the_start_of_the_session() -> None:
+    """The quickly built head plays exactly what the whole session starts with."""
+    from custom_components.lovense_wevibe.pattern_pack import HEAD_MS
+
+    for recipe in RECIPES[::17]:
+        head, full = compose(recipe, "x", head_ms=HEAD_MS), compose(recipe, "x")
+        assert head.duration_ms == full.duration_ms  # same timeline: swapped in place
+        for track in full.tracks:
+            for time_ms in range(0, HEAD_MS - 2_000, 500):
+                # simplify() keeps within its tolerance either way
+                assert head.value_at(track, time_ms) == pytest.approx(
+                    full.value_at(track, time_ms), abs=0.03
+                ), (recipe["number"], track, time_ms)
+
+
 def test_composing_is_deterministic() -> None:
     first, second = compose(RECIPES[42], "a"), compose(RECIPES[42], "a")
     assert first.to_dict() == second.to_dict()

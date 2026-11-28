@@ -282,6 +282,33 @@ async def test_play_once_stops_at_the_end(hass: HomeAssistant, radio: FakeRadio)
     assert client.writes[-1] == b"Vibrate:0;"
 
 
+async def test_library_pattern_skips_a_silent_intro(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Pressing play is felt at once: a near-silent beginning is skipped."""
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    quiet = from_levels([0] * 6 + [10, 10], 1000, name="Quiet start")  # 6 s of nothing
+    item = player.library.async_save(quiet)
+    player.async_play(item)
+    assert 5_000 <= player.position_ms <= 6_000
+    # an ad-hoc pattern (the editor's try-out) starts where it is asked to
+    player.async_play(quiet)
+    assert player.position_ms == 0
+    await player.async_stop()
+
+
+async def test_pack_session_starts_at_once(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """A pack session plays its head right away, then the whole of it, same position."""
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    item = player.library.get("pack:005")
+    assert not item.ready
+    player.async_play(item)
+    await wait_for(lambda: player.playing, timeout=3)
+    await wait_for(lambda: item.ready and player.pattern is item.pattern, timeout=5)
+    assert player.item is item
+    await player.async_stop()
+
+
 async def test_repeat_all_walks_the_category(hass: HomeAssistant, radio: FakeRadio) -> None:
     entry = await setup_toy(hass, radio)
     player = entry.runtime_data.player

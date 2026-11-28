@@ -13,25 +13,31 @@ export const lockIcon = (size = 22) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${LOCK_ICON}" fill="currentColor"/></svg>`;
 
 export const LOCK_STYLE = `
-/* the curtain covers the panel below the header (the HA menu stays usable) and scrolls when short */
-.lock { --key: clamp(46px, 8vh, 72px); position: absolute; inset: 0; z-index: 30; display: flex; overflow-y: auto; overscroll-behavior: contain; background: radial-gradient(120% 80% at 20% 10%, color-mix(in srgb, var(--accent-a) 35%, var(--primary-background-color)), transparent 60%), radial-gradient(120% 80% at 90% 100%, color-mix(in srgb, var(--accent-b) 30%, var(--primary-background-color)), transparent 60%), var(--primary-background-color); animation: lock-in .3s ease-out; }
-.lock-inner { margin: auto; display: flex; flex-direction: column; align-items: center; gap: clamp(10px, 2.2vh, 18px); padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); }
+/* the curtain covers the whole panel and fits it exactly: the keypad grows
+   and shrinks with the space (container units), nothing scrolls; only the
+   HA menu button stays above it */
+.lock { position: absolute; inset: 0; z-index: 30; container: lock / size; overflow: hidden; overscroll-behavior: contain; background: radial-gradient(120% 80% at 20% 10%, color-mix(in srgb, var(--accent-a) 28%, var(--primary-background-color)), transparent 60%), radial-gradient(120% 80% at 90% 100%, color-mix(in srgb, var(--accent-b) 24%, var(--primary-background-color)), transparent 60%), var(--primary-background-color); animation: lock-in .3s ease-out; }
+.lock-inner { --fixed: 330px; --key: clamp(40px, min((100cqh - var(--fixed)) / 4.6, 20cqw), 88px); height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(8px, 2.4cqh, 18px); padding: calc(var(--header-height, 56px) + 4px) 16px calc(12px + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .lock-inner > * { flex: none; }
 .lock .lock-icon { width: 72px; height: 72px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 10px 30px color-mix(in srgb, var(--accent-b) 40%, transparent); }
 .lock h2 { margin: 0; font-size: 20px; font-weight: 500; text-align: center; }
 .lock .lock-sub { color: var(--secondary-text-color); min-height: 20px; text-align: center; }
 .lock .lock-sub.error { color: var(--error-color, #db4437); }
-.lock .pin-dots { display: flex; gap: 14px; height: 18px; }
+.lock .pin-dots { display: flex; gap: 14px; height: 18px; align-items: center; }
 .lock .pin-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--secondary-text-color); transition: background-color .15s, transform .15s; }
 .lock .pin-dots i.on { background: var(--primary-text-color); border-color: var(--primary-text-color); transform: scale(1.1); }
 .lock .pin-dots.shake { animation: shake .4s; }
-.lock .keypad { display: grid; grid-template-columns: repeat(3, var(--key)); gap: calc(var(--key) / 5); }
-.lock .keypad button { width: var(--key); height: var(--key); border-radius: 50%; font-size: calc(var(--key) * .36); padding: 0; border: none; background: color-mix(in srgb, var(--card-background-color) 75%, transparent); box-shadow: var(--soft-shadow); display: inline-flex; align-items: center; justify-content: center; transition: transform .3s var(--spring), background-color .15s; }
+.lock .keypad { display: grid; grid-template-columns: repeat(3, var(--key)); grid-auto-rows: var(--key); gap: calc(var(--key) / 5) calc(var(--key) / 3); }
+.lock .keypad button { width: var(--key); height: var(--key); aspect-ratio: 1; border-radius: 50%; font-size: calc(var(--key) * .38); padding: 0; border: none; background: color-mix(in srgb, var(--card-background-color) 75%, transparent); box-shadow: var(--soft-shadow); display: inline-flex; align-items: center; justify-content: center; transition: transform .3s var(--spring), background-color .15s; }
 .lock .keypad button:active:not(:disabled) { transform: scale(.9); background: color-mix(in srgb, var(--accent-a) 25%, var(--card-background-color)); }
 .lock .keypad button.ghost { background: transparent; box-shadow: none; }
-.lock .lock-stop { margin-top: 4px; background: #E24B4A; border-color: #E24B4A; color: white; border-radius: 999px; padding: 0 22px; height: 44px; font-weight: 500; box-shadow: 0 4px 16px rgba(226, 75, 74, .35); }
+.lock .lock-stop { background: #E24B4A; border-color: #E24B4A; color: white; border-radius: 999px; padding: 0 22px; height: 44px; font-weight: 500; box-shadow: 0 4px 16px rgba(226, 75, 74, .35); }
 .lock .lock-stop:hover:not(:disabled) { background: #c93b3a; border-color: #c93b3a; }
-:host(.locked) .toolbar > :not(.menu), :host(.locked) .body > :not(.lock), :host(.locked) .modes { visibility: hidden; }
+/* short screens (a phone on its side, a small window): the heading goes first */
+@container lock (max-height: 620px) { .lock-inner { --fixed: 230px; } .lock .lock-icon { display: none; } }
+@container lock (max-height: 460px) { .lock-inner { --fixed: 170px; } .lock h2 { display: none; } }
+:host(.locked) .toolbar { z-index: 31; background: transparent; }
+:host(.locked) .toolbar > :not(.menu), :host(.locked) .body { visibility: hidden; }
 @keyframes lock-in { from { opacity: 0; } }
 @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 `;
@@ -135,7 +141,7 @@ export class StudioLock {
 
   render() {
     const t = this.o.t;
-    const body = this.o.host.shadowRoot.querySelector(".body");
+    const root = this.o.host.shadowRoot;
     this.overlay?.remove();
     const overlay = document.createElement("div");
     overlay.className = "lock";
@@ -162,7 +168,7 @@ export class StudioLock {
       if (button) this.press(button.dataset.key);
     });
     overlay.querySelector(".lock-stop").addEventListener("click", () => this.o.onStop());
-    body.append(overlay);
+    root.append(overlay); // over the header too: one surface, sized to the panel
     this.overlay = overlay;
     this.dots();
   }

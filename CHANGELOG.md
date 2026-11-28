@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.15.1
+
+- **One surface**: the header takes the page's own colour — no coloured
+  bar; the wave logo carries the accent.
+- **Play is felt at once**: a library pattern that opens in near silence
+  (some pack sessions warm up for half a minute) starts at its first felt
+  moment, and a pack session plays its first 90 seconds right away while
+  the whole of it is composed in the background, then carries on
+  seamlessly. Pack noise curves now draw from their own generators, so the
+  start of a session is the same however much of it is built (the pack's
+  sessions changed slightly; thumbnails regenerated).
+- **Player picture**: the pattern drawing and the idle wave no longer
+  vanish after switching modes and back.
+- **Lock screen** fits the panel exactly: it covers the header too, the
+  keypad grows and shrinks with the space (container units) and nothing
+  scrolls; on short screens the heading steps aside first.
+
 ## 0.15.0
 
 The editor, reworked to be obvious at first sight.

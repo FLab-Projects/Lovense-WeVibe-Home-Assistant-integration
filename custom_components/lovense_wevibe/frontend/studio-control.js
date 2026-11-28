@@ -346,6 +346,7 @@ export class ToyControl {
   async setToy(toy) {
     this.toy = toy;
     this.map = null;
+    this.art = { id: undefined, pattern: null }; // another toy, another player
     if (!toy) return;
     try {
       this.map = await this.ws("toy", { device_id: toy.device_id });
@@ -434,6 +435,9 @@ export class ToyControl {
     this.head = null;
     this.update();
     if (mode === "patterns") {
+      // a fresh page has an empty picture: draw what is known (update() only
+      // draws when the pattern changes)
+      this.drawArt();
       this.renderLibrary();
       this.tick();
     }

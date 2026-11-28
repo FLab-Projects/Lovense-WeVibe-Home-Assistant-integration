@@ -70,6 +70,8 @@ class LibraryItem:
     #: display position of built-ins
     order: int = 0
     factory: Callable[[], Pattern] | None = None
+    #: the first minute of a pack session, quick to build (starts playback at once)
+    head: Callable[[], Pattern] | None = None
     #: known without building: (duration_ms, tracks)
     shape: tuple[int, list[str]] | None = None
     #: thumbnail (Pattern.preview); computed on first use for the others
@@ -175,6 +177,9 @@ class PatternLibrary:
                     None,
                     index,
                     factory=lambda recipe=recipe, name=name: pattern_pack.compose(recipe, name),
+                    head=lambda recipe=recipe, name=name: pattern_pack.compose(
+                        recipe, name, head_ms=pattern_pack.HEAD_MS
+                    ),
                     shape=(int(recipe["minutes"] * 60_000), sorted(pattern_pack.TRACKS)),
                     preview=previews.get(str(recipe["number"])),
                 )

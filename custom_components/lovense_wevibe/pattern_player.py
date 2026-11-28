@@ -51,6 +51,9 @@ from .toy import Toy
 _LOGGER = logging.getLogger(__name__)
 
 TICK = 0.1
+#: a library pattern that begins in near silence starts at its first felt moment
+AUDIBLE = 0.05
+SILENT_INTRO_MAX_MS = 60_000
 #: the sleep timer fades out over this many seconds before stopping
 FADE_OUT_S = 8.0
 #: a fade-in starts at this intensity (%)
@@ -241,15 +244,19 @@ class PatternPlayer:
         minutes: float | None = None,
         once: bool = False,
         start_ms: float = 0.0,
+        pattern: Pattern | None = None,
     ) -> None:
         """Start a library item or an ad-hoc pattern from the beginning.
 
         ``minutes`` arms an automatic stop (a running timer is kept otherwise);
-        ``once`` plays a single cycle whatever the repeat mode.
+        ``once`` plays a single cycle whatever the repeat mode. ``pattern``
+        plays instead of the item's own (a pack session's head, see below).
+        A library item that opens in near silence starts at its first felt
+        moment, so pressing play is answered at once.
         """
         self.toy.require_link()
         self._play_request += 1
-        if isinstance(target, LibraryItem) and not target.ready:
+        if pattern is None and isinstance(target, LibraryItem) and not target.ready:
             # a pack session is built in a worker thread first (a fraction of a
             # second); the newest request wins if several arrive meanwhile
             request = self._play_request
@@ -268,12 +275,14 @@ class PatternPlayer:
         ):
             self.queue = self.queue_name = None  # something outside the playlist
         if isinstance(target, LibraryItem):
-            self.item, pattern = target, target.pattern
+            self.item, pattern = target, pattern or target.pattern
         else:
             self.item, pattern = None, target
         if pattern.generator:
             pattern = pattern_codec.generate(pattern.generator, seed=random.getrandbits(32))
         self.pattern = pattern
+        if not start_ms and self.item is not None:
+            start_ms = self._first_felt_ms(pattern)
         self.position_ms = max(0.0, float(start_ms)) % pattern.duration_ms
         self.playing = True
         self.paused = False
@@ -298,10 +307,34 @@ class PatternPlayer:
         start_ms: float,
         once: bool,
     ) -> None:
+        head = None
+        if item.head is not None:
+            # a session's first minute takes milliseconds: play it right away,
+            # compose the whole session meanwhile and carry on seamlessly
+            head = await self.hass.async_add_executor_job(item.head)
+            if request != self._play_request or not self.toy.connected:
+                return  # something else was asked for in the meantime
+            self.async_play(item, minutes=minutes, start_ms=start_ms, once=once, pattern=head)
+            request = self._play_request
         await self.library.async_prepare(item)
         if request != self._play_request or not self.toy.connected:
-            return  # something else was asked for in the meantime
-        self.async_play(item, minutes=minutes, start_ms=start_ms, once=once)
+            return
+        if head is None:
+            self.async_play(item, minutes=minutes, start_ms=start_ms, once=once)
+        elif self.item is item and self.pattern is head:
+            self.pattern = item.pattern  # same timeline: the position stays
+
+    def _first_felt_ms(self, pattern: Pattern) -> float:
+        """Where the pattern first moves this toy noticeably (0 if it starts so)."""
+        channels = [
+            c for c in self.channel_plan(pattern.tracks).channels if self.output_enabled(c.kind)
+        ]
+        if not channels:
+            return 0.0
+        for time_ms in range(0, min(SILENT_INTRO_MAX_MS, pattern.duration_ms), 100):
+            if any(abs(channel_value(c, pattern.value_at, time_ms)) >= AUDIBLE for c in channels):
+                return float(max(0, time_ms - 200))
+        return 0.0
 
     async def async_play_music(
         self,

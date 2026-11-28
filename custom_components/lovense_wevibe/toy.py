@@ -56,10 +56,15 @@ _LOGGER = logging.getLogger(__name__)
 
 OutputKey = tuple[str, int]
 
-#: output types limited by the user's max level
+#: output types limited by the user's max level and shaped for perception
 _CAPPED_TYPES = frozenset({"vibrate", "oscillate", "rotate", "constrict"})
-#: secondary outputs that fall off quadratically with the power scale
-_SECONDARY_TYPES = frozenset({"rotate", "constrict", "oscillate"})
+#: the max level is given on the Lovense 0-20 scale and applies proportionally
+MAX_LEVEL_SCALE = 20
+#: default start level: the smallest non-zero output, as a share of the range
+DEFAULT_START_LEVEL = 0.15
+#: the air pump needs time to inflate or deflate; faster changes are held back
+#: (switching off always goes out at once)
+SLOW_OUTPUT_INTERVAL = {"constrict": 1.5}
 POSITION_TYPE = "hw_position_with_duration"
 
 
@@ -115,6 +120,10 @@ class Toy:
 
         # outputs
         self.power_scale = 1.0
+        #: smallest non-zero output (0..0.5 of the range): motors do not start,
+        #: and skin does not feel, below a threshold (see _final_value)
+        self.start_level = DEFAULT_START_LEVEL
+        self._sent_at: dict[OutputKey, float] = {}
         self._requested: dict[OutputKey, float] = {}
         self._desired: dict[OutputKey, int] = {}
         self._sent: dict[OutputKey, int] = {}
@@ -181,11 +190,23 @@ class Toy:
         return 0, 0
 
     def user_range(self, output_type: str, index: int) -> tuple[int, int]:
-        """Output range after the user's max-level cap."""
+        """Output range after the user's max-level cap.
+
+        The cap is a share of each output's own range (10 of 20 = half of
+        the air pump's 0-3 or a We-Vibe's 0-15), never below one step.
+        """
         low, high = self.output_range(output_type, index)
-        if output_type in _CAPPED_TYPES:
-            return max(low, -self.max_level), min(high, self.max_level)
-        return low, high
+        if output_type not in _CAPPED_TYPES or self.max_level >= MAX_LEVEL_SCALE:
+            return low, high
+        share = max(0, self.max_level) / MAX_LEVEL_SCALE
+
+        def cap(bound: int) -> int:
+            if bound == 0 or share == 0:
+                return 0
+            capped = max(1, round(abs(bound) * share))
+            return capped if bound > 0 else -capped
+
+        return cap(low), cap(high)
 
     def requested_level(self, output_type: str, index: int) -> float:
         return self._requested.get((output_type, index), 0.0)
@@ -521,15 +542,32 @@ class Toy:
         return self._link
 
     def _final_value(self, output_type: str, index: int, value: float) -> int:
-        """Apply user cap, device range and power scale to a level."""
+        """Apply user cap, power scale and the perceptual curve to a level.
+
+        Perception of vibration grows roughly in proportion to its strength
+        (Stevens' power law, exponent near 1 for low-frequency vibration)
+        but only above a detection threshold, and toy motors do not start
+        below a minimum level either. So a level is mapped as
+
+            0 -> 0,   x > 0 -> start + (1 - start) * x
+
+        on the capped range, after the power scale: every non-zero value —
+        a quiet pattern, a low volume — is something you can feel, and the
+        steps above it stay even.
+        """
         low, high = self.user_range(output_type, index)
         value = max(low, min(high, value))
-        if self.power_scale < 1.0:
-            if output_type in _SECONDARY_TYPES:
-                value = 0 if self.power_scale <= 0.1 else value * self.power_scale**2
-            else:
-                value = value * self.power_scale
-        return int(max(low, min(high, round(value))))
+        if output_type not in _CAPPED_TYPES:
+            return round(value)
+        bound = high if value >= 0 else low
+        if bound == 0:
+            return 0
+        share = abs(value) / abs(bound) * self.power_scale
+        if share < 0.005:
+            return 0
+        share = self.start_level + (1 - self.start_level) * min(1.0, share)
+        steps = max(1, round(share * abs(bound)))
+        return steps if value >= 0 else -steps
 
     @callback
     def async_set_level(self, output_type: str, index: int, value: float) -> None:
@@ -561,12 +599,20 @@ class Toy:
     async def _async_flush(self) -> None:
         """Send pending output changes, at most every MIN_WRITE_INTERVAL."""
         while self.connected and self._link is not None:
-            pending = [
+            now = time.monotonic()
+            changed = [
                 (key, value) for key, value in self._desired.items() if self._sent.get(key) != value
             ]
+            pending = [(key, value) for key, value in changed if self._due(key, value, now) <= 0]
             if not pending:
-                return
-            wait = MIN_WRITE_INTERVAL - (time.monotonic() - self._last_flush)
+                if not changed:
+                    return
+                # only slow outputs (the air pump) are waiting for their turn;
+                # wake up often enough for other outputs set in the meantime
+                due = min(self._due(key, value, now) for key, value in changed)
+                await asyncio.sleep(min(due, MIN_WRITE_INTERVAL))
+                continue
+            wait = MIN_WRITE_INTERVAL - (now - self._last_flush)
             if wait > 0:
                 await asyncio.sleep(wait)
                 continue  # re-read: newer values replace older ones
@@ -589,6 +635,20 @@ class Toy:
                 return
             for key, value in pending:
                 self._sent[key] = value
+                self._sent_at[key] = self._last_flush
+
+    def _due(self, key: OutputKey, value: int, now: float) -> float:
+        """Seconds until a slow output may change again (0: now)."""
+        interval = SLOW_OUTPUT_INTERVAL.get(key[0])
+        if interval is None or value == 0 or key not in self._sent_at:
+            return 0.0
+        return max(0.0, self._sent_at[key] + interval - now)
+
+    @callback
+    def async_set_start_level(self, share: float) -> None:
+        self.start_level = min(0.5, max(0.0, float(share)))
+        self.async_reapply_levels()
+        self.async_notify()
 
     async def async_stop_all(self) -> None:
         """Stop every output now (bypasses the coalescing scheduler)."""

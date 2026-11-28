@@ -154,6 +154,9 @@
       },
       "music_delay": {
         "name": "Music delay"
+      },
+      "start_level": {
+        "name": "Start level"
       }
     },
     "switch": {

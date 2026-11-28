@@ -46,6 +46,9 @@
       },
       "music_delay": {
         "default": "mdi:metronome"
+      },
+      "start_level": {
+        "default": "mdi:stairs-up"
       }
     },
     "switch": {

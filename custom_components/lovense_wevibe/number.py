@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from homeassistant.components.number import NumberEntity, NumberMode, RestoreNumber
 from homeassistant.const import PERCENTAGE, EntityCategory, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
+from . import toy as toy_module
 from .entity import ToyEntity, not_connected_error
 from .pattern_player import DEFAULT_INTENSITY, DEFAULT_SMOOTHNESS, DEFAULT_TEMPO
 from .protocols import ButtplugProtocolError
@@ -92,7 +95,7 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
         minimum: float,
         maximum: float,
         step: float,
-        default: float,
+        default: float | Callable[[], float],
         unit: str | None = None,
         category: EntityCategory | None = None,
     ) -> None:
@@ -119,6 +122,7 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
             "pattern_tempo": player.tempo,
             "pattern_smoothness": player.smoothness,
             "music_delay": player.music_delay_ms,
+            "start_level": round(self.toy.start_level * 100),
         }
         return values[self._key]
 
@@ -126,7 +130,8 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
         await super().async_added_to_hass()
         data = await self.async_get_last_number_data()
         value = data.native_value if data is not None else None
-        self._apply(self._default if value is None else value)
+        default = self._default() if callable(self._default) else self._default
+        self._apply(default if value is None else value)
 
     async def async_set_native_value(self, value: float) -> None:
         self._apply(value)
@@ -142,6 +147,8 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
             self.player.async_set_tempo(value)
         elif self._key == "music_delay":
             self.player.async_set_music_delay(value)
+        elif self._key == "start_level":
+            self.toy.async_set_start_level(value / 100)
         else:
             self.player.async_set_smoothness(value)
 
@@ -167,6 +174,21 @@ def build_entities(runtime: ToyRuntime) -> list[NumberEntity]:
                 step=0.5,
                 default=0,
                 unit=UnitOfTime.SECONDS,
+                category=EntityCategory.CONFIG,
+            )
+        )
+
+    if any(output["type"] in OUTPUT_KEYS for output in toy.level_outputs):
+        entities.append(
+            ToySettingNumber(
+                runtime,
+                "start_level",
+                minimum=0,
+                maximum=50,
+                step=5,
+                # read at restore time, so tests can switch the curve off
+                default=lambda: round(toy_module.DEFAULT_START_LEVEL * 100),
+                unit=PERCENTAGE,
                 category=EntityCategory.CONFIG,
             )
         )

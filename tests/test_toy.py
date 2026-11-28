@@ -17,12 +17,14 @@ from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
+from custom_components.lovense_wevibe import toy as toy_module
 from custom_components.lovense_wevibe.const import CONF_MODEL_KEY, DOMAIN
 
 from .conftest import (
     EDGE,
     LOVENSE_ADDRESS,
     LUSH,
+    MAX,
     NORA,
     FakeRadio,
     setup_toy,
@@ -186,3 +188,58 @@ async def test_unload_stops_outputs(hass: HomeAssistant, radio: FakeRadio) -> No
     assert client.writes[-1] == b"Vibrate:0;"
     assert not client.connected
     assert LOVENSE_ADDRESS not in radio.callbacks
+
+
+async def test_perceptual_output_curve(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Non-zero levels start at the start level; volume no longer switches off."""
+    entry = await setup_toy(hass, radio)
+    toy = entry.runtime_data.toy
+    client = radio.client(LOVENSE_ADDRESS)
+    start = "number.lovense_lush_start_level"
+    assert float(hass.states.get(start).state) == 0  # tests run without the curve
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": start, "value": 15}, blocking=True
+    )
+    toy.async_apply_output("vibrate", 0, 1)  # 5 % of the range
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:4;")  # 15 % + 85 % x 5 %
+    toy.async_apply_output("vibrate", 0, 20)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:20;")
+    toy.async_apply_output("vibrate", 0, 0)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+    # a low volume is still felt: 10 % volume of half power -> 15 % + 85 % x 5 %
+    toy.async_set_power_scale(0.1)
+    toy.async_apply_output("vibrate", 0, 10)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:4;")
+
+
+async def test_max_level_is_a_share_of_each_range(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Max level 10 of 20 = half of the air pump's 0-3 and of a We-Vibe's 0-15."""
+    entry = await setup_toy(
+        hass, radio, MAX, model_key="B", adv_name="LVS-Max", options={"max_level": 10}
+    )
+    toy = entry.runtime_data.toy
+    assert toy.user_range("vibrate", 0) == (0, 10)
+    assert toy.user_range("constrict", 1) == (0, 2)  # 1.5 rounds to 2
+    toy.max_level = 1
+    assert toy.user_range("constrict", 1) == (0, 1)  # never below one step
+    toy.max_level = 0
+    assert toy.user_range("constrict", 1) == (0, 0)
+
+
+async def test_air_pump_gets_time(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Air levels change at most every SLOW_OUTPUT_INTERVAL; off goes out at once."""
+    entry = await setup_toy(hass, radio, MAX, model_key="B", adv_name="LVS-Max")
+    toy = entry.runtime_data.toy
+    client = radio.client(LOVENSE_ADDRESS)
+    with patch.dict(toy_module.SLOW_OUTPUT_INTERVAL, {"constrict": 0.4}):
+        toy.async_apply_output("constrict", 1, 1)
+        await wait_for(lambda: client.writes[-1] == b"Air:Level:1;")
+        toy.async_apply_output("constrict", 1, 2)
+        toy.async_apply_output("vibrate", 0, 5)  # other outputs are not held back
+        await wait_for(lambda: client.writes[-1] == b"Vibrate:5;")
+        assert b"Air:Level:2;" not in client.writes
+        toy.async_apply_output("constrict", 1, 3)  # the latest value wins
+        await wait_for(lambda: client.writes[-1] == b"Air:Level:3;", timeout=1)
+        assert b"Air:Level:2;" not in client.writes
+        toy.async_apply_output("constrict", 1, 0)
+        await wait_for(lambda: client.writes[-1] == b"Air:Level:0;", timeout=0.2)

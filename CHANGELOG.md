@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Perceptual output curve**: zero stays zero, any other level starts at a
+  new *Start level* (device configuration, 0–50 %, default 15 %) and rises
+  evenly from there — low volume or a quiet pattern no longer fades into
+  "off". The volume no longer squares rotation and air.
+- **Maximum level is proportional** to each output's range (half of the
+  Max's air pump 0–3, of a We-Vibe's 0–15), instead of an absolute 0–20 cap.
+- **Air pump (Lovense Max)**: level changes at most every 1.5 s, so the pump
+  has time to inflate or deflate; switching off is immediate.
 - CI: HACS recognises the license again (the attribution lives in NOTICE
   only); hassfest no longer sees HTML in the Buttplug port hint; brand logos
   in the sizes hassfest expects; manifest lists its category

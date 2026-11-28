@@ -23,7 +23,7 @@ Every toy is a device with these entities (only those its model has):
 
 | Platform | Entities |
 |---|---|
-| `number` | Vibration, Rotation, Air level, Oscillation (one per output), Position and Position move time (strokers), Pattern intensity / tempo / smoothness, Music delay |
+| `number` | Vibration, Rotation, Air level, Oscillation (one per output), Position and Position move time (strokers), Pattern intensity / tempo / smoothness, Music delay, Start level |
 | `select` | Pattern — choosing one plays it |
 | `media_player` | Patterns — patterns and music: play/pause/stop, volume = overall power, next/previous, shuffle, repeat, media browser |
 | `button` | Stop, Power off, Save pattern |
@@ -137,6 +137,32 @@ Tracks are output kinds — `vibrate`, `rotate` (−1…1, sign = direction),
 `ease`. Up to 2 hours and 20 000 keyframes. A share code is the same JSON,
 zlib-compressed and base64url-encoded after `LWP1:`. Source:
 [pattern_model.py](../custom_components/lovense_wevibe/pattern_model.py).
+
+## How strong is strong
+
+Every level on its way to the toy is multiplied: the pattern's value × the
+pattern intensity × the player volume, on the range left by the maximum
+level. Two things decide how that feels:
+
+- **Feeling has a threshold.** Perceived strength grows roughly with the
+  stimulus itself (Stevens' power law: for vibration the exponent is close to
+  1, unlike brightness, where it is about 0.33), but only above a detection
+  threshold — and toy motors do not even start below a minimum level. A
+  plain product of small numbers lands below that threshold: a quiet pattern
+  at half volume used to be "off".
+- **So outputs start at a floor.** Zero stays zero; any other value is
+  mapped to `start + (1 − start) × value` of the range. *Start level*
+  (device configuration, 0–50 %, default 15 %) sets that floor: raise it if
+  low settings feel like nothing, lower it for finer control at the bottom.
+  It applies to everything — sliders, patterns, music, games.
+
+The **maximum level** (0–20, *Configure* on the device) is a share of each
+output's own range: 10 means half of the vibration's 0–20, of a We-Vibe's
+0–15 and of the Max's air pump (0–3), never less than one step.
+
+The **air pump** (Lovense Max) inflates and deflates over seconds, so its
+level changes at most every 1.5 s — the latest value wins, switching off
+goes out at once. Other outputs are not held back.
 
 ## How a pattern fits a toy
 

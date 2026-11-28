@@ -23,6 +23,7 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.lovense_wevibe import toy as toy_module
 from custom_components.lovense_wevibe.const import (
     CONF_ADV_NAME,
     CONF_BRAND,
@@ -289,6 +290,7 @@ def radio() -> Generator[FakeRadio]:
 LUSH = ToyProfile(name="LVS-Lush3", services=lovense_services, model_letter="S")
 EDGE = ToyProfile(name="LVS-Edge2", services=lovense_services, model_letter="P")
 NORA = ToyProfile(name="LVS-Nora", services=lovense_services, model_letter="A")
+MAX = ToyProfile(name="LVS-Max", services=lovense_services, model_letter="B")
 SOLACE_PRO = ToyProfile(name="LVS-SolacePro", services=lovense_services, model_letter="BA")
 BLOOM = ToyProfile(name="Bloom", services=wevibe_services)
 
@@ -313,6 +315,15 @@ def toy_entry(
         },
         options=options or {},
     )
+
+
+@pytest.fixture(autouse=True)
+def linear_outputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Most tests check exact command levels: no start-level curve.
+
+    The curve itself is tested in test_toy.py (test_perceptual_output_curve).
+    """
+    monkeypatch.setattr(toy_module, "DEFAULT_START_LEVEL", 0.0)
 
 
 async def wait_for(predicate: Callable[[], bool], timeout: float = 2.0) -> None:

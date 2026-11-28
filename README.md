@@ -150,6 +150,11 @@ it plays:
 - **Pattern tempo** — how fast (25–400 %);
 - **Pattern smoothness** — softens sudden jumps.
 
+Low settings never fade into nothing: every output starts at a **start
+level** (device configuration, 15 % by default) — raise it if gentle
+settings feel like nothing. Why and how:
+[how strong is strong](docs/advanced.md#how-strong-is-strong).
+
 Your own patterns come from Pattern Studio, an import, or simply typing
 levels into **Pattern sequence** (`5,10,15,10`) and pressing **Save pattern**.
 

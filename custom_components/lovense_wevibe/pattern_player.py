@@ -37,6 +37,9 @@ PATTERN_OUTPUT_TYPES = ("vibrate", "rotate", "constrict", "oscillate")
 #: step of the typed sequence ("5,10,0") at 100 % tempo
 SEQUENCE_STEP_MS = 500
 
+#: live control switches the outputs off after this many quiet seconds
+LIVE_WATCHDOG = 2.0
+
 DEFAULT_INTENSITY = 100.0
 DEFAULT_TEMPO = 100.0
 DEFAULT_SMOOTHNESS = 0.0
@@ -68,6 +71,7 @@ class PatternPlayer:
         self._smoothed: dict[tuple[str, int], float] = {}
         self._task: asyncio.Task[None] | None = None
         self._timer_unsub: CALLBACK_TYPE | None = None
+        self._live_unsub: CALLBACK_TYPE | None = None
         self._once = False
         self._unsubs: list[CALLBACK_TYPE] = []
         #: called when playback state changes (media player position anchor)
@@ -87,6 +91,7 @@ class PatternPlayer:
         self._unsubs = []
         self._cancel_task()
         self._cancel_timer()
+        self._cancel_live()
 
     # -- capabilities -------------------------------------------------------------
 
@@ -205,6 +210,7 @@ class PatternPlayer:
     async def async_stop(self) -> None:
         """Stop playback, timers and every output."""
         self._cancel_timer()
+        self._cancel_live()
         self._cancel_task()
         self.playing = False
         self.paused = False
@@ -239,6 +245,46 @@ class PatternPlayer:
     def _queue(self) -> list[LibraryItem]:
         category = self.item.category if self.item else CATEGORY_USER
         return self.library.items(category) or self.library.items(CATEGORY_GENERATED)
+
+    # -- live control (recording in the studio) ---------------------------------------
+
+    @callback
+    def async_live(self, values: dict[str, float]) -> None:
+        """Drive the outputs directly with normalized values (0..1, rotation -1..1).
+
+        Used while recording: every call re-arms a watchdog that switches the
+        outputs off when the client goes quiet (closed tab, lost network).
+        """
+        self.toy.require_link()
+        if self.playing:
+            self._cancel_task()
+            self.playing = False
+            self.paused = False
+            self._changed()
+        for kind, index, low, high in self.pattern_outputs():
+            if not self.output_enabled(kind):
+                continue
+            value = values.get(f"{kind}:{index}", values.get(kind))
+            if value is None:
+                value = values.get("vibrate", 0.0) if kind != "vibrate" else 0.0
+                value = abs(value)
+            value = max(-1.0, min(1.0, float(value)))
+            scale = high if value >= 0 else -low
+            self.toy.async_apply_output(kind, index, value * scale)
+        self._cancel_live()
+        self._live_unsub = async_call_later(self.hass, LIVE_WATCHDOG, self._async_live_timeout)
+
+    @callback
+    def _async_live_timeout(self, _now: Any) -> None:
+        self._live_unsub = None
+        _LOGGER.debug("%s: live control went quiet, stopping", self.toy.address)
+        self._zero_outputs()
+
+    @callback
+    def _cancel_live(self) -> None:
+        if self._live_unsub is not None:
+            self._live_unsub()
+            self._live_unsub = None
 
     # -- settings -----------------------------------------------------------------------
 
@@ -318,6 +364,7 @@ class PatternPlayer:
     def _async_on_link_lost(self) -> None:
         self._cancel_task()
         self._cancel_timer()
+        self._cancel_live()
         self.playing = False
         self.paused = False
 

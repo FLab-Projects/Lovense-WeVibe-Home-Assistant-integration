@@ -23,17 +23,22 @@ WEBCOMPONENT = "lovense-pattern-studio"
 MODULE = "pattern-studio.js"
 
 
-def _module_hash() -> str:
-    return hashlib.sha256((FRONTEND_DIR / MODULE).read_bytes()).hexdigest()[:12]
+def _frontend_hash() -> str:
+    digest = hashlib.sha256()
+    for path in sorted(FRONTEND_DIR.glob("*.js")):
+        digest.update(path.read_bytes())
+    return digest.hexdigest()[:12]
 
 
 async def async_setup_panel(hass: HomeAssistant) -> None:
     """Serve the frontend files and add the sidebar entry."""
+    # No long-lived cache headers: the panel's modules import each other by
+    # plain relative URLs, so browsers must revalidate them (ETag). The entry
+    # module carries a content hash of every file.
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=True)]
+        [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=False)]
     )
-    # the content hash busts browser caches whenever the module changes
-    version = await hass.async_add_executor_job(_module_hash)
+    version = await hass.async_add_executor_job(_frontend_hash)
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,

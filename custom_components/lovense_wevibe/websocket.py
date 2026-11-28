@@ -11,7 +11,8 @@ from typing import Any
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import device_registry as dr
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv, device_registry as dr
 import voluptuous as vol
 
 from . import pattern_codec
@@ -19,7 +20,7 @@ from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_TOY
 from .library import LibraryFullError, get_library
 from .pattern_model import Pattern, PatternError
 from .runtime import ToyRuntime, runtime_for_device
-from .services import EXPORT_FORMATS, export
+from .services import EXPORT_FORMATS, async_fetch, export
 from .toy import ToyNotConnectedError
 
 MAX_PREVIEW_MINUTES = 0.5
@@ -34,9 +35,12 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_delete,
         ws_import,
         ws_export,
+        ws_fetch,
+        ws_convert,
         ws_toys,
         ws_preview,
         ws_preview_stop,
+        ws_live,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -133,14 +137,15 @@ def ws_import(
     except PatternError as err:
         _pattern_error(connection, msg["id"], err)
         return
-    connection.send_result(
-        msg["id"],
-        {
-            "pattern": pattern.to_dict(),
-            "duration_ms": pattern.duration_ms,
-            "keyframes": pattern.keyframe_count,
-        },
-    )
+    connection.send_result(msg["id"], _import_result(pattern))
+
+
+def _import_result(pattern: Pattern) -> dict[str, Any]:
+    return {
+        "pattern": pattern.to_dict(),
+        "duration_ms": pattern.duration_ms,
+        "keyframes": pattern.keyframe_count,
+    }
 
 
 @websocket_api.websocket_command(
@@ -159,6 +164,60 @@ def ws_export(
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such pattern")
         return
     connection.send_result(msg["id"], {"content": export(item.pattern, msg["format"])})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/patterns/fetch",
+        vol.Required("url"): cv.url,
+        vol.Optional("name"): str,
+        vol.Optional("funscript_mode"): vol.In(("speed", "position")),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_fetch(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Download a pattern file and convert it (not saved).
+
+    Admin only: Home Assistant makes the request from its own network.
+    """
+    try:
+        content, filename = await async_fetch(hass, msg["url"])
+        pattern = pattern_codec.parse(
+            content,
+            filename=filename,
+            name=msg.get("name"),
+            funscript_mode=msg.get("funscript_mode"),
+        )
+    except PatternError as err:
+        _pattern_error(connection, msg["id"], err)
+        return
+    except HomeAssistantError as err:
+        connection.send_error(msg["id"], "download_failed", str(err))
+        return
+    connection.send_result(msg["id"], _import_result(pattern))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/patterns/convert",
+        vol.Required("pattern"): dict,
+        vol.Required("format"): vol.In(EXPORT_FORMATS),
+    }
+)
+@callback
+def ws_convert(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Export an unsaved pattern (share code, JSON, funscript, Lovense)."""
+    try:
+        pattern = Pattern.from_dict(msg["pattern"])
+    except PatternError as err:
+        _pattern_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], {"content": export(pattern, msg["format"])})
 
 
 @websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/toys"})
@@ -239,4 +298,28 @@ async def ws_preview_stop(
     runtime = runtime_for_device(hass, msg["device_id"])
     if runtime is not None:
         await runtime.player.async_stop()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/patterns/live",
+        vol.Required("device_id"): str,
+        vol.Required("values"): {str: vol.All(vol.Coerce(float), vol.Range(min=-1, max=1))},
+    }
+)
+@callback
+def ws_live(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Drive a toy live while recording; it stops by itself 2 s after the last call."""
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
+        return
+    try:
+        runtime.player.async_live(msg["values"])
+    except ToyNotConnectedError:
+        connection.send_error(msg["id"], "not_connected", "the toy is not connected")
+        return
     connection.send_result(msg["id"])

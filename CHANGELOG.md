@@ -31,6 +31,14 @@ Patterns, rebuilt around one format and one library.
   zoom, keyboard), save / duplicate / delete, and live preview on a toy with
   a moving cursor; edits reach the toy without restarting. Plain web
   component, no build step; RU/EN, follows the Home Assistant theme.
+- **Pattern Studio, part 2**: real-time recording on a pad (intensity and
+  rotation, the toy follows live, up to 2 hours), freehand drawing, a length
+  field with stretch, import by file, drag and drop or link (admins),
+  patterns from audio files (analysed in the browser), sharing (code,
+  Lovense text, JSON / funscript download), track and category colours, and
+  in-panel dialogs instead of browser pop-ups.
+- **WebSocket**: `patterns/live` (direct control with a 2-second watchdog),
+  `patterns/convert`, `patterns/fetch` (admins only).
 - **Fix**: mode and library names were hard-coded in English.
 - Removed: `tools/import_community_pattern.py` (use the import step or
   action), the old pattern engine and preset storage.

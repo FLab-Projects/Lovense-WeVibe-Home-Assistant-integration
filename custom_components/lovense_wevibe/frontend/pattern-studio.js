@@ -2,234 +2,113 @@
 //
 // A plain web component (no build step, no dependencies). Home Assistant
 // passes `hass`, `narrow`, `route` and `panel`; everything else goes through
-// the integration's WebSocket commands (lovense_wevibe/patterns/*).
+// the integration's WebSocket commands (lovense_wevibe/patterns/*, /toys).
+// Modules: studio-model (pattern math), studio-strings (RU/EN),
+// studio-dialogs (in-panel dialogs), studio-recorder (live recording),
+// studio-audio (audio -> pattern, loaded on demand).
 
-const DOMAIN = "lovense_wevibe";
-const TRACK_TYPES = ["vibrate", "rotate", "constrict", "oscillate"];
-const SIGNED = new Set(["rotate"]);
-const INTERPOLATIONS = ["linear", "ease", "step"];
+import {
+  CATEGORY_COLORS,
+  DOMAIN,
+  INTERPOLATIONS,
+  MAX_DURATION_MS,
+  TRACK_TYPES,
+  applyStroke,
+  clamp,
+  duration,
+  escapeHtml,
+  fromDict,
+  isSigned,
+  kindOf,
+  round,
+  sample,
+  setLength,
+  toDict,
+  trackColor,
+} from "./studio-model.js";
+import { translator } from "./studio-strings.js";
+import { DIALOG_STYLE, confirmDialog, openDialog, toast } from "./studio-dialogs.js";
+import { RECORDER_STYLE, Recorder } from "./studio-recorder.js";
+
 const GRID_MS = 50;
 const LANE_HEIGHT = 120;
 const LANE_PAD = 10;
 const PREVIEW_LIMIT_MS = 30000;
 const PREVIEW_DEBOUNCE_MS = 400;
-
-const STRINGS = {
-  en: {
-    search: "Search",
-    category_user: "My patterns",
-    category_generated: "Generated",
-    category_pack: "Pattern pack",
-    new: "New",
-    save: "Save",
-    duplicate: "Duplicate",
-    delete: "Delete",
-    preview: "Preview",
-    stop: "Stop",
-    no_toys: "No toys",
-    offline: "offline",
-    name: "Name",
-    loop: "Loop",
-    add_track: "Add track",
-    remove_track: "Remove track",
-    point: "Point",
-    time: "Time, s",
-    value: "Value, %",
-    interp_linear: "Line",
-    interp_ease: "Smooth",
-    interp_step: "Step",
-    track_vibrate: "Vibration",
-    track_rotate: "Rotation",
-    track_constrict: "Air",
-    track_oscillate: "Oscillation",
-    zoom_in: "Zoom in",
-    zoom_out: "Zoom out",
-    read_only: "Built-in patterns are read-only. Duplicate it to edit your own copy.",
-    hint: "Click a lane to add a point, drag to move it, double-click to delete it.",
-    empty: "Pick a pattern on the left or create a new one.",
-    discard: "Discard the unsaved changes?",
-    confirm_delete: "Delete this pattern?",
-    saved: "Saved",
-    deleted: "Deleted",
-    new_name: "New pattern",
-    copy_suffix: "copy",
-    preview_stopped: "Preview stopped after 30 seconds without changes",
-    length: "Length",
-    seconds: "s",
-    library: "Library",
-    error: "Something went wrong",
-  },
-  ru: {
-    search: "Поиск",
-    category_user: "Мои паттерны",
-    category_generated: "Генерируемые",
-    category_pack: "Набор паттернов",
-    new: "Новый",
-    save: "Сохранить",
-    duplicate: "Дублировать",
-    delete: "Удалить",
-    preview: "Проверить",
-    stop: "Стоп",
-    no_toys: "Нет игрушек",
-    offline: "не в сети",
-    name: "Название",
-    loop: "Повтор",
-    add_track: "Добавить дорожку",
-    remove_track: "Убрать дорожку",
-    point: "Точка",
-    time: "Время, с",
-    value: "Значение, %",
-    interp_linear: "Линия",
-    interp_ease: "Плавно",
-    interp_step: "Ступень",
-    track_vibrate: "Вибрация",
-    track_rotate: "Вращение",
-    track_constrict: "Воздух",
-    track_oscillate: "Осцилляция",
-    zoom_in: "Приблизить",
-    zoom_out: "Отдалить",
-    read_only: "Встроенные паттерны только для чтения. Сделайте копию, чтобы править её.",
-    hint: "Клик по дорожке добавляет точку, перетаскивание двигает, двойной клик удаляет.",
-    empty: "Выберите паттерн слева или создайте новый.",
-    discard: "Отменить несохранённые изменения?",
-    confirm_delete: "Удалить этот паттерн?",
-    saved: "Сохранено",
-    deleted: "Удалено",
-    new_name: "Новый паттерн",
-    copy_suffix: "копия",
-    preview_stopped: "Проверка остановлена: 30 секунд без изменений",
-    length: "Длина",
-    seconds: "с",
-    library: "Библиотека",
-    error: "Что-то пошло не так",
-  },
-};
-
-// -- pattern helpers (mirror pattern_model.py) -------------------------------------
-
-function kindOf(track) {
-  return track.split(":")[0];
-}
-
-function signed(track) {
-  return SIGNED.has(kindOf(track));
-}
-
-export function sample(frames, time) {
-  if (!frames.length) return 0;
-  if (time <= frames[0].t) return frames[0].v;
-  for (let index = 1; index < frames.length; index++) {
-    const after = frames[index];
-    if (time < after.t) {
-      const before = frames[index - 1];
-      if (after.i === "step") return before.v;
-      const span = after.t - before.t;
-      let fraction = span ? (time - before.t) / span : 1;
-      if (after.i === "ease") fraction = (1 - Math.cos(Math.PI * fraction)) / 2;
-      return before.v + (after.v - before.v) * fraction;
-    }
-  }
-  return frames[frames.length - 1].v;
-}
-
-function duration(draft) {
-  let end = 100;
-  for (const frames of Object.values(draft.tracks)) {
-    if (frames.length) end = Math.max(end, frames[frames.length - 1].t);
-  }
-  return end;
-}
-
-function fromDict(data) {
-  const tracks = {};
-  for (const [track, frames] of Object.entries(data.tracks || {})) {
-    tracks[track] = frames.map((frame) => ({ t: frame[0], v: frame[1], i: frame[2] || "linear" }));
-  }
-  return {
-    name: data.name || "",
-    loop: data.loop !== false,
-    author: data.author,
-    tags: data.tags || [],
-    tracks,
-  };
-}
-
-function toDict(draft) {
-  const tracks = {};
-  for (const [track, frames] of Object.entries(draft.tracks)) {
-    tracks[track] = [...frames]
-      .sort((a, b) => a.t - b.t)
-      .map((f) => (f.i === "linear" ? [f.t, round(f.v)] : [f.t, round(f.v), f.i]));
-  }
-  const data = { format: `${DOMAIN}.pattern`, version: 2, name: draft.name, loop: draft.loop, tracks };
-  if (draft.author) data.author = draft.author;
-  if (draft.tags && draft.tags.length) data.tags = draft.tags;
-  return data;
-}
-
-function round(value) {
-  return Math.round(value * 1000) / 1000;
-}
-
-function clamp(value, low, high) {
-  return Math.min(high, Math.max(low, value));
-}
-
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
-// -- the panel ------------------------------------------------------------------------
+const IMPORT_ACCEPT = ".funscript,.json,.csv,.txt";
 
 const STYLE = `
-:host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; }
+:host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; }
 * { box-sizing: border-box; }
 .toolbar { display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, white); }
 .toolbar .title { font-size: 20px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar select, .toolbar button { color: inherit; background: transparent; border-color: currentColor; max-width: 45vw; }
+.toolbar button.active { background: rgba(255, 255, 255, .2); }
 .toolbar option { color: var(--primary-text-color); background: var(--card-background-color); }
 .layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); height: calc(100% - var(--header-height, 56px)); }
 .layout.narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 aside { border-right: 1px solid var(--divider-color); overflow-y: auto; padding: 12px; background: var(--card-background-color); }
-.narrow aside { border-right: none; border-bottom: 1px solid var(--divider-color); max-height: 40vh; }
+.narrow aside { border-right: none; border-bottom: 1px solid var(--divider-color); max-height: 36vh; }
 main { overflow: auto; padding: 16px; }
 input, select, button { font: inherit; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 8px; height: 34px; padding: 0 10px; }
-button { cursor: pointer; }
+input[type=range] { padding: 0; border: none; background: transparent; }
+input[type=range], input[type=checkbox] { accent-color: var(--primary-color); }
+button { cursor: pointer; white-space: nowrap; }
 button:hover:not(:disabled) { border-color: var(--primary-color); }
 button.primary { background: var(--primary-color); color: var(--text-primary-color, white); border-color: var(--primary-color); }
 button:disabled { opacity: .5; cursor: default; }
+.segmented { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 8px; overflow: hidden; }
+.segmented button { border: none; border-radius: 0; height: 30px; }
+.segmented button.on { background: var(--primary-color); color: var(--text-primary-color, white); }
 .search { width: 100%; margin-bottom: 8px; }
-.group { margin: 12px 0 4px; font-size: 12px; color: var(--secondary-text-color); text-transform: none; }
-.item { padding: 6px 10px; border-radius: 8px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-actions { display: flex; gap: 6px; margin-bottom: 4px; }
+.side-actions button { flex: 1; }
+.group { display: flex; align-items: center; gap: 6px; margin: 12px 0 4px; font-size: 12px; color: var(--secondary-text-color); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; cursor: pointer; border-left: 3px solid transparent; }
+.item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item:hover { background: var(--secondary-background-color); }
-.item.selected { background: var(--primary-color); color: var(--text-primary-color, white); }
+.item.selected { background: var(--secondary-background-color); font-weight: 500; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
-.grow { flex: 1; min-width: 140px; }
+.grow { flex: 1; min-width: 120px; }
 .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px); border: 1px solid var(--divider-color); padding: 12px; margin-bottom: 12px; }
-.lane-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0; font-size: 13px; color: var(--secondary-text-color); }
+.lane-head { display: flex; align-items: center; gap: 8px; margin: 8px 0 4px; font-size: 13px; }
+.lane-head .grow { color: var(--secondary-text-color); }
 .lanes { overflow-x: auto; }
 svg.lane { display: block; touch-action: none; user-select: none; background: var(--secondary-background-color); border-radius: 8px; cursor: crosshair; }
+svg.lane.draw { cursor: cell; }
 svg.lane.readonly { cursor: default; }
-.curve { fill: none; stroke: var(--primary-color); stroke-width: 2; }
-.area { fill: var(--primary-color); opacity: .12; }
-.point { fill: var(--primary-color); stroke: var(--card-background-color); stroke-width: 2; cursor: grab; }
-.point.selected { fill: var(--accent-color, #ff9800); r: 8; }
+.curve { fill: none; stroke-width: 2.5; }
+.area { opacity: .16; }
+.stroke { fill: none; stroke-width: 3; stroke-dasharray: 6 4; }
+.point { stroke: var(--card-background-color); stroke-width: 2; cursor: grab; }
+.point.selected { r: 8; stroke: var(--primary-text-color); }
 .midline { stroke: var(--divider-color); stroke-dasharray: 4 4; }
 .grid { stroke: var(--divider-color); stroke-width: 1; }
 .label { fill: var(--secondary-text-color); font-size: 11px; }
-.cursor { stroke: var(--error-color, #db4437); stroke-width: 2; }
-.notice { padding: 10px 12px; border-radius: 8px; background: var(--secondary-background-color); color: var(--secondary-text-color); margin-bottom: 12px; }
+.cursor { stroke: #E24B4A; stroke-width: 2; }
+.notice { padding: 10px 12px; border-radius: 8px; background: var(--secondary-background-color); color: var(--secondary-text-color); margin-bottom: 12px; border-left: 3px solid ${CATEGORY_COLORS.pack}; }
 .hint { font-size: 12px; color: var(--secondary-text-color); }
-.empty { padding: 48px 16px; text-align: center; color: var(--secondary-text-color); }
+.empty { padding: 48px 16px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
 .small { height: 30px; padding: 0 8px; font-size: 13px; }
 label.check { display: inline-flex; align-items: center; gap: 6px; }
 label.check input { height: auto; }
+.length input { width: 90px; }
+.drop { position: absolute; inset: 0; z-index: 5; display: none; align-items: center; justify-content: center; background: rgba(127, 119, 221, .18); border: 3px dashed ${CATEGORY_COLORS.user}; font-size: 18px; pointer-events: none; }
+:host(.dragging) .drop { display: flex; }
+.dropzone { border: 2px dashed var(--divider-color); border-radius: 12px; padding: 20px; text-align: center; color: var(--secondary-text-color); cursor: pointer; }
+.dropzone.has-file { border-color: ${CATEGORY_COLORS.user}; color: var(--primary-text-color); }
+.slider-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 48px; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
+.mini { width: 100%; height: 70px; background: var(--secondary-background-color); border-radius: 8px; display: block; }
+${DIALOG_STYLE}
+${RECORDER_STYLE}
 `;
 
 class LovensePatternStudio extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
+    this._t = translator(() => this._hass);
     this._library = [];
     this._toys = [];
     this._toyId = null;
@@ -240,11 +119,13 @@ class LovensePatternStudio extends HTMLElement {
     this._dirty = false;
     this._selected = null; // {track, frame}
     this._zoom = 1;
-    this._preview = null; // {deviceId, startPerf, startPos, tempo, duration, loop}
+    this._mode = "points";
+    this._preview = null;
     this._previewTimer = null;
     this._previewSync = null;
     this._raf = null;
     this._drag = null;
+    this._recorder = null;
     this._onKey = (event) => this._handleKey(event);
     this._onResize = () => this._renderLanes();
   }
@@ -285,23 +166,17 @@ class LovensePatternStudio extends HTMLElement {
     window.removeEventListener("keydown", this._onKey);
     window.removeEventListener("resize", this._onResize);
     if (this._preview) this._stopPreview();
+    this._recorder?.close();
   }
 
   // -- helpers -------------------------------------------------------------------
-
-  _t(key) {
-    const language = (this._hass?.locale?.language || this._hass?.language || "en").slice(0, 2);
-    return (STRINGS[language] || STRINGS.en)[key] || STRINGS.en[key] || key;
-  }
 
   _ws(type, data = {}) {
     return this._hass.callWS({ type: `${DOMAIN}/${type}`, ...data });
   }
 
   _toast(message) {
-    this.dispatchEvent(
-      new CustomEvent("hass-notification", { detail: { message }, bubbles: true, composed: true })
-    );
+    toast(this, message);
   }
 
   _fail(err) {
@@ -311,6 +186,14 @@ class LovensePatternStudio extends HTMLElement {
 
   get _editable() {
     return !this._item || this._item.editable;
+  }
+
+  get _isAdmin() {
+    return !!this._hass?.user?.is_admin;
+  }
+
+  _toy() {
+    return this._toys.find((toy) => toy.device_id === this._toyId) || null;
   }
 
   // -- startup ---------------------------------------------------------------------
@@ -343,9 +226,10 @@ class LovensePatternStudio extends HTMLElement {
     this._renderToolbar();
   }
 
-  // -- rendering -------------------------------------------------------------------
+  // -- shell -----------------------------------------------------------------------
 
   _renderShell() {
+    const t = this._t;
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <div class="toolbar">
@@ -356,37 +240,66 @@ class LovensePatternStudio extends HTMLElement {
       </div>
       <div class="layout ${this._narrow ? "narrow" : ""}">
         <aside>
-          <input class="search" type="search">
+          <input class="search" type="search" placeholder="${escapeHtml(t("search"))}">
+          <div class="side-actions">
+            <button class="small new">+ ${escapeHtml(t("new"))}</button>
+            <button class="small import">${escapeHtml(t("import"))}</button>
+          </div>
+          <div class="side-actions">
+            <button class="small record-open">● ${escapeHtml(t("record"))}</button>
+            <button class="small audio">${escapeHtml(t("audio"))}</button>
+          </div>
           <div class="list"></div>
         </aside>
-        <main></main>
-      </div>`;
+        <main><div class="recorder-slot"></div><div class="editor"></div></main>
+      </div>
+      <div class="drop">${escapeHtml(t("import_drop"))}</div>`;
     const menu = document.createElement("ha-menu-button");
     menu.hass = this._hass;
     menu.narrow = this._narrow;
     this._menuButton = menu;
     this.shadowRoot.querySelector(".menu").append(menu);
 
-    const search = this.shadowRoot.querySelector(".search");
-    search.placeholder = this._t("search");
+    const root = this.shadowRoot;
+    const search = root.querySelector(".search");
     search.addEventListener("input", () => {
       this._search = search.value.trim().toLowerCase();
       this._renderLibrary();
     });
-    this.shadowRoot.querySelector(".list").addEventListener("click", (event) => {
+    root.querySelector(".list").addEventListener("click", (event) => {
       const target = event.target.closest("[data-id]");
       if (target) this._select(target.dataset.id);
-      if (event.target.closest(".new")) this._newPattern();
     });
-    const toys = this.shadowRoot.querySelector(".toys");
+    root.querySelector(".new").addEventListener("click", () => this._newPattern());
+    root.querySelector(".import").addEventListener("click", () => this._importDialog());
+    root.querySelector(".audio").addEventListener("click", () => this._audioDialog());
+    root.querySelector(".record-open").addEventListener("click", () => this._openRecorder());
+    const toys = root.querySelector(".toys");
     toys.addEventListener("focus", () => this._loadToys());
     toys.addEventListener("change", () => {
       if (this._preview) this._stopPreview();
       this._toyId = toys.value;
     });
-    this.shadowRoot
+    root
       .querySelector(".preview")
       .addEventListener("click", () => (this._preview ? this._stopPreview() : this._startPreview()));
+
+    // drop a pattern file anywhere on the panel
+    this.addEventListener("dragover", (event) => {
+      if (![...(event.dataTransfer?.types || [])].includes("Files")) return;
+      event.preventDefault();
+      this.classList.add("dragging");
+    });
+    this.addEventListener("dragleave", (event) => {
+      if (event.target === this) this.classList.remove("dragging");
+    });
+    this.addEventListener("drop", (event) => {
+      event.preventDefault();
+      this.classList.remove("dragging");
+      const file = event.dataTransfer?.files?.[0];
+      if (file) this._importDialog(file);
+    });
+
     this._renderToolbar();
     this._renderLibrary();
     this._renderEditor();
@@ -410,6 +323,7 @@ class LovensePatternStudio extends HTMLElement {
         .join("");
     }
     button.textContent = this._preview ? `■ ${this._t("stop")}` : `▶ ${this._t("preview")}`;
+    button.classList.toggle("active", !!this._preview);
     button.disabled = !this._draft || !this._toyId;
   }
 
@@ -421,77 +335,114 @@ class LovensePatternStudio extends HTMLElement {
       if (this._search && !item.name.toLowerCase().includes(this._search)) continue;
       (groups[item.category] || (groups[item.category] = [])).push(item);
     }
-    let html = `<button class="new small" style="width:100%">+ ${escapeHtml(this._t("new"))}</button>`;
+    let html = "";
     for (const [category, items] of Object.entries(groups)) {
       if (!items.length) continue;
-      html += `<div class="group">${escapeHtml(this._t(`category_${category}`))}</div>`;
+      const color = CATEGORY_COLORS[category] || CATEGORY_COLORS.pack;
+      html += `<div class="group"><span class="dot" style="background:${color}"></span>${escapeHtml(this._t(`category_${category}`))} · ${items.length}</div>`;
       html += items
-        .map(
-          (item) =>
-            `<div class="item ${item.id === this._selectedId ? "selected" : ""}" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</div>`
-        )
+        .map((item) => {
+          const selected = item.id === this._selectedId;
+          return `<div class="item ${selected ? "selected" : ""}" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.name)}" style="${selected ? `border-left-color:${color}` : ""}"><span>${escapeHtml(item.name)}</span></div>`;
+        })
         .join("");
     }
     list.innerHTML = html;
   }
 
+  // -- editor ----------------------------------------------------------------------
+
   _renderEditor() {
-    const main = this.shadowRoot.querySelector("main");
+    const t = this._t;
+    const editor = this.shadowRoot.querySelector(".editor");
     if (!this._draft) {
-      main.innerHTML = `<div class="empty">${escapeHtml(this._t("empty"))}</div>`;
+      editor.innerHTML = `<div class="empty">${escapeHtml(t("empty"))}</div>`;
       this._renderToolbar();
       return;
     }
     const editable = this._editable;
     const missing = TRACK_TYPES.filter((kind) => !(kind in this._draft.tracks));
-    main.innerHTML = `
-      ${editable ? "" : `<div class="notice">${escapeHtml(this._t("read_only"))}</div>`}
+    const lengthS = round(duration(this._draft) / 1000, 2);
+    editor.innerHTML = `
+      ${editable ? "" : `<div class="notice">${escapeHtml(t("read_only"))}</div>`}
       <div class="row">
-        <input class="name grow" aria-label="${escapeHtml(this._t("name"))}" placeholder="${escapeHtml(this._t("name"))}" value="${escapeHtml(this._draft.name)}" ${editable ? "" : "disabled"}>
-        <label class="check"><input type="checkbox" class="loop" ${this._draft.loop ? "checked" : ""} ${editable ? "" : "disabled"}>${escapeHtml(this._t("loop"))}</label>
-        ${editable ? `<button class="save primary" ${this._dirty ? "" : "disabled"}>${escapeHtml(this._t("save"))}</button>` : ""}
-        <button class="duplicate">${escapeHtml(this._t("duplicate"))}</button>
-        ${editable && this._item ? `<button class="delete">${escapeHtml(this._t("delete"))}</button>` : ""}
+        <input class="name grow" aria-label="${escapeHtml(t("name"))}" placeholder="${escapeHtml(t("name"))}" value="${escapeHtml(this._draft.name)}" ${editable ? "" : "disabled"}>
+        <label class="check"><input type="checkbox" class="loop" ${this._draft.loop ? "checked" : ""} ${editable ? "" : "disabled"}>${escapeHtml(t("loop"))}</label>
+        ${editable ? `<button class="save primary" ${this._dirty ? "" : "disabled"}>${escapeHtml(t("save"))}</button>` : ""}
+        <button class="duplicate">${escapeHtml(t("duplicate"))}</button>
+        <button class="share">${escapeHtml(t("share"))}</button>
+        ${editable && this._item ? `<button class="delete">${escapeHtml(t("delete"))}</button>` : ""}
       </div>
       <div class="card">
         <div class="row" style="margin-bottom:4px">
-          <span class="hint grow">${escapeHtml(editable ? this._t("hint") : "")}</span>
-          <span class="hint length"></span>
-          <button class="small zoom-out" aria-label="${escapeHtml(this._t("zoom_out"))}">−</button>
-          <button class="small zoom-in" aria-label="${escapeHtml(this._t("zoom_in"))}">+</button>
+          ${
+            editable
+              ? `<span class="segmented">
+                  <button class="small mode ${this._mode === "points" ? "on" : ""}" data-mode="points">${escapeHtml(t("mode_points"))}</button>
+                  <button class="small mode ${this._mode === "draw" ? "on" : ""}" data-mode="draw">${escapeHtml(t("mode_draw"))}</button>
+                </span>`
+              : ""
+          }
+          <label class="length check" title="${escapeHtml(t("length_hint"))}">${escapeHtml(t("length"))}
+            <input class="small length-input" type="number" min="0.1" max="${MAX_DURATION_MS / 1000}" step="0.1" value="${lengthS}" ${editable ? "" : "disabled"}>
+          </label>
+          ${editable ? `<label class="check" title="${escapeHtml(t("length_hint"))}"><input type="checkbox" class="stretch">${escapeHtml(t("stretch"))}</label>` : ""}
+          <span class="grow"></span>
+          <button class="small zoom-out" aria-label="${escapeHtml(t("zoom_out"))}">−</button>
+          <button class="small zoom-in" aria-label="${escapeHtml(t("zoom_in"))}">+</button>
           ${
             editable && missing.length
-              ? `<select class="small add-track"><option value="">${escapeHtml(this._t("add_track"))}</option>${missing
-                  .map((kind) => `<option value="${kind}">${escapeHtml(this._t(`track_${kind}`))}</option>`)
+              ? `<select class="small add-track"><option value="">${escapeHtml(t("add_track"))}</option>${missing
+                  .map((kind) => `<option value="${kind}">${escapeHtml(t(`track_${kind}`))}</option>`)
                   .join("")}</select>`
               : ""
           }
         </div>
+        <div class="hint">${escapeHtml(editable ? t(this._mode === "draw" ? "hint_draw" : "hint_points") : "")}</div>
         <div class="lanes"></div>
       </div>
       <div class="card props"></div>`;
 
-    main.querySelector(".name")?.addEventListener("input", (event) => {
+    const on = (selector, event, handler) => editor.querySelector(selector)?.addEventListener(event, handler);
+    on(".name", "input", (event) => {
       this._draft.name = event.target.value;
       this._changed();
     });
-    main.querySelector(".loop")?.addEventListener("change", (event) => {
+    on(".loop", "change", (event) => {
       this._draft.loop = event.target.checked;
       this._changed();
     });
-    main.querySelector(".save")?.addEventListener("click", () => this._save());
-    main.querySelector(".duplicate").addEventListener("click", () => this._duplicate());
-    main.querySelector(".delete")?.addEventListener("click", () => this._delete());
-    main.querySelector(".zoom-in").addEventListener("click", () => this._setZoom(this._zoom * 1.5));
-    main.querySelector(".zoom-out").addEventListener("click", () => this._setZoom(this._zoom / 1.5));
-    main.querySelector(".add-track")?.addEventListener("change", (event) => {
+    on(".save", "click", () => this._save());
+    on(".duplicate", "click", () => this._duplicate());
+    on(".share", "click", () => this._shareDialog());
+    on(".delete", "click", () => this._delete());
+    on(".zoom-in", "click", () => this._setZoom(this._zoom * 1.5));
+    on(".zoom-out", "click", () => this._setZoom(this._zoom / 1.5));
+    on(".length-input", "change", (event) => {
+      const seconds = Number(event.target.value);
+      if (!(seconds > 0)) return;
+      const stretch = editor.querySelector(".stretch")?.checked;
+      setLength(this._draft, seconds * 1000, stretch);
+      this._selected = null;
+      this._changed();
+      this._renderLanes();
+      this._renderProps();
+    });
+    editor.querySelectorAll(".mode").forEach((button) =>
+      button.addEventListener("click", () => {
+        this._mode = button.dataset.mode;
+        this._selected = null;
+        this._renderEditor();
+      })
+    );
+    on(".add-track", "change", (event) => {
       const kind = event.target.value;
       if (!kind) return;
       const end = duration(this._draft);
-      const low = SIGNED.has(kind) ? 0 : 0.5;
+      const level = isSigned(kind) ? 0 : 0.5;
       this._draft.tracks[kind] = [
-        { t: 0, v: low, i: "linear" },
-        { t: end, v: low, i: "linear" },
+        { t: 0, v: level, i: "linear" },
+        { t: end, v: level, i: "linear" },
       ];
       this._changed();
       this._renderEditor();
@@ -512,7 +463,7 @@ class LovensePatternStudio extends HTMLElement {
     const container = this.shadowRoot.querySelector(".lanes");
     if (!container || !this._draft) return;
     const width = this._laneWidth();
-    const viewMs = Math.max(5000, duration(this._draft) * 1.15);
+    const viewMs = Math.max(5000, duration(this._draft) * 1.1);
     this._geometry = { width, viewMs };
     const editable = this._editable;
     const tracks = Object.keys(this._draft.tracks).sort(
@@ -525,10 +476,12 @@ class LovensePatternStudio extends HTMLElement {
         const removable = editable && tracks.length > 1;
         return `
         <div class="lane-head">
-          <span>${escapeHtml(this._t(`track_${kind}`))}${index}</span>
+          <span class="dot" style="background:${trackColor(track)}"></span>
+          <strong>${escapeHtml(this._t(`track_${kind}`))}${index}</strong>
+          <span class="grow">${this._draft.tracks[track].length}</span>
           ${removable ? `<button class="small remove-track" data-track="${escapeHtml(track)}">${escapeHtml(this._t("remove_track"))}</button>` : ""}
         </div>
-        <svg class="lane ${editable ? "" : "readonly"}" data-track="${escapeHtml(track)}" width="${width}" height="${LANE_HEIGHT}" viewBox="0 0 ${width} ${LANE_HEIGHT}">
+        <svg class="lane ${editable ? this._mode : "readonly"}" data-track="${escapeHtml(track)}" width="${width}" height="${LANE_HEIGHT}" viewBox="0 0 ${width} ${LANE_HEIGHT}">
           ${this._laneSvg(track, width, viewMs)}
         </svg>`;
       })
@@ -542,44 +495,50 @@ class LovensePatternStudio extends HTMLElement {
       })
     );
     container.querySelectorAll("svg.lane").forEach((svg) => this._bindLane(svg));
-    const length = this.shadowRoot.querySelector(".length");
-    if (length) length.textContent = this._lengthText();
+    const input = this.shadowRoot.querySelector(".length-input");
+    if (input && this.shadowRoot.activeElement !== input) input.value = round(duration(this._draft) / 1000, 2);
     this._drawCursor();
   }
 
-  _lengthText() {
-    return `${this._t("length")}: ${(duration(this._draft) / 1000).toFixed(1)} ${this._t("seconds")}`;
-  }
-
   _y(track, value) {
-    const norm = signed(track) ? (value + 1) / 2 : value;
+    const norm = isSigned(track) ? (value + 1) / 2 : value;
     return LANE_PAD + (1 - norm) * (LANE_HEIGHT - 2 * LANE_PAD);
   }
 
-  _laneSvg(track, width, viewMs) {
+  _laneSvg(track, width, viewMs, stroke = null) {
     const frames = this._draft.tracks[track];
+    const color = trackColor(track);
     const x = (time) => (time / viewMs) * width;
+    const seconds = this._t("seconds");
     let grid = "";
-    const step = viewMs > 60000 ? 10000 : viewMs > 20000 ? 5000 : 1000;
+    const step = viewMs > 600000 ? 60000 : viewMs > 120000 ? 10000 : viewMs > 20000 ? 5000 : 1000;
     for (let time = 0; time <= viewMs; time += step) {
       grid += `<line class="grid" x1="${x(time)}" y1="0" x2="${x(time)}" y2="${LANE_HEIGHT}"/>`;
-      grid += `<text class="label" x="${x(time) + 3}" y="${LANE_HEIGHT - 3}">${time / 1000} ${this._t("seconds")}</text>`;
+      const label = time >= 60000 ? `${Math.floor(time / 60000)}:${String((time % 60000) / 1000).padStart(2, "0")}` : `${time / 1000} ${seconds}`;
+      grid += `<text class="label" x="${x(time) + 3}" y="${LANE_HEIGHT - 3}">${label}</text>`;
     }
-    const mid = signed(track) ? `<line class="midline" x1="0" y1="${this._y(track, 0)}" x2="${width}" y2="${this._y(track, 0)}"/>` : "";
+    const zero = this._y(track, 0);
+    const mid = isSigned(track) ? `<line class="midline" x1="0" y1="${zero}" x2="${width}" y2="${zero}"/>` : "";
     const end = frames.length ? frames[frames.length - 1].t : 0;
     let path = "";
-    for (let px = 0; px <= Math.min(width, x(end)); px += 2) {
+    const last = Math.min(width, x(end));
+    for (let px = 0; px <= last; px += 2) {
       path += `${px ? "L" : "M"}${px.toFixed(1)} ${this._y(track, sample(frames, (px / width) * viewMs)).toFixed(1)} `;
     }
-    const base = this._y(track, 0);
-    const area = path ? `<path class="area" d="${path} L${Math.min(width, x(end)).toFixed(1)} ${base} L0 ${base} Z"/>` : "";
+    const area = path ? `<path class="area" fill="${color}" d="${path} L${last.toFixed(1)} ${zero} L0 ${zero} Z"/>` : "";
+    // with many keyframes (recordings) only the selected point is drawn as a handle
+    const many = frames.length > 400 && this._zoom < 8;
     const points = frames
-      .map(
-        (frame, index) =>
-          `<circle class="point ${this._selected?.frame === frame ? "selected" : ""}" data-index="${index}" cx="${x(frame.t)}" cy="${this._y(track, frame.v)}" r="6"/>`
-      )
+      .map((frame, index) => {
+        const selected = this._selected?.frame === frame;
+        if (many && !selected) return "";
+        return `<circle class="point ${selected ? "selected" : ""}" fill="${color}" data-index="${index}" cx="${x(frame.t)}" cy="${this._y(track, frame.v)}" r="6"/>`;
+      })
       .join("");
-    return `${grid}${mid}${area}<path class="curve" d="${path}"/>${points}<line class="cursor" x1="-10" y1="0" x2="-10" y2="${LANE_HEIGHT}"/>`;
+    const strokePath = stroke?.length
+      ? `<path class="stroke" stroke="${color}" d="${stroke.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${this._y(track, p.v).toFixed(1)}`).join(" ")}"/>`
+      : "";
+    return `${grid}${mid}${area}<path class="curve" stroke="${color}" d="${path}"/>${points}${strokePath}<line class="cursor" x1="-10" y1="0" x2="-10" y2="${LANE_HEIGHT}"/>`;
   }
 
   _renderProps() {
@@ -591,30 +550,35 @@ class LovensePatternStudio extends HTMLElement {
       return;
     }
     props.style.display = "";
+    const t = this._t;
     const { track, frame } = selected;
-    const low = signed(track) ? -100 : 0;
+    const low = isSigned(track) ? -100 : 0;
+    props.style.borderLeft = `3px solid ${trackColor(track)}`;
     props.innerHTML = `
       <div class="row" style="margin:0">
-        <strong>${escapeHtml(this._t("point"))}</strong>
-        <label>${escapeHtml(this._t("time"))} <input class="p-time" type="number" min="0" step="0.05" style="width:90px" value="${(frame.t / 1000).toFixed(2)}"></label>
-        <label>${escapeHtml(this._t("value"))} <input class="p-value" type="number" min="${low}" max="100" step="1" style="width:80px" value="${Math.round(frame.v * 100)}"></label>
+        <strong>${escapeHtml(t("point"))} · ${escapeHtml(t(`track_${kindOf(track)}`))}</strong>
+        <label>${escapeHtml(t("time"))} <input class="p-time" type="number" min="0" step="0.05" style="width:100px" value="${(frame.t / 1000).toFixed(2)}"></label>
+        <label>${escapeHtml(t("value"))} <input class="p-value" type="number" min="${low}" max="100" step="1" style="width:80px" value="${Math.round(frame.v * 100)}"></label>
         <select class="p-interp">${INTERPOLATIONS.map(
-          (interp) => `<option value="${interp}" ${frame.i === interp ? "selected" : ""}>${escapeHtml(this._t(`interp_${interp}`))}</option>`
+          (interp) => `<option value="${interp}" ${frame.i === interp ? "selected" : ""}>${escapeHtml(t(`interp_${interp}`))}</option>`
         ).join("")}</select>
-        <button class="p-delete">${escapeHtml(this._t("delete"))}</button>
+        <button class="p-delete">${escapeHtml(t("delete"))}</button>
       </div>`;
     props.querySelector(".p-time").addEventListener("change", (event) => {
-      frame.t = Math.max(0, Math.round((Number(event.target.value) * 1000) / GRID_MS) * GRID_MS);
+      frame.t = clamp(Math.round((Number(event.target.value) * 1000) / GRID_MS) * GRID_MS, 0, MAX_DURATION_MS);
       this._sortTrack(track);
       this._changed();
+      this._renderLanes();
     });
     props.querySelector(".p-value").addEventListener("change", (event) => {
       frame.v = clamp(Number(event.target.value) / 100, low / 100, 1);
       this._changed();
+      this._redrawLane(track);
     });
     props.querySelector(".p-interp").addEventListener("change", (event) => {
       frame.i = event.target.value;
       this._changed();
+      this._redrawLane(track);
     });
     props.querySelector(".p-delete").addEventListener("click", () => this._deleteSelected());
   }
@@ -626,10 +590,9 @@ class LovensePatternStudio extends HTMLElement {
     const { width, viewMs } = this._geometry;
     const px = ((event.clientX - rect.left) / rect.width) * width;
     const py = ((event.clientY - rect.top) / rect.height) * LANE_HEIGHT;
-    const time = Math.max(0, Math.round(((px / width) * viewMs) / GRID_MS) * GRID_MS);
-    let norm = 1 - (py - LANE_PAD) / (LANE_HEIGHT - 2 * LANE_PAD);
-    norm = clamp(norm, 0, 1);
-    const value = signed(track) ? norm * 2 - 1 : norm;
+    const time = clamp(Math.round(((px / width) * viewMs) / GRID_MS) * GRID_MS, 0, MAX_DURATION_MS);
+    const norm = clamp(1 - (py - LANE_PAD) / (LANE_HEIGHT - 2 * LANE_PAD), 0, 1);
+    const value = isSigned(track) ? norm * 2 - 1 : norm;
     return { time, value: Math.round(value * 100) / 100 };
   }
 
@@ -638,6 +601,13 @@ class LovensePatternStudio extends HTMLElement {
     if (!this._editable) return;
     svg.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
+      svg.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      if (this._mode === "draw") {
+        const { time, value } = this._pointerToValue(svg, track, event);
+        this._drag = { track, pointerId: event.pointerId, stroke: [{ t: time, v: value }] };
+        return;
+      }
       const frames = this._draft.tracks[track];
       const circle = event.target.closest("circle.point");
       let frame;
@@ -652,15 +622,20 @@ class LovensePatternStudio extends HTMLElement {
       }
       this._selected = { track, frame };
       this._drag = { track, frame, pointerId: event.pointerId, moved: !circle };
-      svg.setPointerCapture(event.pointerId);
       this._renderProps();
       this._redrawLane(track);
-      event.preventDefault();
     });
     svg.addEventListener("pointermove", (event) => {
       const drag = this._drag;
       if (!drag || drag.pointerId !== event.pointerId) return;
       const { time, value } = this._pointerToValue(svg, track, event);
+      if (drag.stroke) {
+        const lastPoint = drag.stroke[drag.stroke.length - 1];
+        if (lastPoint.t === time && lastPoint.v === value) return;
+        drag.stroke.push({ t: time, v: value });
+        svg.innerHTML = this._laneSvg(track, this._geometry.width, this._geometry.viewMs, drag.stroke);
+        return;
+      }
       if (time === drag.frame.t && value === drag.frame.v) return;
       drag.frame.t = time;
       drag.frame.v = value;
@@ -673,6 +648,17 @@ class LovensePatternStudio extends HTMLElement {
       const drag = this._drag;
       if (!drag || drag.pointerId !== event.pointerId) return;
       this._drag = null;
+      if (drag.stroke) {
+        if (drag.stroke.length > 1) {
+          // keep one value per time step (the last), then simplify
+          const byTime = new Map(drag.stroke.map((point) => [point.t, point.v]));
+          const stroke = [...byTime].map(([time, value]) => ({ t: time, v: value }));
+          this._draft.tracks[track] = applyStroke(this._draft.tracks[track], stroke);
+          this._changed();
+        }
+        this._renderLanes();
+        return;
+      }
       this._renderLanes();
       this._renderProps();
       if (drag.moved) this._changed();
@@ -680,10 +666,10 @@ class LovensePatternStudio extends HTMLElement {
     svg.addEventListener("pointerup", end);
     svg.addEventListener("pointercancel", end);
     svg.addEventListener("dblclick", (event) => {
+      if (this._mode !== "points") return;
       const circle = event.target.closest("circle.point");
       if (!circle) return;
-      const frame = this._draft.tracks[track][Number(circle.dataset.index)];
-      this._selected = { track, frame };
+      this._selected = { track, frame: this._draft.tracks[track][Number(circle.dataset.index)] };
       this._deleteSelected();
     });
   }
@@ -692,8 +678,8 @@ class LovensePatternStudio extends HTMLElement {
     const svg = [...this.shadowRoot.querySelectorAll("svg.lane")].find((lane) => lane.dataset.track === track);
     if (!svg) return;
     svg.innerHTML = this._laneSvg(track, this._geometry.width, this._geometry.viewMs);
-    const length = this.shadowRoot.querySelector(".length");
-    if (length) length.textContent = this._lengthText();
+    const input = this.shadowRoot.querySelector(".length-input");
+    if (input) input.value = round(duration(this._draft) / 1000, 2);
     this._drawCursor();
   }
 
@@ -715,14 +701,15 @@ class LovensePatternStudio extends HTMLElement {
 
   _handleKey(event) {
     if (!this.isConnected || !this._selected || !this._editable) return;
+    if (this.shadowRoot.querySelector(".dialog-backdrop")) return;
     const path = event.composedPath();
-    if (path.some((node) => node instanceof HTMLInputElement || node instanceof HTMLSelectElement)) return;
+    if (path.some((node) => node instanceof HTMLInputElement || node instanceof HTMLSelectElement || node instanceof HTMLTextAreaElement)) return;
     const { frame, track } = this._selected;
-    const low = signed(track) ? -1 : 0;
+    const low = isSigned(track) ? -1 : 0;
     let handled = true;
     if (event.key === "Delete" || event.key === "Backspace") this._deleteSelected();
     else if (event.key === "ArrowLeft") frame.t = Math.max(0, frame.t - GRID_MS);
-    else if (event.key === "ArrowRight") frame.t += GRID_MS;
+    else if (event.key === "ArrowRight") frame.t = Math.min(MAX_DURATION_MS, frame.t + GRID_MS);
     else if (event.key === "ArrowUp") frame.v = clamp(round(frame.v + 0.05), low, 1);
     else if (event.key === "ArrowDown") frame.v = clamp(round(frame.v - 0.05), low, 1);
     else handled = false;
@@ -737,68 +724,71 @@ class LovensePatternStudio extends HTMLElement {
   }
 
   _setZoom(zoom) {
-    this._zoom = clamp(zoom, 1, 40);
+    this._zoom = clamp(zoom, 1, 200);
     this._renderLanes();
   }
 
   // -- library actions -----------------------------------------------------------------
 
-  _confirmDiscard() {
-    return !this._dirty || window.confirm(this._t("discard"));
+  async _confirmDiscard() {
+    if (!this._dirty) return true;
+    const t = this._t;
+    return confirmDialog(this.shadowRoot, {
+      title: t("discard_title"),
+      text: t("discard_text", { name: this._draft?.name || "" }),
+      confirm: t("discard"),
+      cancel: t("cancel"),
+      danger: true,
+    });
+  }
+
+  _openDraft(draft, { item = null, id = null, dirty = false } = {}) {
+    this._selectedId = id;
+    this._item = item;
+    this._draft = draft;
+    this._dirty = dirty;
+    this._selected = null;
+    this._zoom = 1;
+    this._renderLibrary();
+    this._renderEditor();
+    this._syncPreview();
   }
 
   async _select(id) {
-    if (id === this._selectedId || !this._confirmDiscard()) return;
+    if (id === this._selectedId || !(await this._confirmDiscard())) return;
     try {
       const result = await this._ws("patterns/get", { pattern_id: id });
-      this._selectedId = id;
-      this._item = this._library.find((item) => item.id === id) || result;
-      this._draft = fromDict(result.pattern);
-      this._dirty = false;
-      this._selected = null;
-      this._zoom = 1;
-      this._renderLibrary();
-      this._renderEditor();
-      this._syncPreview();
+      const item = this._library.find((entry) => entry.id === id) || result;
+      this._openDraft(fromDict(result.pattern), { item, id });
     } catch (err) {
       this._fail(err);
     }
   }
 
-  _newPattern() {
-    if (!this._confirmDiscard()) return;
-    this._selectedId = null;
-    this._item = null;
-    this._draft = {
-      name: this._t("new_name"),
-      loop: true,
-      tags: [],
-      tracks: {
-        vibrate: [
-          { t: 0, v: 0, i: "linear" },
-          { t: 2000, v: 1, i: "ease" },
-          { t: 4000, v: 0, i: "ease" },
-        ],
+  async _newPattern() {
+    if (!(await this._confirmDiscard())) return;
+    this._openDraft(
+      {
+        name: this._t("new_name"),
+        loop: true,
+        tags: [],
+        tracks: {
+          vibrate: [
+            { t: 0, v: 0, i: "linear" },
+            { t: 2000, v: 1, i: "ease" },
+            { t: 4000, v: 0, i: "ease" },
+          ],
+        },
       },
-    };
-    this._dirty = true;
-    this._selected = null;
-    this._zoom = 1;
-    this._renderLibrary();
-    this._renderEditor();
+      { dirty: true }
+    );
   }
 
   _duplicate() {
     if (!this._draft) return;
     const copy = fromDict(toDict(this._draft));
     copy.name = `${this._draft.name} (${this._t("copy_suffix")})`;
-    this._selectedId = null;
-    this._item = null;
-    this._draft = copy;
-    this._dirty = true;
-    this._selected = null;
-    this._renderLibrary();
-    this._renderEditor();
+    this._openDraft(copy, { dirty: true });
   }
 
   async _save() {
@@ -819,18 +809,27 @@ class LovensePatternStudio extends HTMLElement {
   }
 
   async _delete() {
-    if (!this._item?.editable || !window.confirm(this._t("confirm_delete"))) return;
+    if (!this._item?.editable) return;
+    const t = this._t;
+    const confirmed = await confirmDialog(this.shadowRoot, {
+      title: t("delete_title", { name: this._item.name }),
+      text: t("delete_text"),
+      confirm: t("delete"),
+      cancel: t("cancel"),
+      danger: true,
+    });
+    if (!confirmed) return;
     try {
       await this._ws("patterns/delete", { pattern_id: this._item.id });
+      if (this._preview) this._stopPreview();
       this._selectedId = null;
       this._item = null;
       this._draft = null;
       this._dirty = false;
       this._selected = null;
-      if (this._preview) this._stopPreview();
       await this._loadLibrary();
       this._renderEditor();
-      this._toast(this._t("deleted"));
+      this._toast(t("deleted"));
     } catch (err) {
       this._fail(err);
     }
@@ -841,6 +840,272 @@ class LovensePatternStudio extends HTMLElement {
     const save = this.shadowRoot.querySelector(".save");
     if (save) save.disabled = !this._dirty;
     this._schedulePreviewSync();
+  }
+
+  // -- recording -------------------------------------------------------------------------
+
+  async _openRecorder() {
+    // ask about unsaved changes up front, so a long recording is never thrown away
+    if (this._recorder || !(await this._confirmDiscard())) return;
+    if (this._preview) this._stopPreview();
+    const slot = this.shadowRoot.querySelector(".recorder-slot");
+    this._recorder = new Recorder(slot, {
+      t: this._t,
+      ws: (type, data) => this._ws(type, data),
+      deviceId: () => (this._toy()?.connected ? this._toyId : null),
+      canRotate: () => !!this._toy()?.tracks?.includes("rotate"),
+      onError: (err) => this._fail(err),
+      onClose: () => {
+        this._recorder = null;
+      },
+      onDone: (result) => this._recorded(result),
+    });
+  }
+
+  async _recorded(result) {
+    if (!result) {
+      this._toast(this._t("record_empty"));
+      return;
+    }
+    const time = new Date().toLocaleTimeString(this._hass?.locale?.language || undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    this._openDraft(
+      { name: this._t("record_name", { time }), loop: true, tags: [], tracks: result.tracks },
+      { dirty: true }
+    );
+  }
+
+  // -- import -------------------------------------------------------------------------------
+
+  async _importDialog(file = null) {
+    const t = this._t;
+    let chosen = file;
+    const content = `
+      <input type="file" class="file-input" accept="${IMPORT_ACCEPT}" hidden>
+      <div class="dropzone ${chosen ? "has-file" : ""}">${escapeHtml(chosen ? chosen.name : t("import_drop"))}</div>
+      ${
+        this._isAdmin
+          ? `<label class="field">${escapeHtml(t("import_url"))}</label><input class="url" type="url" placeholder="https://…">`
+          : ""
+      }
+      <label class="field">${escapeHtml(t("name"))}</label><input class="import-name">
+      <label class="field">${escapeHtml(t("import_mode"))}</label>
+      <select class="import-mode"><option value="speed">${escapeHtml(t("mode_speed"))}</option><option value="position">${escapeHtml(t("mode_position"))}</option></select>`;
+    let imported = null;
+    const { action } = await openDialog(this.shadowRoot, {
+      title: t("import_title"),
+      content,
+      actions: [
+        { id: "cancel", label: t("cancel") },
+        { id: "import", label: t("import_button"), kind: "primary" },
+      ],
+      onOpen: (dialog) => {
+        const input = dialog.querySelector(".file-input");
+        const zone = dialog.querySelector(".dropzone");
+        zone.addEventListener("click", () => input.click());
+        zone.addEventListener("dragover", (event) => event.preventDefault());
+        zone.addEventListener("drop", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.dataTransfer?.files?.[0]) input.dispatchEvent(new CustomEvent("picked", { detail: event.dataTransfer.files[0] }));
+        });
+        const pick = (picked) => {
+          chosen = picked;
+          zone.textContent = picked.name;
+          zone.classList.add("has-file");
+        };
+        input.addEventListener("change", () => input.files[0] && pick(input.files[0]));
+        input.addEventListener("picked", (event) => pick(event.detail));
+      },
+      validate: async (dialog) => {
+        const url = dialog.querySelector(".url")?.value.trim();
+        const name = dialog.querySelector(".import-name").value.trim() || undefined;
+        const mode = dialog.querySelector(".import-mode").value;
+        try {
+          if (chosen) {
+            imported = await this._ws("patterns/import", {
+              content: await chosen.text(),
+              filename: chosen.name,
+              name,
+              funscript_mode: mode,
+            });
+          } else if (url) {
+            imported = await this._ws("patterns/fetch", { url, name, funscript_mode: mode });
+          } else {
+            return t("import_nothing");
+          }
+        } catch (err) {
+          return err?.message || t("error");
+        }
+        return "";
+      },
+    });
+    if (action !== "import" || !imported) return;
+    if (!(await this._confirmDiscard())) return;
+    this._openDraft(fromDict(imported.pattern), { dirty: true });
+    this._toast(t("imported", { name: imported.pattern.name }));
+  }
+
+  // -- audio ------------------------------------------------------------------------------------
+
+  async _audioDialog() {
+    const t = this._t;
+    const audio = await import("./studio-audio.js");
+    let decoded = null;
+    let fileName = "";
+    const sliders = [
+      ["gain", t("audio_gain"), 50, 300, 100, "%"],
+      ["floor", t("audio_floor"), 0, 60, 10, "%"],
+      ["smooth", t("audio_smooth"), 0, 95, 50, "%"],
+    ];
+    const content = `
+      <p class="hint" style="margin-top:0">${escapeHtml(t("audio_hint"))}</p>
+      <input type="file" class="audio-input" accept="audio/*" hidden>
+      <div class="dropzone">${escapeHtml(t("audio_file"))}</div>
+      <label class="field">${escapeHtml(t("audio_track"))}</label>
+      <select class="audio-track">${TRACK_TYPES.filter((kind) => !isSigned(kind))
+        .map((kind) => `<option value="${kind}">${escapeHtml(t(`track_${kind}`))}</option>`)
+        .join("")}</select>
+      ${sliders
+        .map(
+          ([key, label, min, max, value, unit]) =>
+            `<div class="slider-row"><span>${escapeHtml(label)}</span><input type="range" class="audio-${key}" min="${min}" max="${max}" step="5" value="${value}"><span class="audio-${key}-out">${value}${unit}</span></div>`
+        )
+        .join("")}
+      <svg class="mini" viewBox="0 0 600 70" preserveAspectRatio="none"></svg>`;
+    let frames = null;
+    const { action, element } = await openDialog(this.shadowRoot, {
+      title: t("audio_title"),
+      content,
+      actions: [
+        { id: "cancel", label: t("cancel") },
+        { id: "create", label: t("audio_create"), kind: "primary" },
+      ],
+      onOpen: (dialog) => {
+        const input = dialog.querySelector(".audio-input");
+        const zone = dialog.querySelector(".dropzone");
+        const mini = dialog.querySelector(".mini");
+        const options = () => ({
+          gain: Number(dialog.querySelector(".audio-gain").value) / 100,
+          floor: Number(dialog.querySelector(".audio-floor").value) / 100,
+          smooth: Number(dialog.querySelector(".audio-smooth").value) / 100,
+        });
+        const redraw = () => {
+          for (const [key, , , , , unit] of sliders) {
+            dialog.querySelector(`.audio-${key}-out`).textContent = `${dialog.querySelector(`.audio-${key}`).value}${unit}`;
+          }
+          if (!decoded) return;
+          frames = audio.envelopeToFrames(decoded.envelope, options());
+          const end = frames[frames.length - 1]?.t || 1;
+          const color = trackColor(dialog.querySelector(".audio-track").value);
+          const path = frames.map((f, i) => `${i ? "L" : "M"}${((f.t / end) * 600).toFixed(1)} ${(66 - f.v * 62).toFixed(1)}`).join(" ");
+          mini.innerHTML = `<path d="${path} L600 66 L0 66 Z" fill="${color}" opacity=".25"/><path d="${path}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+        };
+        const load = async (file) => {
+          fileName = file.name.replace(/\.[^.]+$/, "");
+          zone.textContent = t("audio_decoding");
+          try {
+            decoded = await audio.decodeEnvelope(file);
+            zone.textContent = `${file.name} · ${Math.round(decoded.durationMs / 1000)} ${t("seconds")}`;
+            zone.classList.add("has-file");
+            redraw();
+          } catch (err) {
+            console.error(err);
+            decoded = null;
+            zone.textContent = t("audio_failed");
+          }
+        };
+        zone.addEventListener("click", () => input.click());
+        zone.addEventListener("dragover", (event) => event.preventDefault());
+        zone.addEventListener("drop", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.dataTransfer?.files?.[0]) load(event.dataTransfer.files[0]);
+        });
+        input.addEventListener("change", () => input.files[0] && load(input.files[0]));
+        dialog.addEventListener("input", redraw);
+      },
+      validate: () => (frames && frames.length > 1 ? "" : t("audio_failed")),
+    });
+    if (action !== "create" || !frames) return;
+    if (!(await this._confirmDiscard())) return;
+    const track = element.querySelector(".audio-track").value;
+    this._openDraft(
+      { name: fileName || t("new_name"), loop: false, tags: ["audio"], tracks: { [track]: frames } },
+      { dirty: true }
+    );
+  }
+
+  // -- share ------------------------------------------------------------------------------------
+
+  async _shareDialog() {
+    if (!this._draft) return;
+    const t = this._t;
+    const pattern = toDict(this._draft);
+    let code = "";
+    let lovense = "";
+    try {
+      [code, lovense] = await Promise.all([
+        this._ws("patterns/convert", { pattern, format: "share_code" }).then((r) => r.content),
+        this._ws("patterns/convert", { pattern, format: "lovense" }).then((r) => r.content),
+      ]);
+    } catch (err) {
+      this._fail(err);
+      return;
+    }
+    const content = `
+      <label class="field">${escapeHtml(t("share_code"))}</label>
+      <textarea class="code" readonly>${escapeHtml(code)}</textarea>
+      <p class="hint">${escapeHtml(t("share_code_hint"))}</p>
+      <label class="field">${escapeHtml(t("lovense_pattern"))}</label>
+      <textarea class="lovense" readonly style="min-height:50px">${escapeHtml(lovense)}</textarea>`;
+    await openDialog(this.shadowRoot, {
+      title: t("share_title", { name: this._draft.name }),
+      content,
+      actions: [
+        { id: "json", label: t("download_json") },
+        { id: "funscript", label: t("download_funscript") },
+        { id: "copy", label: t("copy"), kind: "primary" },
+        { id: "cancel", label: t("close") },
+      ],
+      validate: async (dialog, action) => {
+        if (action === "copy") {
+          await this._copy(dialog.querySelector(".code"));
+          this._toast(t("copied"));
+          return true;
+        }
+        try {
+          if (action === "json") this._download(`${this._draft.name}.json`, JSON.stringify(pattern, null, 1));
+          if (action === "funscript") {
+            const result = await this._ws("patterns/convert", { pattern, format: "funscript" });
+            this._download(`${this._draft.name}.funscript`, result.content);
+          }
+        } catch (err) {
+          return err?.message || t("error");
+        }
+        return true;
+      },
+    });
+  }
+
+  async _copy(textarea) {
+    try {
+      await navigator.clipboard.writeText(textarea.value);
+    } catch {
+      // http:// pages have no clipboard API: select the text instead
+      textarea.select();
+      document.execCommand?.("copy");
+    }
+  }
+
+  _download(name, text) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    link.download = name.replace(/[\\/:*?"<>|]+/g, "_");
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   // -- preview on a toy ---------------------------------------------------------------------
@@ -856,6 +1121,7 @@ class LovensePatternStudio extends HTMLElement {
 
   async _startPreview(position = 0) {
     if (!this._draft || !this._toyId) return;
+    this._recorder?.close();
     const deviceId = this._toyId;
     try {
       const result = await this._ws("patterns/preview", {

@@ -16,7 +16,13 @@ custom_components/lovense_wevibe/
 ├── pattern_player.py   воспроизведение: тик 100 мс, интенсивность/темп/плавность, очередь
 ├── websocket.py        WebSocket-команды библиотеки и проверки на игрушке
 ├── panel.py            регистрация панели Pattern Studio и раздача frontend/
-├── frontend/           pattern-studio.js — веб-компонент панели (без сборки)
+├── frontend/           веб-компонент панели (без сборки):
+│   ├── pattern-studio.js   панель: библиотека, редактор, проверка, импорт, обмен
+│   ├── studio-model.js     математика паттерна (как pattern_model.py, для браузера)
+│   ├── studio-strings.js   строки RU/EN
+│   ├── studio-dialogs.js   свои диалоги вместо confirm/alert
+│   ├── studio-recorder.js  запись в реальном времени
+│   └── studio-audio.js     аудио → паттерн (грузится по требованию)
 ├── server.py           Buttplug v4 сервер (отдельный порт, по желанию)
 └── *.py платформ       сущности — «окна» в состояние Toy и PatternPlayer
 ```

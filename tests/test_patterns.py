@@ -523,3 +523,55 @@ async def test_studio_api_for_regular_users(
     )
     assert (await client.receive_json())["success"]
     assert not player.playing
+
+
+async def test_live_control_and_watchdog(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client
+) -> None:
+    entry = await setup_toy(hass, radio, options={"max_level": 10})
+    client = radio.client(LOVENSE_ADDRESS)
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id(
+        {
+            "type": f"{DOMAIN}/patterns/live",
+            "device_id": _device_id(hass),
+            "values": {"vibrate": 0.5},
+        }
+    )
+    assert (await ws.receive_json())["success"]
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:5;")  # half of the toy's cap
+    # the client goes quiet: the watchdog switches the toy off
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+    assert not entry.runtime_data.player.playing
+
+
+async def test_convert_and_fetch(
+    hass: HomeAssistant,
+    radio: FakeRadio,
+    hass_ws_client,
+    hass_read_only_access_token,
+    aioclient_mock,
+) -> None:
+    await setup_toy(hass, radio)
+    pattern = from_levels([10, 20], 500, name="Draft").to_dict()
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/convert", "pattern": pattern, "format": "share_code"}
+    )
+    code = (await ws.receive_json())["result"]["content"]
+    assert pattern_codec.decode_share_code(code).name == "Draft"
+
+    aioclient_mock.get("https://example.com/p.txt", text="V:1;F:v;S:100#20;0")
+    await ws.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/fetch", "url": "https://example.com/p.txt"}
+    )
+    result = (await ws.receive_json())["result"]
+    assert result["pattern"]["name"] == "p"
+    assert result["duration_ms"] == 200
+
+    user_ws = await hass_ws_client(hass, hass_read_only_access_token)
+    await user_ws.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/fetch", "url": "https://example.com/p.txt"}
+    )
+    assert (await user_ws.receive_json())["error"]["code"] == "unauthorized"

@@ -154,6 +154,21 @@ their profile). Pick a pattern on the left; built-in ones are read-only —
   editor with a moving cursor; edits reach the toy half a second later without
   restarting. Preview stops 30 seconds after the last change, when you leave
   the page, or with *Stop*. The toy's maximum level always applies.
+- *Record*: press and move on the pad — higher is stronger, left/right
+  turns rotation on toys that rotate. The toy follows your finger while you
+  record (switch it off with *Feel it on the toy*), and the recording runs
+  until you stop it, up to 2 hours. The result opens as a new pattern.
+- *Draw* mode: drag along a lane and the stroke replaces the points under it.
+- *Length* sets the pattern's duration in seconds: shorter cuts the end,
+  longer holds the last level; with *Stretch* every point is scaled instead.
+- *Import* takes a .funscript, .json, .csv or Lovense pattern file (or drop
+  the file anywhere on the panel); administrators can also paste a link.
+  *From audio* turns a music track's loudness into intensity — the audio is
+  analysed in the browser and never uploaded.
+- *Share* shows the share code (copy), the Lovense pattern text and
+  downloads as JSON or funscript.
+- Dialogs, colours and fonts follow the Home Assistant theme; no browser
+  pop-ups.
 
 ## Actions
 

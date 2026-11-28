@@ -144,8 +144,8 @@ linear or ease interpolation — see
 ## Pattern Studio
 
 A sidebar panel installed with the integration (each user can hide it in
-their profile). Pick a pattern on the left; built-in ones are read-only —
-*Duplicate* makes your own copy.
+their profile). *Patterns* in the header opens the library; built-in
+patterns are read-only — *Duplicate* makes your own copy.
 
 - Each track is a lane: click to add a point, drag to move it, double-click
   (or Delete) to remove it, arrow keys nudge the selected point; set a point's
@@ -169,6 +169,23 @@ their profile). Pick a pattern on the left; built-in ones are read-only —
   downloads as JSON or funscript.
 - Dialogs, colours and fonts follow the Home Assistant theme; no browser
   pop-ups.
+
+## One pattern, any toy
+
+Patterns describe tracks (vibration, rotation, constriction, oscillation),
+not a particular toy, and every toy plays every pattern:
+
+- a track with a matching output plays as written (`vibrate` drives every
+  vibrator, `vibrate:1` only the second);
+- a track the toy has no output for moves to a free output of another kind —
+  a Nora pattern's rotation drives a Max's air pump, a Max pattern's
+  constriction turns a Nora's head, a second vibrator's track a rotation;
+- outputs still without a track follow the main one, so a plain vibration
+  pattern moves the whole toy. The air pump gets a two-second average
+  rather than every flicker; rotation's direction counts only on rotation.
+
+The studio shows under the toolbar how the pattern lands on the chosen toy.
+Switch an output off (its «… in patterns» switch) to keep it still.
 
 ## Actions
 

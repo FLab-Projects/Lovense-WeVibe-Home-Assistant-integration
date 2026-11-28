@@ -15,7 +15,7 @@ Playback stops when the link drops and never resumes by itself.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 import logging
 import random
 from typing import Any, Literal
@@ -24,6 +24,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
 from . import pattern_codec
+from .channels import ChannelPlan, channel_value, plan_channels
 from .const import DOMAIN
 from .library import CATEGORY_GENERATED, CATEGORY_USER, LibraryItem, PatternLibrary
 from .pattern_model import Pattern, from_levels
@@ -72,6 +73,8 @@ class PatternPlayer:
         self._task: asyncio.Task[None] | None = None
         self._timer_unsub: CALLBACK_TYPE | None = None
         self._live_unsub: CALLBACK_TYPE | None = None
+        self._plan_key: tuple[Any, ...] | None = None
+        self._plan: ChannelPlan | None = None
         self._once = False
         self._unsubs: list[CALLBACK_TYPE] = []
         #: called when playback state changes (media player position anchor)
@@ -261,16 +264,16 @@ class PatternPlayer:
             self.playing = False
             self.paused = False
             self._changed()
-        for kind, index, low, high in self.pattern_outputs():
-            if not self.output_enabled(kind):
+        plan = self.channel_plan(values)
+        ranges = {(kind, index): (low, high) for kind, index, low, high in self.pattern_outputs()}
+        for channel in plan.channels:
+            if not self.output_enabled(channel.kind):
                 continue
-            value = values.get(f"{kind}:{index}", values.get(kind))
-            if value is None:
-                value = values.get("vibrate", 0.0) if kind != "vibrate" else 0.0
-                value = abs(value)
+            value = channel_value(channel, lambda track, _t: values.get(track), 0)
             value = max(-1.0, min(1.0, float(value)))
+            low, high = ranges[(channel.kind, channel.index)]
             scale = high if value >= 0 else -low
-            self.toy.async_apply_output(kind, index, value * scale)
+            self.toy.async_apply_output(channel.kind, channel.index, value * scale)
         self._cancel_live()
         self._live_unsub = async_call_later(self.hass, LIVE_WATCHDOG, self._async_live_timeout)
 
@@ -385,25 +388,27 @@ class PatternPlayer:
             self.toy.async_apply_output(kind, index, 0)
         self._smoothed.clear()
 
-    def _track_value(self, pattern: Pattern, kind: str, index: int, time_ms: float) -> float:
-        """Value for one output: its own track, else a sensible stand-in."""
-        for track in (f"{kind}:{index}", kind):
-            if (value := pattern.value_at(track, time_ms)) is not None:
-                return value
-        # outputs without a track follow the main intensity
-        for track in ("vibrate", "oscillate", "constrict"):
-            if (value := pattern.value_at(track, time_ms)) is not None:
-                return value
-        first = next(iter(pattern.tracks))
-        return abs(pattern.value_at(first, time_ms) or 0.0)
+    def channel_plan(self, tracks: Iterable[str]) -> ChannelPlan:
+        """Which track drives which output on this toy (cached)."""
+        outputs = tuple((kind, index) for kind, index, _low, _high in self.pattern_outputs())
+        key = (tuple(sorted(tracks)), outputs)
+        if self._plan_key != key:
+            self._plan_key = key
+            self._plan = plan_channels(key[0], outputs)
+        assert self._plan is not None
+        return self._plan
 
     def _apply_frame(self, pattern: Pattern, time_ms: float) -> None:
         gain = self.intensity / 100.0
         alpha = 1.0 - 0.9 * self.smoothness / 100.0
-        for kind, index, low, high in self.pattern_outputs():
+        plan = self.channel_plan(pattern.tracks)
+        ranges = {(kind, index): (low, high) for kind, index, low, high in self.pattern_outputs()}
+        for channel in plan.channels:
+            kind, index = channel.kind, channel.index
             if not self.output_enabled(kind):
                 continue
-            target = self._track_value(pattern, kind, index, time_ms) * gain
+            low, high = ranges[(kind, index)]
+            target = channel_value(channel, pattern.value_at, time_ms) * gain
             key = (kind, index)
             value = self._smoothed.get(key, target)
             value += (target - value) * alpha

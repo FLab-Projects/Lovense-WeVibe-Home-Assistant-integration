@@ -18,7 +18,7 @@ import voluptuous as vol
 from . import pattern_codec
 from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_TOY
 from .library import LibraryFullError, get_library
-from .pattern_model import Pattern, PatternError
+from .pattern_model import Pattern, PatternError, valid_track_name
 from .runtime import ToyRuntime, runtime_for_device
 from .services import EXPORT_FORMATS, async_fetch, export
 from .toy import ToyNotConnectedError
@@ -41,8 +41,15 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_preview,
         ws_preview_stop,
         ws_live,
+        ws_plan,
     ):
         websocket_api.async_register_command(hass, command)
+
+
+def _track_name(value: str) -> str:
+    if not valid_track_name(value):
+        raise vol.Invalid(f"unknown track {value!r}")
+    return value
 
 
 def _pattern_error(connection: websocket_api.ActiveConnection, msg_id: int, err: Exception) -> None:
@@ -305,7 +312,9 @@ async def ws_preview_stop(
     {
         vol.Required("type"): f"{DOMAIN}/patterns/live",
         vol.Required("device_id"): str,
-        vol.Required("values"): {str: vol.All(vol.Coerce(float), vol.Range(min=-1, max=1))},
+        vol.Required("values"): {
+            vol.All(str, _track_name): vol.All(vol.Coerce(float), vol.Range(min=-1, max=1))
+        },
     }
 )
 @callback
@@ -323,3 +332,22 @@ def ws_live(
         connection.send_error(msg["id"], "not_connected", "the toy is not connected")
         return
     connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/patterns/plan",
+        vol.Required("device_id"): str,
+        vol.Required("tracks"): [vol.All(str, _track_name)],
+    }
+)
+@callback
+def ws_plan(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """How a pattern with these tracks plays on a toy (see channels.py)."""
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
+        return
+    connection.send_result(msg["id"], runtime.player.channel_plan(msg["tracks"]).as_dict())

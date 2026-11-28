@@ -58,7 +58,8 @@ def track_kind(track: str) -> str:
     return track.split(":", 1)[0]
 
 
-def _valid_track_name(track: str) -> bool:
+def valid_track_name(track: str) -> bool:
+    """``vibrate``, ``vibrate:1``, ... (an output type, optionally with an index)."""
     kind, _, index = track.partition(":")
     return kind in TRACK_TYPES and (not index or index.isdigit())
 
@@ -81,7 +82,7 @@ class Pattern:
         clean: dict[str, list[Keyframe]] = {}
         total = 0
         for track, frames in self.tracks.items():
-            if not _valid_track_name(track):
+            if not valid_track_name(track):
                 raise PatternError(f"unknown track {track!r}")
             low = -1.0 if track_kind(track) in SIGNED_TRACKS else 0.0
             ordered = sorted(frames, key=lambda frame: frame.time_ms)

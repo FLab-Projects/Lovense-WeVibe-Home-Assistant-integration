@@ -13,6 +13,7 @@ custom_components/lovense_wevibe/
 ├── pattern_model.py    формат паттерна v2: дорожки ключевых точек (чистая логика)
 ├── pattern_codec.py    импорт/экспорт: funscript, Lovense, CSV, коды обмена; генераторы
 ├── library.py          общая библиотека паттернов (.storage + встроенные + набор)
+├── channels.py         дорожки паттерна → выходы игрушки (адаптация, чистая логика)
 ├── pattern_player.py   воспроизведение: тик 100 мс, интенсивность/темп/плавность, очередь
 ├── websocket.py        WebSocket-команды библиотеки и проверки на игрушке
 ├── panel.py            регистрация панели Pattern Studio и раздача frontend/

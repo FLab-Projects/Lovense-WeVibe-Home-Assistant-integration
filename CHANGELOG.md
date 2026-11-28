@@ -37,7 +37,15 @@ Patterns, rebuilt around one format and one library.
   patterns from audio files (analysed in the browser), sharing (code,
   Lovense text, JSON / funscript download), track and category colours, and
   in-panel dialogs instead of browser pop-ups.
-- **WebSocket**: `patterns/live` (direct control with a 2-second watchdog),
+- **Patterns fit any toy** (`channels.py`): tracks without a matching
+  output move to a free output of another kind (Nora rotation → Max air and
+  back, second vibrator → rotation), the rest follow the main track; the air
+  pump gets a smoothed value. The studio shows the mapping for the chosen
+  toy, and recording's left–right axis drives the toy's second output
+  (rotation, constriction or oscillation).
+- **Pattern Studio**: the library moved into a drawer (*Patterns* button),
+  the editor takes the whole width.
+- **WebSocket**: `patterns/plan`, `patterns/live` (direct control with a 2-second watchdog),
   `patterns/convert`, `patterns/fetch` (admins only).
 - **Fix**: mode and library names were hard-coded in English.
 - Removed: `tools/import_community_pattern.py` (use the import step or

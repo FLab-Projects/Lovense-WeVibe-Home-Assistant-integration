@@ -546,6 +546,21 @@ async def test_live_control_and_watchdog(
     assert not entry.runtime_data.player.playing
 
 
+async def test_channel_plan(hass: HomeAssistant, radio: FakeRadio, hass_ws_client) -> None:
+    await setup_toy(hass, radio)
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/plan", "device_id": _device_id(hass), "tracks": ["rotate"]}
+    )
+    result = (await ws.receive_json())["result"]
+    assert result["channels"][0]["track"] == "rotate"
+    assert result["channels"][0]["mode"] in ("direct", "adapted")
+    await ws.send_json_auto_id(
+        {"type": f"{DOMAIN}/patterns/plan", "device_id": _device_id(hass), "tracks": ["nope"]}
+    )
+    assert not (await ws.receive_json())["success"]
+
+
 async def test_convert_and_fetch(
     hass: HomeAssistant,
     radio: FakeRadio,

@@ -45,11 +45,19 @@ const STYLE = `
 .toolbar select, .toolbar button { color: inherit; background: transparent; border-color: currentColor; max-width: 45vw; }
 .toolbar button.active { background: rgba(255, 255, 255, .2); }
 .toolbar option { color: var(--primary-text-color); background: var(--card-background-color); }
-.layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); height: calc(100% - var(--header-height, 56px)); }
-.layout.narrow { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-aside { border-right: 1px solid var(--divider-color); overflow-y: auto; padding: 12px; background: var(--card-background-color); }
-.narrow aside { border-right: none; border-bottom: 1px solid var(--divider-color); max-height: 36vh; }
-main { overflow: auto; padding: 16px; }
+.body { position: relative; height: calc(100% - var(--header-height, 56px)); overflow: hidden; }
+main { height: 100%; overflow: auto; padding: 16px; }
+.content { max-width: 1280px; margin: 0 auto; }
+.drawer { position: absolute; top: 0; left: 0; bottom: 0; z-index: 4; width: min(320px, 100%); overflow-y: auto; padding: 12px; background: var(--card-background-color); border-right: 1px solid var(--divider-color); transform: translateX(-105%); visibility: hidden; transition: transform .18s ease-out, visibility .18s; }
+.drawer.open { transform: none; visibility: visible; box-shadow: 4px 0 24px rgba(0, 0, 0, .12); }
+.drawer-backdrop { position: absolute; inset: 0; z-index: 3; background: rgba(0, 0, 0, .25); opacity: 0; pointer-events: none; transition: opacity .18s; }
+.drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+.toolbar button.library-toggle { display: inline-flex; align-items: center; gap: 6px; }
+.empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 16px; }
+.plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 12px; color: var(--secondary-text-color); }
+.plan:empty { display: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 12px; background: var(--secondary-background-color); color: var(--primary-text-color); }
+.chip.unused { color: var(--secondary-text-color); text-decoration: line-through; }
 input, select, button { font: inherit; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: 8px; height: 34px; padding: 0 10px; }
 input[type=range] { padding: 0; border: none; background: transparent; }
 input[type=range], input[type=checkbox] { accent-color: var(--primary-color); }
@@ -146,7 +154,6 @@ class LovensePatternStudio extends HTMLElement {
   set narrow(narrow) {
     this._narrow = narrow;
     if (this._menuButton) this._menuButton.narrow = narrow;
-    this.shadowRoot.querySelector(".layout")?.classList.toggle("narrow", !!narrow);
   }
 
   set panel(panel) {
@@ -234,12 +241,15 @@ class LovensePatternStudio extends HTMLElement {
       <style>${STYLE}</style>
       <div class="toolbar">
         <span class="menu"></span>
+        <button class="small library-toggle" aria-expanded="false">☰ <span>${escapeHtml(t("library"))}</span></button>
         <span class="title">Pattern Studio</span>
         <select class="toys small" aria-label="toy"></select>
         <button class="preview small"></button>
       </div>
-      <div class="layout ${this._narrow ? "narrow" : ""}">
-        <aside>
+      <div class="body">
+        <main><div class="content"><div class="recorder-slot"></div><div class="editor"></div></div></main>
+        <div class="drawer-backdrop"></div>
+        <aside class="drawer">
           <input class="search" type="search" placeholder="${escapeHtml(t("search"))}">
           <div class="side-actions">
             <button class="small new">+ ${escapeHtml(t("new"))}</button>
@@ -251,7 +261,6 @@ class LovensePatternStudio extends HTMLElement {
           </div>
           <div class="list"></div>
         </aside>
-        <main><div class="recorder-slot"></div><div class="editor"></div></main>
       </div>
       <div class="drop">${escapeHtml(t("import_drop"))}</div>`;
     const menu = document.createElement("ha-menu-button");
@@ -270,15 +279,15 @@ class LovensePatternStudio extends HTMLElement {
       const target = event.target.closest("[data-id]");
       if (target) this._select(target.dataset.id);
     });
-    root.querySelector(".new").addEventListener("click", () => this._newPattern());
-    root.querySelector(".import").addEventListener("click", () => this._importDialog());
-    root.querySelector(".audio").addEventListener("click", () => this._audioDialog());
-    root.querySelector(".record-open").addEventListener("click", () => this._openRecorder());
+    root.querySelector(".library-toggle").addEventListener("click", () => this._setDrawer(!this._drawerOpen));
+    root.querySelector(".drawer-backdrop").addEventListener("click", () => this._setDrawer(false));
+    this._bindActions(root.querySelector(".drawer"));
     const toys = root.querySelector(".toys");
     toys.addEventListener("focus", () => this._loadToys());
     toys.addEventListener("change", () => {
       if (this._preview) this._stopPreview();
       this._toyId = toys.value;
+      this._updatePlan();
     });
     root
       .querySelector(".preview")
@@ -303,6 +312,34 @@ class LovensePatternStudio extends HTMLElement {
     this._renderToolbar();
     this._renderLibrary();
     this._renderEditor();
+    this._setDrawer(true);
+  }
+
+  /** New / Import / Record / From audio buttons inside `container`. */
+  _bindActions(container) {
+    const actions = {
+      ".new": () => this._newPattern(),
+      ".import": () => this._importDialog(),
+      ".audio": () => this._audioDialog(),
+      ".record-open": () => this._openRecorder(),
+    };
+    for (const [selector, action] of Object.entries(actions)) {
+      container.querySelector(selector)?.addEventListener("click", () => {
+        this._setDrawer(false);
+        action();
+      });
+    }
+  }
+
+  _setDrawer(open) {
+    this._drawerOpen = open;
+    const root = this.shadowRoot;
+    root.querySelector(".drawer")?.classList.toggle("open", open);
+    root.querySelector(".drawer-backdrop")?.classList.toggle("open", open);
+    root.querySelector(".library-toggle")?.setAttribute("aria-expanded", String(open));
+    if (open) {
+      root.querySelector(`.item[data-id="${CSS.escape(this._selectedId || "")}"]`)?.scrollIntoView({ block: "nearest" });
+    }
   }
 
   _renderToolbar() {
@@ -356,7 +393,16 @@ class LovensePatternStudio extends HTMLElement {
     const t = this._t;
     const editor = this.shadowRoot.querySelector(".editor");
     if (!this._draft) {
-      editor.innerHTML = `<div class="empty">${escapeHtml(t("empty"))}</div>`;
+      editor.innerHTML = `<div class="empty">${escapeHtml(t("empty"))}
+        <div class="empty-actions">
+          <button class="open-library primary">☰ ${escapeHtml(t("library"))}</button>
+          <button class="new">+ ${escapeHtml(t("new"))}</button>
+          <button class="record-open">● ${escapeHtml(t("record"))}</button>
+          <button class="import">${escapeHtml(t("import"))}</button>
+          <button class="audio">${escapeHtml(t("audio"))}</button>
+        </div></div>`;
+      editor.querySelector(".open-library").addEventListener("click", () => this._setDrawer(true));
+      this._bindActions(editor);
       this._renderToolbar();
       return;
     }
@@ -399,6 +445,7 @@ class LovensePatternStudio extends HTMLElement {
           }
         </div>
         <div class="hint">${escapeHtml(editable ? t(this._mode === "draw" ? "hint_draw" : "hint_points") : "")}</div>
+        <div class="plan"></div>
         <div class="lanes"></div>
       </div>
       <div class="card props"></div>`;
@@ -450,6 +497,48 @@ class LovensePatternStudio extends HTMLElement {
     this._renderLanes();
     this._renderProps();
     this._renderToolbar();
+    this._updatePlan();
+  }
+
+  _trackLabel(track) {
+    const index = track.includes(":") ? ` ${Number(track.split(":")[1]) + 1}` : "";
+    return `${this._t(`track_${kindOf(track)}`)}${index}`;
+  }
+
+  /** Show how the draft's tracks land on the chosen toy (channels.py). */
+  async _updatePlan() {
+    const container = this.shadowRoot.querySelector(".plan");
+    const toy = this._toy();
+    if (!container || !this._draft || !toy) {
+      if (container) container.innerHTML = "";
+      return;
+    }
+    const tracks = Object.keys(this._draft.tracks).sort();
+    const key = `${toy.device_id}|${tracks.join(",")}`;
+    if (this._planKey !== key) {
+      this._planKey = key;
+      try {
+        this._plan = await this._ws("patterns/plan", { device_id: toy.device_id, tracks });
+      } catch (err) {
+        this._plan = null;
+        console.warn("Pattern Studio: plan", err);
+      }
+      if (this._planKey !== key) return; // a newer request is on its way
+    }
+    const plan = this._plan;
+    const target = this.shadowRoot.querySelector(".plan");
+    if (!plan || !target) return;
+    const t = this._t;
+    const chip = (track, text, extra = "") =>
+      `<span class="chip ${extra}"><span class="dot" style="background:${trackColor(track)}"></span>${escapeHtml(text)}</span>`;
+    const chips = [];
+    for (const channel of plan.channels) {
+      const vars = { track: this._trackLabel(channel.track).toLowerCase(), output: this._trackLabel(channel.output.endsWith(":0") ? channel.kind : channel.output).toLowerCase() };
+      if (channel.mode === "adapted") chips.push(chip(channel.track, t("plan_adapted", vars)));
+      if (channel.mode === "derived") chips.push(chip(channel.track, t("plan_derived", vars)));
+    }
+    for (const track of plan.unused) chips.push(chip(track, t("plan_unused", { track: this._trackLabel(track) }), "unused"));
+    target.innerHTML = chips.length ? `<span>${escapeHtml(t("plan_on", { toy: toy.name }))}</span>${chips.join("")}` : "";
   }
 
   _laneWidth() {
@@ -471,13 +560,11 @@ class LovensePatternStudio extends HTMLElement {
     );
     container.innerHTML = tracks
       .map((track) => {
-        const kind = kindOf(track);
-        const index = track.includes(":") ? ` ${Number(track.split(":")[1]) + 1}` : "";
         const removable = editable && tracks.length > 1;
         return `
         <div class="lane-head">
           <span class="dot" style="background:${trackColor(track)}"></span>
-          <strong>${escapeHtml(this._t(`track_${kind}`))}${index}</strong>
+          <strong>${escapeHtml(this._trackLabel(track))}</strong>
           <span class="grow">${this._draft.tracks[track].length}</span>
           ${removable ? `<button class="small remove-track" data-track="${escapeHtml(track)}">${escapeHtml(this._t("remove_track"))}</button>` : ""}
         </div>
@@ -700,7 +787,12 @@ class LovensePatternStudio extends HTMLElement {
   }
 
   _handleKey(event) {
-    if (!this.isConnected || !this._selected || !this._editable) return;
+    if (!this.isConnected) return;
+    if (event.key === "Escape" && this._drawerOpen && !this.shadowRoot.querySelector(".dialog-backdrop")) {
+      this._setDrawer(false);
+      return;
+    }
+    if (!this._selected || !this._editable) return;
     if (this.shadowRoot.querySelector(".dialog-backdrop")) return;
     const path = event.composedPath();
     if (path.some((node) => node instanceof HTMLInputElement || node instanceof HTMLSelectElement || node instanceof HTMLTextAreaElement)) return;
@@ -760,6 +852,7 @@ class LovensePatternStudio extends HTMLElement {
       const result = await this._ws("patterns/get", { pattern_id: id });
       const item = this._library.find((entry) => entry.id === id) || result;
       this._openDraft(fromDict(result.pattern), { item, id });
+      this._setDrawer(false);
     } catch (err) {
       this._fail(err);
     }
@@ -853,7 +946,7 @@ class LovensePatternStudio extends HTMLElement {
       t: this._t,
       ws: (type, data) => this._ws(type, data),
       deviceId: () => (this._toy()?.connected ? this._toyId : null),
-      canRotate: () => !!this._toy()?.tracks?.includes("rotate"),
+      secondKind: () => (this._toy()?.tracks || []).find((kind) => kind !== "vibrate") || null,
       onError: (err) => this._fail(err),
       onClose: () => {
         this._recorder = null;

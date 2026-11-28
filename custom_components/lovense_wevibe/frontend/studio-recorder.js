@@ -29,7 +29,7 @@ function formatTime(ms) {
 export class Recorder {
   /**
    * options: { t, ws(type, data) -> Promise, deviceId() -> id | null,
-   *            canRotate() -> bool, onDone({tracks, durationMs}), onError(err), onClose() }
+   *            secondKind() -> second output kind | null, onDone({tracks, durationMs}), onError(err), onClose() }
    */
   constructor(container, options) {
     this.container = container;
@@ -38,7 +38,8 @@ export class Recorder {
     this.rotation = 0;
     this.pressed = false;
     this.recording = false;
-    this.samples = { vibrate: [], rotate: [] };
+    this.samples = { vibrate: [], second: [] };
+    this.secondKind = null;
     this.startedAt = 0;
     this.lastSent = null;
     this.timer = setInterval(() => this._tick(), TICK_MS);
@@ -51,7 +52,10 @@ export class Recorder {
 
   _render() {
     const t = this._t;
-    const canRotate = this.options.canRotate();
+    // left-right drives the toy's second output: rotation (signed, centre
+    // = still), constriction or thrusting (0 at the left edge)
+    const second = this.options.secondKind();
+    this.secondKind = second;
     this.container.innerHTML = `
       <div class="card recorder">
         <div class="row">
@@ -64,7 +68,7 @@ export class Recorder {
         <div class="row" style="margin-top:12px">
           <label class="check"><input type="checkbox" class="rec-toy" checked>${escapeHtml(t("record_on_toy"))}</label>
           <label class="check"><input type="checkbox" class="rec-hold">${escapeHtml(t("record_hold"))}</label>
-          ${canRotate ? `<label class="check"><input type="checkbox" class="rec-rotate">${escapeHtml(t("record_rotation"))}</label>` : ""}
+          ${second ? `<label class="check"><input type="checkbox" class="rec-rotate">${escapeHtml(t("record_second", { track: t(`track_${second}`).toLowerCase() }))}</label>` : ""}
           <span class="grow"></span>
           <button class="rec-toggle record">● ${escapeHtml(t("record_start"))}</button>
         </div>
@@ -81,14 +85,15 @@ export class Recorder {
     );
     card.querySelector(".rec-close").addEventListener("click", () => this.close());
     card.querySelector(".rec-rotate")?.addEventListener("change", (event) => {
-      card.querySelector(".pad-mid").style.display = event.target.checked ? "block" : "none";
+      card.querySelector(".pad-mid").style.display = event.target.checked && second === "rotate" ? "block" : "none";
     });
     const update = (event) => {
       const rect = this.pad.getBoundingClientRect();
       const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
       const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
       this.value = Math.round((1 - y) * 100) / 100;
-      this.rotation = this._rotateEnabled ? Math.round((x * 2 - 1) * 100) / 100 : 0;
+      const signed = this.secondKind === "rotate";
+      this.rotation = this._rotateEnabled ? Math.round((signed ? x * 2 - 1 : x) * 100) / 100 : 0;
       this.dot.style.left = `${x * 100}%`;
       this.dot.style.top = `${y * 100}%`;
       this._draw();
@@ -125,7 +130,7 @@ export class Recorder {
   }
 
   start() {
-    this.samples = { vibrate: [], rotate: [] };
+    this.samples = { vibrate: [], second: [] };
     this.startedAt = performance.now();
     this.recording = true;
     this.card.classList.add("recording");
@@ -138,14 +143,14 @@ export class Recorder {
     this.recording = false;
     this.card.classList.remove("recording");
     this.card.querySelector(".rec-toggle").textContent = `● ${this._t("record_start")}`;
-    const { vibrate, rotate } = this.samples;
+    const { vibrate, second } = this.samples;
     if (vibrate.length < 2 || !vibrate.some((value) => value > 0)) {
       this.options.onDone(null);
       return;
     }
     const tracks = { vibrate: framesFromValues(vibrate, TICK_MS) };
-    if (this._rotateEnabled && rotate.some((value) => value !== 0)) {
-      tracks.rotate = framesFromValues(rotate, TICK_MS);
+    if (this._rotateEnabled && this.secondKind && second.some((value) => value !== 0)) {
+      tracks[this.secondKind] = framesFromValues(second, TICK_MS);
     }
     this.options.onDone({ tracks, durationMs: (vibrate.length - 1) * TICK_MS });
   }
@@ -162,7 +167,7 @@ export class Recorder {
   _tick() {
     if (this.recording) {
       this.samples.vibrate.push(this.value);
-      this.samples.rotate.push(this.rotation);
+      this.samples.second.push(this.rotation);
       const elapsed = performance.now() - this.startedAt;
       this.card.querySelector(".rec-time").innerHTML = `<span class="rec-dot"></span>${formatTime(elapsed)}`;
       if (elapsed >= MAX_DURATION_MS) {
@@ -178,7 +183,7 @@ export class Recorder {
     const onToy = this.card?.querySelector(".rec-toy")?.checked;
     if (!deviceId || !onToy) return;
     const values = { vibrate: this.value };
-    if (this._rotateEnabled) values.rotate = this.rotation;
+    if (this._rotateEnabled && this.secondKind) values[this.secondKind] = this.rotation;
     const key = JSON.stringify(values);
     const active = this.pressed || this.value > 0 || this.recording;
     // idle at zero: say it once, then let the server watchdog rest

@@ -10,6 +10,7 @@ const TILE_ICONS = {
   import: "M14,2H6A2,2 0 0,0 4,4V20A2,2 0 0,0 6,22H18A2,2 0 0,0 20,20V8L14,2M18,20H6V4H13V9H18V20M12,11L16,15H13V19H11V15H8L12,11Z",
   audio: "M12,3V12.26C11.5,12.09 11,12 10.5,12C8,12 6,14 6,16.5C6,19 8,21 10.5,21C13,21 15,19 15,16.5V6H19V3H12Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
+  more: "M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z",
   heart: "M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z",
   heart_outline:
     "M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z",
@@ -40,13 +41,18 @@ export const PICKER_STYLE = `
 .pcard.selected { border-color: var(--row-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--row-color) 35%, transparent); }
 .pcard .thumb-box { height: 64px; border-radius: 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--row-color) 10%, transparent), color-mix(in srgb, var(--row-color) 3%, transparent)); overflow: hidden; }
 .pcard .thumb { width: 100%; height: 100%; display: block; }
-.pcard .pname { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 28px; }
+.pcard .pname { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcard .pmeta { padding-right: 64px; }
 .pcard .pmeta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.pcard .pmore { position: absolute; right: 38px; bottom: 6px; width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%; background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--secondary-text-color); opacity: 0; transition: opacity .2s; }
+.pcard:hover .pmore, .pcard .pmore:focus-visible { opacity: 1; }
+.pcard svg { pointer-events: none; }
 .pcard .pfav { position: absolute; right: 6px; bottom: 6px; width: 32px; height: 32px; padding: 0; border: none; border-radius: 50%; background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--secondary-text-color); transition: transform .35s var(--spring); }
 .pcard .pfav.fav { color: #E0457B; }
 .pcard .pfav.pop { animation: heart .45s var(--spring); }
 .picker-empty { padding: 32px; text-align: center; color: var(--secondary-text-color); }
 @media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (hover: none) { .pcard .pmore { opacity: 1; } }
 @media (max-width: 640px) { .picker-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; } .tile { padding: 12px; } .tile span { display: none; } }
 `;
 
@@ -121,6 +127,7 @@ export class Picker {
               <div class="thumb-box">${previewSvg(item.preview, { width: 200, height: 64, colors: trackColor })}</div>
               <div class="pname">${escapeHtml(item.name)}</div>
               <div class="pmeta"><span class="dot" style="background:${color}"></span>${escapeHtml(t(`category_${item.category}`))} · ${fmt(item.duration_ms)}</div>
+              <button class="pmore" data-more="${escapeHtml(item.id)}" title="${escapeHtml(t("more"))}" aria-label="${escapeHtml(t("more"))}">${svg("more", 20)}</button>
               <button class="pfav ${favorite ? "fav" : ""}" data-fav="${escapeHtml(item.id)}" aria-pressed="${favorite}" title="${escapeHtml(t(favorite ? "unfavorite" : "favorite"))}">${svg(favorite ? "heart" : "heart_outline", 20)}</button>
             </div>`;
           })
@@ -129,7 +136,7 @@ export class Picker {
   }
 
   async click(event) {
-    const el = event.target.closest("[data-back], [data-action], [data-filter], [data-fav], [data-open]");
+    const el = event.target.closest("[data-back], [data-action], [data-filter], [data-fav], [data-more], [data-open]");
     if (!el) return;
     if (el.dataset.back !== undefined) this.o.onBack?.();
     else if (el.dataset.action) {
@@ -146,6 +153,10 @@ export class Picker {
       await this.o.onFavorite(el.dataset.fav, favorite);
       this.renderGrid();
       this.container?.querySelector(`[data-fav="${CSS.escape(el.dataset.fav)}"]`)?.classList.add("pop");
+    } else if (el.dataset.more) {
+      event.stopPropagation();
+      await this.o.onMore?.(el.dataset.more);
+      this.renderGrid();
     } else if (el.dataset.open) {
       haptic(6);
       this.o.onOpen(el.dataset.open);

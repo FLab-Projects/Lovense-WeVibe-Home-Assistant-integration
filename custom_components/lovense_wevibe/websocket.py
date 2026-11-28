@@ -39,6 +39,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_get,
         ws_save,
         ws_delete,
+        ws_rename,
         ws_import,
         ws_export,
         ws_fetch,
@@ -117,6 +118,29 @@ def ws_save(
         return
     except LibraryFullError:
         connection.send_error(msg["id"], "library_full", "the pattern library is full")
+        return
+    connection.send_result(msg["id"], item.summary())
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/patterns/rename",
+        vol.Required("pattern_id"): str,
+        vol.Required("name"): vol.All(str, vol.Length(min=1, max=60)),
+    }
+)
+@callback
+def ws_rename(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Rename one of the user's patterns; the answer has the final (unique) name."""
+    try:
+        item = get_library(hass).async_rename(msg["pattern_id"], msg["name"])
+    except KeyError:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "pattern is not renamable")
+        return
+    except ValueError as err:
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, str(err))
         return
     connection.send_result(msg["id"], item.summary())
 

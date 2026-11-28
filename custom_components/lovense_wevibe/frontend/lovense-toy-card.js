@@ -167,6 +167,10 @@ class LovenseToyCard extends HTMLElement {
       hass: () => this._hass,
       toast: (message) => toast(this, message),
       dialogRoot: () => this.shadowRoot,
+      onLibraryChanged: async () => {
+        this._library = (await this._ws("patterns/list")).patterns;
+        this._control?.renderLibrary();
+      },
       fail: (err) => this._fail(err),
       library: () => this._library,
       // the card has no editor: the pencil opens the pattern in Pattern Studio

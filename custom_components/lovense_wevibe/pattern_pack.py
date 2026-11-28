@@ -23,6 +23,7 @@ from bisect import bisect_right
 from collections.abc import Callable
 import math
 import random
+import time
 from typing import Any
 
 from .pattern_model import Keyframe, Pattern, simplify
@@ -202,9 +203,13 @@ class _Motif:
 def _sampled(
     function: Callable[[float], float], duration: int, step: int, low: float = 0.0
 ) -> list[Keyframe]:
-    frames = [
-        Keyframe(t, round(min(1.0, max(low, function(t))), 3)) for t in range(0, duration, step)
-    ]
+    frames = []
+    for index, t in enumerate(range(0, duration, step)):
+        frames.append(Keyframe(t, round(min(1.0, max(low, function(t))), 3)))
+        if index % 250 == 0:
+            # composing runs in a worker thread: hand the GIL back to Home
+            # Assistant's event loop now and then, so the UI never stalls
+            time.sleep(0)
     frames.append(Keyframe(duration, frames[0].value))  # seamless loop
     return simplify(frames, _TOLERANCE)
 
@@ -240,9 +245,13 @@ def compose(recipe: dict[str, Any], name: str) -> Pattern:
         turns.append(t)
 
     def rotate(time: float) -> float:
-        direction = -1 if sum(1 for turn in turns if turn <= time) % 2 else 1
+        passed = bisect_right(turns, time)  # turns are in order: no scan per sample
+        direction = -1 if passed % 2 else 1
         # slow down around each turn so the head does not jerk
-        nearest = min((abs(time - turn) for turn in turns), default=1e9)
+        nearest = min(
+            time - turns[passed - 1] if passed else 1e9,
+            turns[passed] - time if passed < len(turns) else 1e9,
+        )
         ease = _smoothstep(nearest / 1_500)
         return direction * arc(time) * sway(time) * ease
 

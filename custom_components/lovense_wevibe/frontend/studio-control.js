@@ -5,7 +5,7 @@
 // comes from the lovense_wevibe/toy WebSocket command; favourites and
 // playlists are per Home Assistant user (lovense_wevibe/user/*).
 
-import { CATEGORY_COLORS, DOMAIN, escapeHtml, kindOf, sample, trackColor } from "./studio-model.js";
+import { CATEGORY_COLORS, DOMAIN, escapeHtml, kindOf, sampler, trackColor } from "./studio-model.js";
 import { createSelect } from "./studio-select.js";
 import { confirmDialog, openDialog } from "./studio-dialogs.js";
 import { haptic, previewSvg } from "./studio-theme.js";
@@ -27,6 +27,8 @@ const ICONS = {
     "M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z",
   playlist_add: "M14,10H3V12H14V10M14,6H3V8H14V6M18,14V10H16V14H12V16H16V20H18V16H22V14H18M3,16H10V14H3V16Z",
   close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
+  more: "M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   playlist: "M15,6H3V8H15V6M15,10H3V12H15V10M3,16H11V14H3V16M17,6V14.18C16.69,14.07 16.35,14 16,14A3,3 0 0,0 13,17A3,3 0 0,0 16,20A3,3 0 0,0 19,17V8H22V6H17Z",
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
@@ -157,6 +159,9 @@ export const CONTROL_STYLE = `
 .lib-row:hover .hover-only, .lib-row .hover-only:focus-visible { opacity: 1; }
 .lib-empty { padding: 28px 12px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
 .lib-empty .big-heart { color: color-mix(in srgb, #E0457B 60%, transparent); }
+.lib-empty .big-list { display: inline-flex; width: 64px; height: 64px; margin-bottom: 8px; border-radius: 20px; align-items: center; justify-content: center; color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent-b) 30%, transparent); }
+.lib-empty .big-list svg { width: 34px; height: 34px; }
+button svg, .row-btn svg { pointer-events: none; }
 .eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 14px; flex: none; }
 .eq i { width: 3px; background: var(--row-color); border-radius: 2px; animation: eq 1s ease-in-out infinite; }
 .eq i:nth-child(2) { animation-delay: -.3s; } .eq i:nth-child(3) { animation-delay: -.6s; }
@@ -221,8 +226,8 @@ class Jelly {
     this.el.setPointerCapture(event.pointerId);
     this.el.classList.add("held");
     this.drag = { id: event.pointerId, y: event.clientY, moved: false };
-    // squish a little under the finger
-    this.goal = { x: 1.08, y: 0.9, t: 0 };
+    // a little squish under the finger
+    this.goal = { x: 1.05, y: 0.95, t: 0 };
     this.o.onStart?.();
     this.kick();
   }
@@ -232,8 +237,8 @@ class Jelly {
     const dy = event.clientY - this.drag.y;
     if (Math.abs(dy) > 4) this.drag.moved = true;
     // up: taller and thinner; down: flatter and wider (volume roughly kept)
-    const stretch = Math.max(-0.32, Math.min(0.32, -dy / 140));
-    this.goal = { x: 1 - stretch * 0.45, y: 1 + stretch * 0.6, t: Math.max(-22, Math.min(22, dy * 0.25)) };
+    const stretch = Math.max(-0.16, Math.min(0.16, -dy / 260));
+    this.goal = { x: 1 - stretch * 0.6, y: 1 + stretch, t: Math.max(-8, Math.min(8, dy * 0.08)) };
     this.o.onDrag?.(dy);
     this.kick();
   }
@@ -244,12 +249,16 @@ class Jelly {
     this.drag = null;
     this.el.classList.remove("held");
     this.goal = { x: 1, y: 1, t: 0 };
-    // a tap is a poke: a bounce sideways
-    if (tapped) {
-      this.v.x += 3.2;
-      this.v.y -= 3.2;
-    }
+    // a tap is a poke: a quick jiggle
+    if (tapped) this.poke(-1);
     this.o.onEnd?.(tapped);
+    this.kick();
+  }
+
+  /** A jiggle: +1 stretches up first (switching on), -1 squashes (switching off). */
+  poke(direction) {
+    this.v.y += 1.6 * direction;
+    this.v.x -= 1.1 * direction;
     this.kick();
   }
 
@@ -259,8 +268,9 @@ class Jelly {
     const step = (now) => {
       const dt = Math.min(0.032, (now - last) / 1000);
       last = now;
-      const stiffness = 260;
-      const damping = this.drag ? 22 : 9; // softer wobble when let go
+      // firm and quick like jelly: a few small fast wobbles, then still
+      const stiffness = 620;
+      const damping = this.drag ? 40 : 15;
       let busy = false;
       for (const key of ["x", "y", "t"]) {
         const force = (this.goal[key] - this.s[key]) * stiffness - this.v[key] * damping;
@@ -289,7 +299,7 @@ class Jelly {
 }
 
 export class ToyControl {
-  constructor({ t, ws, hass, toast, fail, library, onEdit, dialogRoot }) {
+  constructor({ t, ws, hass, toast, fail, library, onEdit, dialogRoot, onLibraryChanged }) {
     this.t = t;
     this.ws = ws;
     this.hass = hass; // () => hass
@@ -298,6 +308,7 @@ export class ToyControl {
     this.library = library; // () => [summaries]
     this.onEdit = onEdit;
     this.dialogRoot = dialogRoot; // () => shadow root for dialogs
+    this.onLibraryChanged = onLibraryChanged; // after a rename or delete: reload the list
     this.toy = null;
     this.map = null;
     this.mode = null;
@@ -310,7 +321,7 @@ export class ToyControl {
     this.tab = "favorites";
     this.openPlaylist = null;
     this.user = { favorites: [], playlists: [] };
-    this.art = { id: null, pattern: null };
+    this.art = { id: undefined, pattern: null };
     this.head = null;
     this.raf = null;
   }
@@ -519,12 +530,8 @@ export class ToyControl {
       <span class="name">${escapeHtml(item.name)}</span>
       <span class="len">${fmt((item.duration_ms || 0) / 1000)}</span>
       <button class="row-btn ${favorite ? "fav" : ""}" data-fav="${escapeHtml(item.id)}" title="${escapeHtml(t(favorite ? "unfavorite" : "favorite"))}" aria-pressed="${favorite}">${icon(favorite ? "heart" : "heart_outline", 20)}</button>
-      ${
-        context === "playlist"
-          ? `<button class="row-btn" data-unlist="${index}" title="${escapeHtml(t("playlist_remove"))}">${icon("close", 18)}</button>`
-          : `<button class="row-btn hover-only" data-add="${escapeHtml(item.id)}" title="${escapeHtml(t("playlist_add"))}">${icon("playlist_add", 20)}</button>`
-      }
-      <button class="row-btn hover-only" data-edit="${escapeHtml(item.id)}" title="${escapeHtml(t("edit"))}">${icon("edit", 18)}</button>
+      ${context === "playlist" ? `<button class="row-btn" data-unlist="${index}" title="${escapeHtml(t("playlist_remove"))}">${icon("close", 18)}</button>` : ""}
+      <button class="row-btn" data-more="${escapeHtml(item.id)}" title="${escapeHtml(t("more"))}" aria-label="${escapeHtml(t("more"))}">${icon("more", 20)}</button>
     </div>`;
   }
 
@@ -575,7 +582,7 @@ export class ToyControl {
                 </div>`
               )
               .join("")
-          : `<div class="lib-empty">${escapeHtml(t("playlists_empty"))}</div>`;
+          : `<div class="lib-empty"><div class="big-list">${icon("playlist", 40)}</div>${escapeHtml(t("playlists_empty"))}<div style="margin-top:12px"><button class="small" data-new-playlist>+ ${escapeHtml(t("playlist_new"))}</button></div></div>`;
       }
     } else {
       if (!tools.querySelector(".lib-search")) {
@@ -618,12 +625,12 @@ export class ToyControl {
     }
   }
 
-  async askName(title, value = "") {
+  async askName(title, value = "", placeholder = null) {
     const t = this.t;
     let name = "";
     const { action } = await openDialog(this.dialogRoot(), {
       title,
-      content: `<input class="pl-name" maxlength="60" value="${escapeHtml(value)}" placeholder="${escapeHtml(t("playlist_name"))}">`,
+      content: `<input class="pl-name" maxlength="60" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder || t("playlist_name"))}">`,
       actions: [
         { id: "cancel", label: t("cancel") },
         { id: "ok", label: t("save"), kind: "primary" },
@@ -635,7 +642,7 @@ export class ToyControl {
       },
       validate: (dialog) => {
         name = dialog.querySelector(".pl-name").value.trim();
-        return name ? "" : t("playlist_name");
+        return name ? "" : placeholder || t("playlist_name");
       },
     });
     return action === "ok" ? name : null;
@@ -676,6 +683,75 @@ export class ToyControl {
     this.renderLibrary();
   }
 
+  /** A pattern's actions: playlist, editor, rename and delete (own patterns). */
+  async moreMenu(id) {
+    const t = this.t;
+    const item = this.item(id);
+    if (!item) return;
+    const actions = [
+      ["add", "playlist_add", t("playlist_add")],
+      ["edit", "open", t("open_in_editor")],
+      ...(item.editable
+        ? [
+            ["rename", "rename", t("rename")],
+            ["delete", "delete", t("delete")],
+          ]
+        : []),
+    ];
+    const { action } = await openDialog(this.dialogRoot(), {
+      title: item.name,
+      content: `<div class="add-list">${actions
+        .map(([key, glyph, label]) => `<button data-choose="${key}" ${key === "delete" ? 'style="color:var(--error-color, #db4437)"' : ""}>${icon(glyph, 20)}<span>${escapeHtml(label)}</span></button>`)
+        .join("")}</div>`,
+      actions: [{ id: "cancel", label: t("cancel") }],
+      onOpen: (dialog, close) => {
+        dialog.querySelector(".add-list").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-choose]");
+          if (button) close(button.dataset.choose);
+        });
+      },
+    });
+    if (action === "add") await this.addToPlaylist(id);
+    else if (action === "edit") this.onEdit?.(id);
+    else if (action === "rename") await this.renamePattern(id);
+    else if (action === "delete") await this.deletePattern(id);
+  }
+
+  async renamePattern(id) {
+    const item = this.item(id);
+    const name = item && (await this.askName(this.t("rename"), item.name, this.t("name")));
+    if (!name || name === item.name) return;
+    try {
+      const renamed = await this.ws("patterns/rename", { pattern_id: id, name });
+      item.name = renamed.name;
+      this.onLibraryChanged?.();
+      this.renderLibrary();
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  async deletePattern(id) {
+    const t = this.t;
+    const item = this.item(id);
+    if (!item) return;
+    const ok = await confirmDialog(this.dialogRoot(), {
+      title: t("delete_title", { name: item.name }),
+      text: t("delete_text"),
+      confirm: t("delete"),
+      cancel: t("cancel"),
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await this.ws("patterns/delete", { pattern_id: id });
+      this.toast(t("deleted"));
+      this.onLibraryChanged?.();
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
   playQueue(ids, startId, name) {
     if (!ids.length) return;
     haptic();
@@ -702,12 +778,9 @@ export class ToyControl {
       haptic(favorite ? [6, 40, 10] : 6);
       await this.setFavorite(el.dataset.fav, favorite);
       this.container.querySelector(`[data-fav="${CSS.escape(el.dataset.fav)}"]`)?.classList.add("pop");
-    } else if (el.dataset.add) {
+    } else if (el.dataset.more) {
       event.stopPropagation();
-      await this.addToPlaylist(el.dataset.add);
-    } else if (el.dataset.edit) {
-      event.stopPropagation();
-      this.onEdit?.(el.dataset.edit);
+      await this.moreMenu(el.dataset.more);
     } else if (el.dataset.unlist) {
       event.stopPropagation();
       const playlist = this.user.playlists.find((p) => p.id === this.openPlaylist);
@@ -881,11 +954,9 @@ export class ToyControl {
       } else if (el.dataset.quick) {
         const share = { off: 0, soft: 0.25, medium: 0.5, strong: 1 }[el.dataset.quick];
         haptic(share ? Math.round(6 + share * 14) : 6);
-        if (this.jelly) {
-          // a nudge of the orb in the direction of the change
-          this.jelly.v.y += (share - this.currentShare()) * 6;
-          this.jelly.kick();
-        }
+        // stronger: the orb stretches up; weaker or off: it squashes
+        const before = this.currentShare();
+        if (share !== before) this.jelly?.poke(share > before ? 1 : -1);
         for (const output of this.map.outputs || []) {
           if (output.level) this.call("number", "set_value", { entity_id: output.level, value: this.levelFor(output, share) });
         }
@@ -1039,7 +1110,9 @@ export class ToyControl {
     if (player && this.mode === "patterns") {
       const playing = player.state === "playing";
       const play = root.querySelector('[data-media="play_pause"]');
-      if (play) {
+      // only when it changes: a click must not lose its target mid-press
+      if (play && play.dataset.icon !== (playing ? "pause" : "play")) {
+        play.dataset.icon = playing ? "pause" : "play";
         play.innerHTML = icon(playing ? "pause" : "play", 34);
         play.title = this.t(playing ? "pause" : "play");
       }
@@ -1047,9 +1120,14 @@ export class ToyControl {
       const repeat = root.querySelector('[data-media="repeat"]');
       if (repeat) {
         repeat.classList.toggle("toggled", (player.attributes.repeat || "off") !== "off");
-        repeat.innerHTML = icon(player.attributes.repeat === "one" ? "repeat_one" : "repeat");
+        const name = player.attributes.repeat === "one" ? "repeat_one" : "repeat";
+        if (repeat.dataset.icon !== name) {
+          repeat.dataset.icon = name;
+          repeat.innerHTML = icon(name);
+        }
       }
-      const id = player.attributes.media_content_id;
+      // absent when idle: undefined and null are the same "nothing"
+      const id = player.attributes.media_content_id ?? null;
       root.querySelector(".now")?.classList.toggle("has-media", !!id);
       const title = root.querySelector("[data-title]");
       if (title) title.textContent = player.attributes.media_title || this.t("nothing_playing");
@@ -1099,11 +1177,11 @@ export class ToyControl {
       tracks
         .sort(([a], [b]) => Number(toyKinds.has(a)) - Number(toyKinds.has(b)))
         .map(([track, frames]) => {
-          const list = frames.map(([t, v, i]) => ({ t, v, i: i || "linear" }));
+          const at = sampler(frames.map(([t, v, i]) => ({ t, v, i: i || "linear" })));
           const signed = kindOf(track) === "rotate";
           let d = "";
           for (let x = 0; x <= 600; x += 3) {
-            const v = sample(list, (x / 600) * end);
+            const v = at((x / 600) * end);
             const y = signed ? 60 - v * 50 : 112 - v * 104;
             d += `${x ? "L" : "M"}${x} ${y.toFixed(1)} `;
           }

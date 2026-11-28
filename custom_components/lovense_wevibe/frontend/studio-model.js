@@ -68,6 +68,31 @@ export function sample(frames, time) {
   return frames[frames.length - 1].v;
 }
 
+/**
+ * sample() for many times in increasing order (drawing a curve): walks the
+ * frames once instead of searching from the start for every point, so a long
+ * pattern (thousands of keyframes) draws in a blink instead of freezing.
+ */
+export function sampler(frames) {
+  let index = 1;
+  let last = -Infinity;
+  return (time) => {
+    if (!frames.length) return 0;
+    if (time < last) index = 1; // went back: start over
+    last = time;
+    if (time <= frames[0].t) return frames[0].v;
+    while (index < frames.length && frames[index].t <= time) index++;
+    if (index >= frames.length) return frames[frames.length - 1].v;
+    const before = frames[index - 1];
+    const after = frames[index];
+    if (after.i === "step") return before.v;
+    const span = after.t - before.t;
+    let fraction = span ? (time - before.t) / span : 1;
+    if (after.i === "ease") fraction = (1 - Math.cos(Math.PI * fraction)) / 2;
+    return before.v + (after.v - before.v) * fraction;
+  };
+}
+
 export function duration(draft) {
   let end = 100;
   for (const frames of Object.values(draft.tracks)) {

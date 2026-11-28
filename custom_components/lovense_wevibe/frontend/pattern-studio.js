@@ -26,6 +26,7 @@ import {
   kindOf,
   round,
   sample,
+  sampler,
   setLength,
   toDict,
   trackColor,
@@ -208,6 +209,16 @@ ${THEME_STYLE}
 @keyframes swipe-prev { from { opacity: .3; transform: translateX(-48px); } }
 .modes button { transition: background-color .25s var(--ease), color .25s, box-shadow .25s, transform .35s var(--spring); }
 .modes button:active { transform: scale(.93); }
+/* the chosen mode keeps its colour on hover and glows; pressed again, it boings */
+.modes button.on, .modes button.on:hover:not(:disabled) { color: white; border-color: transparent; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); }
+.modes button.on:hover:not(:disabled) { box-shadow: 0 6px 22px color-mix(in srgb, var(--accent-b) 50%, transparent), 0 0 0 4px color-mix(in srgb, var(--accent-a) 16%, transparent); transform: scale(1.04); }
+.modes button.boing { animation: boing .55s var(--spring); }
+@keyframes boing { 20% { transform: scale(1.12, .84); } 45% { transform: scale(.93, 1.08); } 70% { transform: scale(1.04, .97); } }
+.modes button svg { pointer-events: none; }
+@media (max-width: 640px) {
+  .modes button.on, .modes button.on:hover:not(:disabled) { color: var(--primary-color); background: color-mix(in srgb, var(--accent-a) 14%, transparent); box-shadow: none; transform: none; }
+  .modes button.boing { animation: boing .55s var(--spring); }
+}
 :host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 `;
 
@@ -252,6 +263,7 @@ class LovensePatternStudio extends HTMLElement {
       library: () => this._library,
       onEdit: (id) => this._editFromPlayer(id),
       dialogRoot: () => this.shadowRoot,
+      onLibraryChanged: () => this._afterLibraryChange(),
     });
     this._picking = false;
     this._picker = new Picker({
@@ -268,6 +280,7 @@ class LovensePatternStudio extends HTMLElement {
           audio: () => this._audioDialog(),
         })[action](),
       onFavorite: (id, favorite) => this._control.setFavorite(id, favorite),
+      onMore: (id) => this._control.moreMenu(id),
       onBack: () => this._showPicker(false),
     });
     this._onKey = (event) => this._handleKey(event);
@@ -407,6 +420,24 @@ class LovensePatternStudio extends HTMLElement {
     if (this._view === "patterns") this._control.renderLibrary();
   }
 
+  /** A pattern was renamed or deleted from a list: refresh, keep the editor honest. */
+  async _afterLibraryChange() {
+    await this._loadLibrary();
+    const item = this._library.find((entry) => entry.id === this._selectedId);
+    if (this._selectedId && !item) {
+      // deleted while open: what is on screen becomes an unsaved copy
+      this._selectedId = null;
+      this._item = null;
+      if (this._draft) this._dirty = true;
+      this._renderEditor();
+    } else if (item && this._draft && item.name !== this._draft.name && !this._dirty) {
+      this._draft.name = item.name;
+      this._item = item;
+      const input = this.shadowRoot.querySelector(".editor .name");
+      if (input) input.value = item.name;
+    }
+  }
+
   async _loadToys() {
     try {
       this._toys = (await this._ws("toys")).toys;
@@ -502,7 +533,16 @@ class LovensePatternStudio extends HTMLElement {
     root.querySelector(".lock-button").addEventListener("click", () => (this._isAdmin ? this._pinDialog() : this._lock.lock()));
     root.querySelector(".modes").addEventListener("click", (event) => {
       const button = event.target.closest("[data-view]");
-      if (button) this._setView(button.dataset.view);
+      if (!button) return;
+      if (button.dataset.view === this._view) {
+        // already here: a jelly boing, like the orb
+        haptic([4, 30, 4]);
+        button.classList.remove("boing");
+        void button.offsetWidth;
+        button.classList.add("boing");
+        return;
+      }
+      this._setView(button.dataset.view);
     });
     root.querySelector(".picker-open").addEventListener("click", () => this._showPicker(true));
     root.querySelector(".palette").addEventListener("click", () => this._themeDialog());
@@ -1066,10 +1106,10 @@ class LovensePatternStudio extends HTMLElement {
 
   _curvePath(track, last) {
     const { width, viewMs } = this._geometry;
-    const frames = this._draft.tracks[track];
+    const at = sampler(this._draft.tracks[track]);
     let path = "";
     for (let px = 0; px <= last; px += 2) {
-      path += `${px ? "L" : "M"}${px.toFixed(1)} ${this._y(track, sample(frames, (px / width) * viewMs)).toFixed(1)} `;
+      path += `${px ? "L" : "M"}${px.toFixed(1)} ${this._y(track, at((px / width) * viewMs)).toFixed(1)} `;
     }
     return path;
   }
@@ -1126,8 +1166,9 @@ class LovensePatternStudio extends HTMLElement {
           staircase += `<line class="step-guide" x1="0" y1="${y}" x2="${width}" y2="${y}"/>`;
         }
         let previous = null;
+        const at = sampler(frames);
         for (let px = 0; px <= last; px += 2) {
-          const out = steps.quantize(sample(frames, (px / width) * viewMs));
+          const out = steps.quantize(at((px / width) * viewMs));
           const y = this._y(active, out / steps.levels).toFixed(1);
           d += previous === null ? `M${px} ${y}` : previous !== y ? ` L${px} ${previous} L${px} ${y}` : "";
           previous = y;

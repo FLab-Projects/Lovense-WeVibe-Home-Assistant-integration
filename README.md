@@ -220,8 +220,10 @@ it, the library in three tabs:
   user has their own). *Play all* plays them in turn.
 - **Playlists** — your own lists: make one, add patterns with the list-plus
   button on any row, play it; next / previous follow the playlist.
-- **All** — the whole library with thumbnails, search and folders; the
-  pencil opens a pattern in the editor.
+- **All** — the whole library with thumbnails, search and folders.
+
+The ⋯ on any pattern: add to a playlist, open in the editor, and for your
+own patterns rename or delete.
 
 Below: intensity, tempo, smoothness and volume, and **Channels** — which
 motions play patterns and how strongly (e.g. vibration 100 %, air 60 %).

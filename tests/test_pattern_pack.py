@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from custom_components.lovense_wevibe.pattern_model import MAX_KEYFRAMES
@@ -66,3 +68,27 @@ def test_preview_shape() -> None:
     assert len(line) == PREVIEW_POINTS
     assert line[0] == "0"
     assert "v" in line  # full strength somewhere
+
+
+async def test_one_build_at_a_time(hass) -> None:
+    """Playing and drawing a pack pattern at once composes it once."""
+    from unittest.mock import patch
+
+    from custom_components.lovense_wevibe.library import PatternLibrary
+
+    library = PatternLibrary(hass)
+    await library.async_load()
+    item = library.get("pack:001")
+    calls = []
+    real = item.factory
+
+    def counted():
+        calls.append(1)
+        return real()
+
+    with patch.object(item, "factory", counted):
+        first, second = await asyncio.gather(
+            library.async_prepare(item), library.async_prepare(item)
+        )
+    assert first is second
+    assert len(calls) == 1

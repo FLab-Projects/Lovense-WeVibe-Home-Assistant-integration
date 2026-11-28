@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.13.1
+
+- **No more stalls when a pack pattern starts**: composing it yields to Home
+  Assistant now and then (it runs in a worker thread, which used to starve
+  the event loop on slow boxes like the Green), playing and drawing the same
+  pattern compose it once, and rotation is computed with a binary search.
+  The studio draws long curves in one pass instead of searching every point.
+- **Pause works every time**: the play/pause and repeat buttons no longer
+  redraw their icon on every update (a click that started on the old icon
+  was lost).
+- The idle wave in the player no longer restarts on every update.
+- **Rename your patterns**: ⋯ on any pattern (player library and Create's
+  cards) adds it to a playlist, opens it in the editor, and renames or
+  deletes your own (`lovense_wevibe/patterns/rename`).
+- The chosen mode keeps its colour on hover, glows, and boings when pressed
+  again. The orb is firmer — small quick wobbles like jelly; the quick
+  buttons stretch it when stronger and squash it when weaker.
+- An empty Playlists tab shows an icon and a button to make one.
+
 ## 0.13.0
 
 - **Favourites and playlists**, per Home Assistant user: a ♥ on any pattern,

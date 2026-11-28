@@ -12,6 +12,7 @@ Built-in names are translated into the Home Assistant server language.
 
 from __future__ import annotations
 
+import asyncio
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -29,7 +30,7 @@ from homeassistant.util.hass_dict import HassKey
 
 from . import pattern_codec, pattern_pack
 from .const import DOMAIN
-from .pattern_model import Pattern, PatternError
+from .pattern_model import MAX_NAME_LENGTH, Pattern, PatternError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -148,6 +149,7 @@ class PatternLibrary:
         self._labels: dict[str, str] = {}
         self._listeners: list[Callable[[], None]] = []
         self._built: OrderedDict[str, LibraryItem] = OrderedDict()
+        self._building: dict[str, asyncio.Future[Pattern]] = {}
 
     # -- loading -------------------------------------------------------------------
 
@@ -240,7 +242,12 @@ class PatternLibrary:
                 oldest.release()
         if item.ready:
             return item.pattern
-        return await self.hass.async_add_executor_job(item.build)
+        # one build per item: playing it and drawing it in the studio at the
+        # same moment must not compose it twice
+        if (building := self._building.get(item.id)) is None:
+            building = self._building[item.id] = self.hass.async_add_executor_job(item.build)
+            building.add_done_callback(lambda _future: self._building.pop(item.id, None))
+        return await asyncio.shield(building)
 
     def get(self, item_id: str) -> LibraryItem | None:
         return self._items.get(item_id)
@@ -305,6 +312,19 @@ class PatternLibrary:
             if existing is None or not existing.editable:
                 raise KeyError(item_id)
         item = self._save(pattern, item_id)
+        self._changed()
+        return item
+
+    @callback
+    def async_rename(self, item_id: str, name: str) -> LibraryItem:
+        """Give a user pattern a new name (made unique like on save)."""
+        item = self._items.get(item_id)
+        if item is None or not item.editable:
+            raise KeyError(item_id)
+        name = name.strip()[:MAX_NAME_LENGTH]
+        if not name:
+            raise ValueError("empty name")
+        item.pattern.name = item.name = self._unique_name(name, keep_id=item_id)
         self._changed()
         return item
 

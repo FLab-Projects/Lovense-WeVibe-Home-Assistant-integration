@@ -846,3 +846,26 @@ async def test_favorites_playlists_and_queue(
     assert renamed["result"]["playlists"][0]["name"] == "Night"
     deleted = await ask(mine, type=f"{DOMAIN}/user/playlist_delete", playlist_id=playlist_id)
     assert deleted["result"]["playlists"] == []
+
+
+async def test_rename_pattern(hass: HomeAssistant, radio: FakeRadio, hass_ws_client) -> None:
+    await setup_toy(hass, radio)
+    client = await hass_ws_client(hass)
+
+    async def ask(**message):
+        await client.send_json_auto_id(message)
+        return await client.receive_json()
+
+    for name in ("Morning", "Evening"):
+        pattern = from_levels([10, 20], 500, name=name).to_dict()
+        saved = await ask(type=f"{DOMAIN}/patterns/save", pattern=pattern)
+    evening = saved["result"]["id"]
+    renamed = await ask(type=f"{DOMAIN}/patterns/rename", pattern_id=evening, name=" Night ")
+    assert renamed["result"]["name"] == "Night"
+    # names stay unique, built-ins cannot be renamed
+    clash = await ask(type=f"{DOMAIN}/patterns/rename", pattern_id=evening, name="Morning")
+    assert clash["result"]["name"] == "Morning (2)"
+    built_in = await ask(type=f"{DOMAIN}/patterns/rename", pattern_id="pack:001", name="Mine")
+    assert not built_in["success"]
+    got = await ask(type=f"{DOMAIN}/patterns/get", pattern_id=evening)
+    assert got["result"]["pattern"]["name"] == "Morning (2)"

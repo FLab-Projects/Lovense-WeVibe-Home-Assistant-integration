@@ -58,17 +58,20 @@ const MODE_ICONS = {
 const svgIcon = (path, size = 22) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>`;
 
+// the sidebar's mdi:sine-wave
+const LOGO_ICON =
+  "M16.5,21C13.5,21 12.31,16.76 11.05,12.28C10.14,9.04 9,5 7.5,5C4.11,5 4,11.93 4,12H2C2,11.63 2.06,3 7.5,3C10.5,3 11.71,7.25 12.97,11.74C13.83,14.8 15,19 16.5,19C19.94,19 20.03,12.07 20.03,12H22.03C22.03,12.37 21.97,21 16.5,21Z";
 const PALETTE_ICON =
   "M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z";
 const FULLSCREEN_ICON = "M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z";
 const EXIT_FULLSCREEN_ICON = "M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z";
 
 const STYLE = `
-:host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
+:host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; --primary-color: var(--accent-a); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-.toolbar { position: relative; display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, white); }
-.toolbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); opacity: .55; }
+.toolbar { position: relative; display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; color: white; background: linear-gradient(110deg, color-mix(in srgb, var(--accent-a) 82%, #000), color-mix(in srgb, var(--accent-b) 82%, #000)); }
+.toolbar .logo { display: inline-flex; filter: drop-shadow(0 1px 4px rgba(0, 0, 0, .25)); }
 .toolbar .title { font-size: 20px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar button, .toolbar .sel-button { color: inherit; background: transparent; border-color: rgba(255, 255, 255, .45); }
 .toolbar .toy-select { max-width: 40vw; }
@@ -169,8 +172,16 @@ svg.chart.readonly { cursor: default; }
 .empty .wave-bg { stroke: color-mix(in srgb, var(--accent-a) 25%, transparent); }
 .empty .wave-flow { stroke: url(#empty-gradient); stroke-dasharray: 90 400; animation: flow 3.2s linear infinite; }
 .small { height: 32px; padding: 0 10px; font-size: 13px; }
-label.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-label.check input { height: auto; }
+label.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+/* every checkbox is a jelly switch */
+input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 40px; height: 24px; margin: 0; padding: 0; border: none; border-radius: 999px; background: var(--secondary-background-color); box-shadow: inset 0 0 0 1px var(--divider-color); cursor: pointer; transition: background-color .25s, box-shadow .25s; }
+input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); transition: transform .4s var(--spring), width .2s var(--ease); }
+input[type=checkbox]:checked { background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: none; }
+input[type=checkbox]:checked::after { transform: translateX(16px); }
+input[type=checkbox]:active:not(:disabled)::after { width: 23px; }
+input[type=checkbox]:checked:active:not(:disabled)::after { transform: translateX(11px); }
+input[type=checkbox]:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-a) 30%, transparent); }
+input[type=checkbox]:disabled { opacity: .45; cursor: default; }
 .length input { width: 90px; }
 .drop { position: absolute; inset: 12px; z-index: 8; display: none; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent-a) 14%, transparent); border: 3px dashed var(--accent-a); border-radius: var(--radius); font-size: 18px; pointer-events: none; backdrop-filter: blur(3px); }
 :host(.dragging) .drop { display: flex; animation: pop .2s var(--ease); }
@@ -187,12 +198,14 @@ label.check input { height: auto; }
 @media (max-width: 640px) {
   .toolbar .title, .toolbar .panic .label, .status .status-text { display: none; }
   .toolbar { gap: 6px; padding: 0 6px; }
-  .toolbar .toy-select { max-width: 38vw; }
+  .toolbar .toy-select { max-width: 34vw; }
+  .toolbar button.icon-button { width: 32px; }
   main { padding: 12px 10px 20px; }
-  .modes { order: 2; padding: 0; border-top: 1px solid var(--divider-color); background: var(--card-background-color); padding-bottom: env(safe-area-inset-bottom); }
-  .modes .tabs { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; padding: 6px 8px; border: none; border-radius: 0; box-shadow: none; background: transparent; }
-  .modes button { flex-direction: column; gap: 2px; height: 56px; padding: 0 4px; font-size: 12px; border-radius: 16px; }
-  .modes button.on { color: var(--primary-color); background: color-mix(in srgb, var(--accent-a) 14%, transparent); box-shadow: none; }
+  /* a floating glass bar, always in reach of the thumb */
+  .modes { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 7; padding: 0; pointer-events: none; }
+  .modes .tabs { pointer-events: auto; display: grid; grid-template-columns: repeat(3, 1fr); width: min(100%, 420px); padding: 6px; gap: 4px; border-radius: 30px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .25); }
+  .modes button { flex-direction: column; gap: 2px; height: 54px; padding: 0 4px; font-size: 11px; border-radius: 24px; }
+  main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
   .create-bar button .label { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -216,10 +229,10 @@ ${THEME_STYLE}
 @keyframes boing { 20% { transform: scale(1.12, .84); } 45% { transform: scale(.93, 1.08); } 70% { transform: scale(1.04, .97); } }
 .modes button svg { pointer-events: none; }
 @media (max-width: 640px) {
-  .modes button.on, .modes button.on:hover:not(:disabled) { color: var(--primary-color); background: color-mix(in srgb, var(--accent-a) 14%, transparent); box-shadow: none; transform: none; }
-  .modes button.boing { animation: boing .55s var(--spring); }
+  .modes button.on:hover:not(:disabled) { transform: none; }
 }
-:host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+@media (max-width: 420px) { .toolbar .logo { display: none; } }
+:host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation: none !important; transition: none !important; }
 `;
 
 function readMode() {
@@ -264,6 +277,7 @@ class LovensePatternStudio extends HTMLElement {
       onEdit: (id) => this._editFromPlayer(id),
       dialogRoot: () => this.shadowRoot,
       onLibraryChanged: () => this._afterLibraryChange(),
+      onCreate: () => this._setView("create"),
     });
     this._picking = false;
     this._picker = new Picker({
@@ -439,12 +453,15 @@ class LovensePatternStudio extends HTMLElement {
   }
 
   async _loadToys() {
+    const before = JSON.stringify(this._toys);
     try {
       this._toys = (await this._ws("toys")).toys;
     } catch (err) {
       this._fail(err);
       this._toys = [];
     }
+    // the list reloads when the picker opens: nothing new, nothing redrawn
+    if (before === JSON.stringify(this._toys) && this._control.map) return;
     let changed = false;
     if (!this._toys.some((toy) => toy.device_id === this._toyId)) {
       const connected = this._toys.find((toy) => toy.connected) || this._toys[0];
@@ -478,6 +495,7 @@ class LovensePatternStudio extends HTMLElement {
       <style>${STYLE}</style>
       <div class="toolbar">
         <span class="menu"></span>
+        <span class="logo" aria-hidden="true">${svgIcon(LOGO_ICON, 26)}</span>
         <span class="title">Pattern Studio</span>
         <span class="toy-slot"></span>
         <span class="status"></span>

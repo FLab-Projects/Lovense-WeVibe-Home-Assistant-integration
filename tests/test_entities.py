@@ -81,7 +81,7 @@ async def test_pattern_settings_restore(hass: HomeAssistant, radio: FakeRadio) -
     await hass.services.async_call(
         "number",
         "set_value",
-        {"entity_id": "number.lovense_lush_pattern_intensity", "value": 70},
+        {"entity_id": "number.lovense_lush_pattern_strength", "value": 70},
         blocking=True,
     )
     assert entry.runtime_data.player.intensity == 70
@@ -89,7 +89,7 @@ async def test_pattern_settings_restore(hass: HomeAssistant, radio: FakeRadio) -
     radio.present.discard(LOVENSE_ADDRESS)
     radio.client(LOVENSE_ADDRESS).drop()
     await hass.async_block_till_done()
-    assert hass.states.get("number.lovense_lush_pattern_intensity").state == "70.0"
+    assert hass.states.get("number.lovense_lush_pattern_strength").state == "70.0"
 
 
 async def test_home_assistant_stop_stops_toy(hass: HomeAssistant, radio: FakeRadio) -> None:

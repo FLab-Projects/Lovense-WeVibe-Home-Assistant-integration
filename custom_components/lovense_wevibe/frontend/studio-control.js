@@ -22,12 +22,14 @@ const ICONS = {
   stop: "M18,18H6V6H18V18Z",
   timer: "M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z",
   edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
+  grid: "M3,11H11V3H3M3,21H11V13H3M13,21H21V13H13M13,3V11H21V3",
   heart: "M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z",
   heart_outline:
     "M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z",
   playlist_add: "M14,10H3V12H14V10M14,6H3V8H14V6M18,14V10H16V14H12V16H16V20H18V16H22V14H18M3,16H10V14H3V16Z",
   close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
   open: "M14,3V5H17.59L7.76,14.83L9.17,16.24L19,6.41V10H21V3M19,19H5V5H12V3H5C3.89,3 3,3.9 3,5V19A2,2 0 0,0 5,21H19A2,2 0 0,0 21,19V12H19V19Z",
+  copy: "M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z",
   more: "M12,16A2,2 0 0,1 14,18A2,2 0 0,1 12,20A2,2 0 0,1 10,18A2,2 0 0,1 12,16M12,10A2,2 0 0,1 14,12A2,2 0 0,1 12,14A2,2 0 0,1 10,12A2,2 0 0,1 12,10M12,4A2,2 0 0,1 14,6A2,2 0 0,1 12,8A2,2 0 0,1 10,6A2,2 0 0,1 12,4Z",
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   playlist: "M15,6H3V8H15V6M15,10H3V12H15V10M3,16H11V14H3V16M17,6V14.18C16.69,14.07 16.35,14 16,14A3,3 0 0,0 13,17A3,3 0 0,0 16,20A3,3 0 0,0 19,17V8H22V6H17Z",
@@ -86,7 +88,10 @@ export const CONTROL_STYLE = `
 .rng::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 5px color-mix(in srgb, var(--c) 30%, transparent); transition: transform .3s var(--spring); }
 .rng:active::-moz-range-thumb { transform: scale(1.18); }
 .slider-line { display: grid; grid-template-columns: 120px minmax(0, 1fr) 52px; align-items: center; gap: 12px; }
-.slider-line > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slider-line > span:first-child:not(.lbl) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slider-line > span.lbl { display: grid; gap: 1px; white-space: normal; overflow: visible; line-height: 1.25; }
+.slider-line .lbl small { color: var(--secondary-text-color); font-size: 11px; }
+.slider-line:has(.lbl) { grid-template-columns: 160px minmax(0, 1fr) 52px; }
 .slider-line .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
 .slider-line .value.bump { animation: bump .35s var(--spring); }
 @keyframes bump { 40% { transform: scale(1.18); color: var(--primary-text-color); } }
@@ -154,13 +159,13 @@ export const CONTROL_STYLE = `
 .row-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
 .row-btn.fav { color: #E0457B; }
 .row-btn.pop { animation: heart .45s var(--spring); }
+.lib-row.leaving { opacity: 0; transform: translateX(24px); transition: opacity .25s, transform .25s var(--ease); }
 @keyframes heart { 30% { transform: scale(1.35); } 60% { transform: scale(.9); } }
 .lib-row .hover-only { opacity: 0; }
 .lib-row:hover .hover-only, .lib-row .hover-only:focus-visible { opacity: 1; }
 .lib-empty { padding: 28px 12px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
-.lib-empty .big-heart { color: color-mix(in srgb, #E0457B 60%, transparent); }
-.lib-empty .big-list { display: inline-flex; width: 64px; height: 64px; margin-bottom: 8px; border-radius: 20px; align-items: center; justify-content: center; color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent-b) 30%, transparent); }
-.lib-empty .big-list svg { width: 34px; height: 34px; }
+.lib-empty .big-icon { color: color-mix(in srgb, var(--accent-a) 55%, transparent); margin-bottom: 4px; }
+.lib-empty .big-icon.heart { color: color-mix(in srgb, #E0457B 60%, transparent); }
 button svg, .row-btn svg { pointer-events: none; }
 .eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 14px; flex: none; }
 .eq i { width: 3px; background: var(--row-color); border-radius: 2px; animation: eq 1s ease-in-out infinite; }
@@ -175,7 +180,7 @@ button svg, .row-btn svg { pointer-events: none; }
 @media (max-width: 900px) { .ctl-grid.two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
   .ctl .card { padding: 16px; border-radius: 20px; }
-  .slider-line { grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 10px; }
+  .slider-line, .slider-line:has(.lbl) { grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 10px; }
   .chan-line { grid-template-columns: auto minmax(0, 1fr) 44px; }
   .chan-line .chan-name { display: none; }
   .hero { flex-wrap: wrap; gap: 14px; }
@@ -262,8 +267,17 @@ class Jelly {
     this.kick();
   }
 
+  get calm() {
+    return !!this.el.getRootNode()?.host?.classList.contains("calm");
+  }
+
   kick() {
     if (this.raf) return;
+    if (this.calm) {
+      // reduced motion: the orb keeps still
+      this.el.style.transform = "";
+      return;
+    }
     let last = performance.now();
     const step = (now) => {
       const dt = Math.min(0.032, (now - last) / 1000);
@@ -299,7 +313,7 @@ class Jelly {
 }
 
 export class ToyControl {
-  constructor({ t, ws, hass, toast, fail, library, onEdit, dialogRoot, onLibraryChanged }) {
+  constructor({ t, ws, hass, toast, fail, library, onEdit, dialogRoot, onLibraryChanged, onCreate }) {
     this.t = t;
     this.ws = ws;
     this.hass = hass; // () => hass
@@ -309,6 +323,7 @@ export class ToyControl {
     this.onEdit = onEdit;
     this.dialogRoot = dialogRoot; // () => shadow root for dialogs
     this.onLibraryChanged = onLibraryChanged; // after a rename or delete: reload the list
+    this.onCreate = onCreate; // "make your first pattern" → Create mode
     this.toy = null;
     this.map = null;
     this.mode = null;
@@ -382,6 +397,14 @@ export class ToyControl {
 
   outputTrack(output) {
     return output.index ? `${output.kind}:${output.index}` : output.kind;
+  }
+
+  /** "3 patterns" with the right Russian plural. */
+  count(n) {
+    const tail = n % 100;
+    const last = n % 10;
+    const form = tail > 10 && tail < 20 ? "many" : last === 1 ? "one" : last >= 2 && last <= 4 ? "few" : "many";
+    return this.t(`patterns_${form}`, { n });
   }
 
   item(id) {
@@ -469,7 +492,7 @@ export class ToyControl {
       .filter(([role]) => this.ent(role))
       .map(
         ([role, label]) =>
-          `<div class="slider-line"><span>${escapeHtml(t(label))}</span>${this.slider(this.ent(role), { label: t(label) })}<span class="value" data-value="${escapeHtml(this.ent(role))}"></span></div>`
+          `<div class="slider-line"><span class="lbl">${escapeHtml(t(label))}<small>${escapeHtml(t(`${label}_hint`))}</small></span>${this.slider(this.ent(role), { label: t(label) })}<span class="value" data-value="${escapeHtml(this.ent(role))}"></span></div>`
       )
       .join("");
     const channels = kinds.length
@@ -510,7 +533,7 @@ export class ToyControl {
       </div>
       <div class="card live settings">
         ${settings}
-        ${player ? `<div class="slider-line"><span>${escapeHtml(t("volume"))}</span><input class="rng" type="range" data-volume="${escapeHtml(player)}" min="0" max="100" step="1" aria-label="${escapeHtml(t("volume"))}"><span class="value" data-volume-value></span></div>` : ""}
+        ${player ? `<div class="slider-line"><span class="lbl">${escapeHtml(t("volume"))}<small>${escapeHtml(t("volume_hint"))}</small></span><input class="rng" type="range" data-volume="${escapeHtml(player)}" min="0" max="100" step="1" aria-label="${escapeHtml(t("volume"))}"><span class="value" data-volume-value></span></div>` : ""}
         ${channels}
       </div>
     </div>`;
@@ -546,7 +569,7 @@ export class ToyControl {
     root.querySelector(".lib-tabs").innerHTML = [
       ["favorites", `${icon("heart", 16)}${escapeHtml(t("favorites"))}${favorites.length ? ` <span class="count">${favorites.length}</span>` : ""}`],
       ["playlists", `${icon("playlist", 16)}${escapeHtml(t("playlists"))}`],
-      ["all", escapeHtml(t("all_patterns"))],
+      ["all", `${icon("grid", 16)}${escapeHtml(t("all_patterns"))}`],
     ]
       .map(([tab, html]) => `<button role="tab" data-tab="${tab}" class="${this.tab === tab ? "on" : ""}" aria-selected="${this.tab === tab}">${html}</button>`)
       .join("");
@@ -557,7 +580,7 @@ export class ToyControl {
         : "";
       list.innerHTML = favorites.length
         ? favorites.map((item) => this.rowHtml(item, { context: "favorites" })).join("")
-        : `<div class="lib-empty"><div class="big-heart">${icon("heart", 36)}</div>${escapeHtml(t("favorites_empty"))}</div>`;
+        : `<div class="lib-empty"><div class="big-icon heart">${icon("heart", 36)}</div>${escapeHtml(t("favorites_empty"))}</div>`;
     } else if (this.tab === "playlists") {
       const playlist = this.user.playlists.find((p) => p.id === this.openPlaylist);
       if (playlist) {
@@ -569,20 +592,21 @@ export class ToyControl {
           ${items.length ? `<button class="small" data-play-all="${escapeHtml(playlist.id)}">${icon("play", 16)}${escapeHtml(t("play_all"))}</button>` : ""}`;
         list.innerHTML = items.length
           ? items.map((item, index) => this.rowHtml(item, { context: "playlist", index })).join("")
-          : `<div class="lib-empty">${escapeHtml(t("playlist_empty"))}</div>`;
+          : `<div class="lib-empty"><div class="big-icon">${icon("playlist", 36)}</div>${escapeHtml(t("playlist_empty"))}</div>`;
       } else {
-        tools.innerHTML = `<span class="grow"></span><button class="small" data-new-playlist>+ ${escapeHtml(t("playlist_new"))}</button>`;
+        // the empty state carries its own button: one is enough
+        tools.innerHTML = this.user.playlists.length ? `<span class="grow"></span><button class="small" data-new-playlist>+ ${escapeHtml(t("playlist_new"))}</button>` : "";
         list.innerHTML = this.user.playlists.length
           ? this.user.playlists
               .map(
                 (p) => `<div class="lib-row pl-row" data-open-playlist="${escapeHtml(p.id)}" style="--row-color:var(--accent-a)">
                   <span class="pl-icon">${icon("playlist", 20)}</span>
-                  <span class="name">${escapeHtml(p.name)}<div class="sub">${escapeHtml(t("playlist_count", { n: p.items.length }))}</div></span>
+                  <span class="name">${escapeHtml(p.name)}<div class="sub">${escapeHtml(this.count(p.items.length))}</div></span>
                   ${p.items.length ? `<button class="row-btn" data-play-all="${escapeHtml(p.id)}" title="${escapeHtml(t("play_all"))}">${icon("play", 22)}</button>` : ""}
                 </div>`
               )
               .join("")
-          : `<div class="lib-empty"><div class="big-list">${icon("playlist", 40)}</div>${escapeHtml(t("playlists_empty"))}<div style="margin-top:12px"><button class="small" data-new-playlist>+ ${escapeHtml(t("playlist_new"))}</button></div></div>`;
+          : `<div class="lib-empty"><div class="big-icon">${icon("playlist", 36)}</div>${escapeHtml(t("playlists_empty"))}<div style="margin-top:12px"><button class="small" data-new-playlist>+ ${escapeHtml(t("playlist_new"))}</button></div></div>`;
       }
     } else {
       if (!tools.querySelector(".lib-search")) {
@@ -595,18 +619,49 @@ export class ToyControl {
       const items = this.library().filter(
         (item) => (this.filter === "all" || item.category === this.filter) && (!query || item.name.toLowerCase().includes(query))
       );
-      list.innerHTML = items.map((item) => this.rowHtml(item)).join("");
+      if (items.length) list.innerHTML = items.map((item) => this.rowHtml(item)).join("");
+      else if (this.filter === "user" && !query) {
+        list.innerHTML = `<div class="lib-empty"><div class="big-icon">${icon("edit", 34)}</div>${escapeHtml(t("mine_empty"))}<div style="margin-top:12px"><button class="small" data-go-create>${escapeHtml(t("mine_create"))}</button></div></div>`;
+      } else list.innerHTML = `<div class="lib-empty"><div class="big-icon">${icon("grid", 34)}</div>${escapeHtml(t("nothing_found"))}</div>`;
     }
   }
 
   async setFavorite(id, favorite) {
-    // show it at once; the server answer confirms
+    // show it at once, without redrawing the list; the server answer confirms
     this.user.favorites = favorite ? [id, ...this.user.favorites.filter((x) => x !== id)] : this.user.favorites.filter((x) => x !== id);
-    this.renderLibrary();
+    this.paintFavorite(id, favorite);
     try {
       this.user = await this.ws("user/favorite", { pattern_id: id, favorite });
     } catch (err) {
       this.fail(err);
+    }
+  }
+
+  /** Hearts, the tab's counter, and in Favourites the row itself (it slides away). */
+  paintFavorite(id, favorite) {
+    const root = this.container;
+    if (!root) return;
+    root.querySelectorAll(`[data-fav="${CSS.escape(id)}"]`).forEach((button) => {
+      button.classList.toggle("fav", favorite);
+      button.setAttribute("aria-pressed", String(favorite));
+      button.title = this.t(favorite ? "unfavorite" : "favorite");
+      button.innerHTML = icon(favorite ? "heart" : "heart_outline", 20);
+      button.classList.remove("pop");
+      void button.offsetWidth;
+      button.classList.add("pop");
+    });
+    const count = this.user.favorites.length;
+    const tab = root.querySelector('[data-tab="favorites"] .count');
+    if (tab) tab.textContent = count || "";
+    else if (count) root.querySelector('[data-tab="favorites"]')?.insertAdjacentHTML("beforeend", ` <span class="count">${count}</span>`);
+    if (this.tab === "favorites" && !favorite) {
+      const row = root.querySelector(`.lib-row[data-play="${CSS.escape(id)}"]`);
+      if (!row) return;
+      row.classList.add("leaving");
+      setTimeout(() => {
+        row.remove();
+        if (!this.user.favorites.length) this.renderLibrary();
+      }, 260);
     }
   }
 
@@ -657,7 +712,7 @@ export class ToyControl {
       content: `<div class="add-list">${lists
         .map(
           (p) =>
-            `<button data-choose="${escapeHtml(p.id)}" ${p.items.includes(id) ? "disabled" : ""}>${icon("playlist", 20)}<span>${escapeHtml(p.name)}</span><span class="sub" style="margin-left:auto">${escapeHtml(t("playlist_count", { n: p.items.length }))}</span></button>`
+            `<button data-choose="${escapeHtml(p.id)}" ${p.items.includes(id) ? "disabled" : ""}>${icon("playlist", 20)}<span>${escapeHtml(p.name)}</span><span class="sub" style="margin-left:auto">${escapeHtml(this.count(p.items.length))}</span></button>`
         )
         .join("")}<button data-choose="new">+ ${escapeHtml(t("playlist_new"))}</button></div>`,
       actions: [{ id: "cancel", label: t("cancel") }],
@@ -696,7 +751,7 @@ export class ToyControl {
             ["rename", "rename", t("rename")],
             ["delete", "delete", t("delete")],
           ]
-        : []),
+        : [["copy", "copy", t("save_copy")]]),
     ];
     const { action } = await openDialog(this.dialogRoot(), {
       title: item.name,
@@ -714,6 +769,7 @@ export class ToyControl {
     if (action === "add") await this.addToPlaylist(id);
     else if (action === "edit") this.onEdit?.(id);
     else if (action === "rename") await this.renamePattern(id);
+    else if (action === "copy") await this.copyPattern(id);
     else if (action === "delete") await this.deletePattern(id);
   }
 
@@ -726,6 +782,21 @@ export class ToyControl {
       item.name = renamed.name;
       this.onLibraryChanged?.();
       this.renderLibrary();
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  /** Built-ins cannot be renamed or changed: a copy in "Mine" can. */
+  async copyPattern(id) {
+    const item = this.item(id);
+    const name = item && (await this.askName(this.t("save_copy"), `${item.name} (${this.t("copy_suffix")})`, this.t("name")));
+    if (!name) return;
+    try {
+      const { pattern } = await this.ws("patterns/get", { pattern_id: id });
+      await this.ws("patterns/save", { pattern: { ...pattern, name } });
+      this.toast(this.t("copy_saved"));
+      this.onLibraryChanged?.();
     } catch (err) {
       this.fail(err);
     }
@@ -777,7 +848,6 @@ export class ToyControl {
       const favorite = !this.user.favorites.includes(el.dataset.fav);
       haptic(favorite ? [6, 40, 10] : 6);
       await this.setFavorite(el.dataset.fav, favorite);
-      this.container.querySelector(`[data-fav="${CSS.escape(el.dataset.fav)}"]`)?.classList.add("pop");
     } else if (el.dataset.more) {
       event.stopPropagation();
       await this.moreMenu(el.dataset.more);
@@ -796,6 +866,8 @@ export class ToyControl {
         const playlist = this.user.playlists.find((p) => p.id === el.dataset.playAll);
         if (playlist) this.playQueue(playlist.items, null, playlist.name);
       }
+    } else if (el.dataset.goCreate !== undefined) {
+      this.onCreate?.();
     } else if (el.dataset.newPlaylist !== undefined) {
       const name = await this.askName(t("playlist_new"));
       if (!name) return;
@@ -903,6 +975,11 @@ export class ToyControl {
   }
 
   bind(container) {
+    // the container outlives a render: drop the previous render's listeners,
+    // or every click would run once per render (a pile of dialogs)
+    this.listeners?.abort();
+    this.listeners = new AbortController();
+    const signal = this.listeners.signal;
     container.addEventListener("input", (event) => {
       const target = event.target;
       if (target.dataset.entity) {
@@ -916,7 +993,7 @@ export class ToyControl {
         this.search = target.value;
         this.renderLibrary();
       }
-    });
+    }, { signal });
     container.addEventListener("change", (event) => {
       const target = event.target;
       if (target.dataset.entity) {
@@ -926,7 +1003,7 @@ export class ToyControl {
         this.call("media_player", "volume_set", { entity_id: target.dataset.volume, volume_level: Number(target.value) / 100 });
         setTimeout(() => this.dragging.delete("volume"), 400);
       }
-    });
+    }, { signal });
     container.addEventListener("click", (event) => {
       const el = event.target.closest("button, .lib-row");
       if (!el) return;
@@ -977,7 +1054,7 @@ export class ToyControl {
           this.call("media_player", "repeat_set", { entity_id: player, repeat: next });
         }
       }
-    });
+    }, { signal });
   }
 
   /** Sleep timer: a dropdown of durations; once armed its button counts down. */
@@ -1232,6 +1309,7 @@ export class ToyControl {
   }
 
   destroy() {
+    this.listeners?.abort();
     cancelAnimationFrame(this.raf);
     clearInterval(this.timerClock);
     this.jelly?.destroy();

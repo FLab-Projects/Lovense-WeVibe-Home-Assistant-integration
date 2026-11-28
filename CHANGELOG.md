@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.14.0
+
+A tidy-up round: everything that was found in testing, plus a pass over
+the wording.
+
+- **Friendlier words**: the first mode is now **Remote** («Пульт»), the
+  library filters are Basics / Collection / Mine, and the pattern sliders
+  carry a short hint each — **Pattern strength**, **Speed**, **Smoothness**
+  and **Overall power** (was Intensity / Tempo / Volume). The number
+  entities got the same names; entity IDs you already have stay as they are
+  (new installs get `number.<toy>_pattern_strength` / `_pattern_speed`).
+- **Mobile**: the mode switcher is a floating glass bar pinned to the bottom
+  of the screen, always within reach.
+- **Every checkbox is a jelly switch**, the accent colours reach Home
+  Assistant's own controls (switches, focus rings), and the toolbar shows a
+  wave logo.
+- **Reduce motion** (was «Calm») now switches animations off entirely —
+  only the player's playhead keeps moving.
+- **Fixed**: «New playlist» and ⋯ opening a pile of dialogs at once (event
+  listeners were added again on every redraw); a ♥ redrawing the whole
+  panel; the panel blinking when the toy list hadn't changed; the theme
+  dialog sometimes opening the colour picker by itself; the lock screen
+  drifting, squashing the keypad on phones and overflowing the frame on
+  desktop.
+- **Built-in patterns** can't be renamed, but their ⋯ menu now has
+  **Save a copy** — the copy is yours to rename and edit.
+- Empty states got the same minimalist icons everywhere, «Mine» included,
+  with a button to create your first pattern; the «All» tab has an icon.
+
 ## 0.13.1
 
 - **No more stalls when a pack pattern starts**: composing it yields to Home

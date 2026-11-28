@@ -125,7 +125,7 @@ is turned on again.
 ### What you get
 
 Every toy is a regular Home Assistant device. **Controls**: a slider per
-motion, the pattern picker and player with intensity, tempo and smoothness,
+motion, the pattern picker and player with strength, speed and smoothness,
 stop and power-off buttons. **Configuration**: pattern adaptation, which
 outputs take part, music delay and the start level. Plus the **battery** and
 the **connection** state:
@@ -145,7 +145,7 @@ the **connection** state:
 
 ### On a dashboard
 
-The integration brings its own card — the studio's **Simple** or
+The integration brings its own card — the studio's **Remote** or
 **Patterns** screen for one toy, with its connection, battery and a stop
 button. Add it from the card picker (*Lovense & WeVibe toy*) or in YAML:
 
@@ -156,7 +156,7 @@ mode: simple                    # or: patterns
 ```
 
 <p align="center">
-  <img src="images/card-en.png" alt="The toy card in Simple and Patterns mode" width="760">
+  <img src="images/card-en.png" alt="The toy card in Remote and Patterns mode" width="760">
 </p>
 
 Prefer the standard cards? Every toy has a media player called
@@ -171,8 +171,8 @@ cards:
   - type: entities
     entities:
       - select.lovense_nora_pattern
-      - number.lovense_nora_pattern_intensity
-      - number.lovense_nora_pattern_tempo
+      - number.lovense_nora_pattern_strength
+      - number.lovense_nora_pattern_speed
       - number.lovense_nora_vibration
       - number.lovense_nora_rotation
       - sensor.lovense_nora_battery
@@ -188,8 +188,8 @@ Pick a pattern in the **Pattern** list, the media player's *Browse media* or
 with the `lovense_wevibe.play_pattern` action. Three sliders shape it while
 it plays:
 
-- **Pattern intensity** — how strong;
-- **Pattern tempo** — how fast (25–400 %);
+- **Pattern strength** — how strongly patterns play;
+- **Pattern speed** — how fast (25–400 %);
 - **Pattern smoothness** — softens sudden jumps.
 
 Low settings never fade into nothing: every output starts at a **start
@@ -207,7 +207,7 @@ to it are its connection and battery, a full-screen button and the red
 **Stop all**. The controls adapt to the toy: a Nora gets vibration and
 rotation, a Max vibration and air, a Lapis three motors. Three modes:
 
-**Simple** — one card per channel: a slider for its power, a switch to turn
+**Remote** — one card per channel: a slider for its power, a switch to turn
 it on and off, and *Off / Soft / Medium / Strong* for all at once. The orb
 breathes with the strongest channel — and it is made of jelly: drag it up
 or down to set every channel at once, tap it and it wobbles.
@@ -225,16 +225,18 @@ it, the library in three tabs:
 The ⋯ on any pattern: add to a playlist, open in the editor, and for your
 own patterns rename or delete.
 
-Below: intensity, tempo, smoothness and volume, and **Channels** — which
+Below: **Pattern strength** (how strongly patterns play), **Speed**,
+**Smoothness** and **Overall power** (a ceiling for everything — patterns,
+music and the sliders), and **Channels** — which
 motions play patterns and how strongly (e.g. vibration 100 %, air 60 %).
 
-The **sleep timer** (under the player, and in Simple mode) stops everything
+The **sleep timer** (under the player, and in Remote mode) stops everything
 the toy plays after 15 minutes to 2 hours: patterns and music fade out over
 a few seconds instead of cutting off. Moving a slider meanwhile does not
 cancel it.
 
 <p align="center">
-  <img src="images/studio-simple-en.png" alt="Simple mode: a card per channel" width="900">
+  <img src="images/studio-simple-en.png" alt="Remote mode: a card per channel" width="900">
 </p>
 
 **Create** — opens on a page of big tiles (*Draw*, *Record*, *Import*,
@@ -272,12 +274,12 @@ pattern is easy to recognise before opening it. Then the editor:
 thumbs, and the full-screen button hides the browser — like a music app.
 
 <p align="center">
-  <img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Simple, Patterns and recording" width="900">
+  <img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Remote, Patterns and recording" width="900">
 </p>
 
 **Look and feel** — the palette button in the header: eight colour themes
 or two colours of your own, haptic ticks on phones that can (sliders,
-switches, hearts), and a calm mode with fewer animations. Saved in the
+switches, hearts), and *Reduce motion*, which switches animations off. Saved in the
 browser, so everyone keeps their own. On a phone, swipe left or right to
 change modes.
 

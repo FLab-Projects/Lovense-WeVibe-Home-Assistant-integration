@@ -90,7 +90,8 @@ export function openDialog(root, { title, text = "", content = "", actions, vali
     root.append(backdrop);
     onOpen?.(dialog, close);
     const focus =
-      dialog.querySelector("input:not([type=checkbox]):not([type=file]), textarea") ||
+      // text fields only: focusing a colour input opens its picker on some phones
+      dialog.querySelector("input:not([type=checkbox]):not([type=file]):not([type=color]):not([type=range]), textarea") ||
       dialog.querySelector("button.primary, button.danger") ||
       dialog.querySelector("button");
     focus?.focus();

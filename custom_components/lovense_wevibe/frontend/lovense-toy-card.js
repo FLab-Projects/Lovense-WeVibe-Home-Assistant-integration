@@ -18,7 +18,7 @@ import { applyTheme } from "./studio-theme.js";
 const CARD = "lovense-toy-card";
 
 const STYLE = `
-:host { display: block; --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --radius-small: 12px; --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
+:host { display: block; --primary-color: var(--accent-a); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --radius-small: 12px; --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
 * { box-sizing: border-box; }
 ha-card { overflow: hidden; }
 .head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 0; }
@@ -44,7 +44,7 @@ button:active:not(:disabled) { transform: scale(.96); }
 ${SELECT_STYLE}
 ${DIALOG_STYLE}
 ${CONTROL_STYLE}
-:host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+:host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation: none !important; transition: none !important; }
 /* inside a card the studio's cards become plain sections (after CONTROL_STYLE: these win) */
 .ctl { gap: 0; }
 .ctl .card { border: none; box-shadow: none; padding: 14px 0; background: transparent; border-radius: 0; animation: none; }
@@ -61,8 +61,8 @@ ${CONTROL_STYLE}
 .ctl .libcard { min-height: 0; }
 .now-clear { top: 22px; right: 8px; }
 .chan { gap: 6px; }
-.slider-line { grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 10px; }
-.slider-line > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slider-line, .slider-line:has(.lbl) { grid-template-columns: 116px minmax(0, 1fr) 44px; gap: 10px; }
+.slider-line > span:first-child:not(.lbl) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chan-line { grid-template-columns: auto minmax(0, 1fr) 44px; }
 .chan-line .chan-name { display: none; }
 .now-art { height: 90px; }
@@ -167,6 +167,10 @@ class LovenseToyCard extends HTMLElement {
       hass: () => this._hass,
       toast: (message) => toast(this, message),
       dialogRoot: () => this.shadowRoot,
+      onCreate: () => {
+        history.pushState(null, "", "/pattern-studio");
+        window.dispatchEvent(new CustomEvent("location-changed"));
+      },
       onLibraryChanged: async () => {
         this._library = (await this._ws("patterns/list")).patterns;
         this._control?.renderLibrary();

@@ -144,13 +144,13 @@
         "name": "Position move time"
       },
       "pattern_intensity": {
-        "name": "Pattern intensity"
+        "name": "Pattern strength"
       },
       "pattern_smoothness": {
         "name": "Pattern smoothness"
       },
       "pattern_tempo": {
-        "name": "Pattern tempo"
+        "name": "Pattern speed"
       },
       "music_delay": {
         "name": "Music delay"

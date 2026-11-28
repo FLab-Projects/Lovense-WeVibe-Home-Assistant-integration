@@ -23,7 +23,7 @@ Every toy is a device with these entities (only those its model has):
 
 | Platform | Entities |
 |---|---|
-| `number` | Vibration, Rotation, Air level, Oscillation (one per output), Position and Position move time (strokers), Pattern intensity / tempo / smoothness, Music delay, Start level; Vibration / Rotation / Air / Oscillation power — how strongly each motion plays patterns (toys with several kinds of outputs) |
+| `number` | Vibration, Rotation, Air level, Oscillation (one per output), Position and Position move time (strokers), Pattern strength / speed / smoothness, Music delay, Start level; Vibration / Rotation / Air / Oscillation power — how strongly each motion plays patterns (toys with several kinds of outputs) |
 | `select` | Pattern — choosing one plays it |
 | `media_player` | Patterns — patterns and music: play/pause/stop, volume = overall power, next/previous, shuffle, repeat, media browser |
 | `button` | Stop, Power off, Save pattern |

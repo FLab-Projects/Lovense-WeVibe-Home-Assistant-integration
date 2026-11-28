@@ -94,6 +94,12 @@
     },
     "delete_pattern": {
       "service": "mdi:delete-outline"
+    },
+    "stop_all": {
+      "service": "mdi:stop-circle"
+    },
+    "follow": {
+      "service": "mdi:chart-bell-curve"
     }
   }
 }

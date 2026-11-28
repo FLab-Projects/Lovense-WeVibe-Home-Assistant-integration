@@ -36,7 +36,7 @@ from .const import DOMAIN
 from .entity import ToyEntity, not_connected_error
 from .library import CATEGORIES, CATEGORY_USER
 from .music import MusicError
-from .runtime import ToyConfigEntry, ToyRuntime
+from .runtime import ToyConfigEntry, ToyRuntime, loaded_toys
 from .toy import ToyNotConnectedError
 
 PARALLEL_UPDATES = 0
@@ -64,6 +64,7 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         | MediaPlayerEntityFeature.SHUFFLE_SET
         | MediaPlayerEntityFeature.REPEAT_SET
         | MediaPlayerEntityFeature.BROWSE_MEDIA
+        | MediaPlayerEntityFeature.GROUPING
     )
 
     def __init__(self, runtime: ToyRuntime) -> None:
@@ -71,37 +72,43 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         self._position_updated_at = dt_util.utcnow()
         self.player.on_position_reset = self._mark_position
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.player.entity_id = self.entity_id
+
     @callback
     def _mark_position(self) -> None:
         self._position_updated_at = dt_util.utcnow()
 
     @property
     def state(self) -> MediaPlayerState:
-        if not self.player.playing:
+        if not self.player.view.playing:
             return MediaPlayerState.IDLE
-        return MediaPlayerState.PAUSED if self.player.paused else MediaPlayerState.PLAYING
+        return MediaPlayerState.PAUSED if self.player.view.paused else MediaPlayerState.PLAYING
 
     @property
     def media_title(self) -> str | None:
-        return self.player.title
+        return self.player.view.title
 
     @property
     def media_artist(self) -> str | None:
-        return self.player.music_artist if self._music else None
+        return self.player.view.music_artist if self._music else None
 
     @property
     def media_image_url(self) -> str | None:
-        return self.player.music_image if self._music else None
+        return self.player.view.music_image if self._music else None
 
     @property
     def media_content_id(self) -> str | None:
         if self._music:
-            return self.player.music.url if self.player.music else None
-        return self.player.item.id if self.player.item else None
+            return self.player.view.music.url if self.player.view.music else None
+        if self.player.view.playing and self.player.view.follow is not None:
+            return self.player.view.follow.entity_id
+        return self.player.view.item.id if self.player.view.item else None
 
     @property
     def _music(self) -> bool:
-        return self.player.playing and self.player.music is not None
+        return self.player.view.playing and self.player.view.music is not None
 
     @property
     def volume_level(self) -> float:
@@ -109,15 +116,15 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
 
     @property
     def shuffle(self) -> bool:
-        return self.player.shuffle
+        return self.player.view.shuffle
 
     @property
     def repeat(self) -> RepeatMode:
-        return _REPEAT_TO_HA[self.player.repeat]
+        return _REPEAT_TO_HA[self.player.view.repeat]
 
     @property
     def media_position(self) -> float | None:
-        return self.player.position_s
+        return self.player.view.position_s
 
     @property
     def media_position_updated_at(self) -> Any:
@@ -125,37 +132,37 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
 
     @property
     def media_duration(self) -> float | None:
-        return self.player.duration_s
+        return self.player.view.duration_s
 
     # -- controls ---------------------------------------------------------------
 
     async def async_media_play(self) -> None:
-        self._guard(self.player.async_play_default)
+        self._guard(self.player.view.async_play_default)
 
     async def async_media_pause(self) -> None:
-        self.player.async_set_paused(True)
+        self.player.view.async_set_paused(True)
 
     async def async_media_stop(self) -> None:
-        await self.player.async_stop()
+        await self.player.view.async_stop()
 
     async def async_set_volume_level(self, volume: float) -> None:
         self.toy.async_set_power_scale(volume)
 
     async def async_media_next_track(self) -> None:
-        self._guard(lambda: self.player.async_skip(1))
+        self._guard(lambda: self.player.view.async_skip(1))
 
     async def async_media_previous_track(self) -> None:
-        self._guard(lambda: self.player.async_skip(-1))
+        self._guard(lambda: self.player.view.async_skip(-1))
 
     async def async_set_shuffle(self, shuffle: bool) -> None:
-        self.player.async_set_shuffle(shuffle)
+        self.player.view.async_set_shuffle(shuffle)
 
     async def async_set_repeat(self, repeat: RepeatMode) -> None:
-        self.player.async_set_repeat(_REPEAT_FROM_HA[repeat])
+        self.player.view.async_set_repeat(_REPEAT_FROM_HA[repeat])
 
     async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
-        if (item := self.player.library.find(media_id)) is not None:
-            self._guard(lambda: self.player.async_play(item))
+        if (item := self.player.view.library.find(media_id)) is not None:
+            self._guard(lambda: self.player.view.async_play(item))
             return
         extra = kwargs.get("extra") or {}
         title = artist = image = None
@@ -175,7 +182,7 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         artist = metadata.get("artist") or extra.get("artist")
         image = extra.get("thumb") or metadata.get("imageUrl") or metadata.get("image_url")
         try:
-            await self.player.async_play_music(
+            await self.player.view.async_play_music(
                 url,
                 title=str(title).rsplit("/", 1)[-1] if title else None,
                 artist=artist,
@@ -189,6 +196,33 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
                 translation_key="music_failed",
                 translation_placeholders={"error": str(err)},
             ) from err
+
+    # -- groups ---------------------------------------------------------------------
+
+    @property
+    def group_members(self) -> list[str] | None:
+        leader = self.player.view
+        if not leader.members:
+            return []
+        return [p.entity_id for p in (leader, *leader.members) if p.entity_id]
+
+    async def async_join_players(self, group_members: list[str]) -> None:
+        players = {
+            runtime.player.entity_id: runtime.player
+            for runtime in loaded_toys(self.hass)
+            if runtime.player.entity_id
+        }
+        unknown = [entity_id for entity_id in group_members if entity_id not in players]
+        if unknown:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="not_a_toy_player",
+                translation_placeholders={"entities": ", ".join(unknown)},
+            )
+        self.player.async_join([players[entity_id] for entity_id in group_members])
+
+    async def async_unjoin_player(self) -> None:
+        self.player.async_unjoin()
 
     def _guard(self, action: Any) -> None:
         try:

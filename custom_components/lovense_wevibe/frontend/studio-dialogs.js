@@ -4,8 +4,8 @@
 import { escapeHtml } from "./studio-model.js";
 
 export const DIALOG_STYLE = `
-.dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .45); animation: fade .12s ease-out; }
-.dialog { width: min(520px, 100%); max-height: calc(100% - 32px); overflow: auto; background: var(--card-background-color); color: var(--primary-text-color); border-radius: 16px; padding: 20px; box-shadow: 0 12px 40px rgba(0, 0, 0, .3); animation: rise .14s ease-out; }
+.dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .4); backdrop-filter: blur(4px); animation: fade .18s ease-out; }
+.dialog { width: min(520px, 100%); max-height: calc(100% - 32px); overflow: auto; background: var(--card-background-color); color: var(--primary-text-color); border-radius: 24px; padding: 24px; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); animation: dialog-in .28s cubic-bezier(.2, .9, .3, 1.15); }
 .dialog h2 { margin: 0 0 8px; font-size: 18px; font-weight: 500; }
 .dialog .text { margin: 0 0 16px; color: var(--secondary-text-color); line-height: 1.5; }
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
@@ -16,7 +16,8 @@ export const DIALOG_STYLE = `
 .dialog textarea { min-height: 80px; resize: vertical; font-family: var(--code-font-family, monospace); font-size: 12px; padding: 8px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); }
 button.danger { background: var(--error-color, #db4437); color: white; border-color: var(--error-color, #db4437); }
 @keyframes fade { from { opacity: 0; } }
-@keyframes rise { from { transform: translateY(8px); opacity: 0; } }
+@keyframes dialog-in { from { transform: translateY(12px) scale(.96); opacity: 0; } }
+.dialog .actions button { border-radius: 999px; padding: 0 18px; }
 `;
 
 /**

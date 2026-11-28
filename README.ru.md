@@ -50,8 +50,14 @@ Assistant или **Bluetooth-прокси на ESPHome** в любой комн�
   у игрушки есть.
 - 📥 **Импорт откуда угодно** — funscript, паттерны Lovense, CSV, коды
   обмена; свои паттерны можно экспортировать и делиться ими.
-- 🤖 **Автоматизации** — запуск, остановка и таймеры обычными средствами
-  Home Assistant.
+- 🤖 **Автоматизации и blueprints** — запуск, остановка и таймеры; пять
+  готовых blueprints импортируются в один клик.
+- 💞 **Вместе** — игрушки объединяются в группу, как колонки: один паттерн
+  или песня, все в такт, у каждой своя сила.
+- 📈 **Следовать за чем угодно** — датчик пульса, ползунок или яркость
+  лампы управляют игрушкой вживую.
+- 🛑 **Экстренная остановка** — одно действие, кнопка или blueprint сразу
+  останавливают все игрушки, паттерны, музыку и игры.
 - 🎮 **Игры и синхронизация с видео** — встроенный Buttplug-сервер (по
   желанию): программы для Intiface работают с игрушками, подключёнными к HA.
 - 🛡️ **Безопасность** — максимальный уровень для каждой игрушки, которому
@@ -189,7 +195,58 @@ cards:
   увеличивайте у игрушки **«Задержку музыки»** (страница устройства →
   настройки), пока доли не совпадут — начните примерно с 500 мс.
 
-### Автоматизации
+### Вместе 💞
+
+Объединяйте игрушки в группу, как колонки: кнопка группировки в окне плеера
+**«Паттерны»** игрушки или `media_player.join`. Первая игрушка ведёт — её паттерн,
+музыка или режим «следовать» играют на всех игрушках группы одновременно,
+у каждой — своими движениями, интенсивностью и максимальным уровнем. Пауза
+или стоп на любой игрушке группы действуют на всю группу; игрушка, выведенная
+из группы (`media_player.unjoin`), выключается.
+
+### Следовать за чем угодно 📈
+
+`lovense_wevibe.follow` отдаёт управление игрушкой другой сущности: датчику
+пульса, ползунку на дашборде (числовой помощник), уровню шума, яркости
+лампы. Диапазон берётся у самой сущности (или задайте `min` / `max`), а
+интенсивность и максимальный уровень игрушки действуют как обычно:
+
+```yaml
+action: lovense_wevibe.follow
+data:
+  device_id: ID_ВАШЕЙ_ИГРУШКИ
+  entity_id: input_number.toy_power
+```
+
+### Экстренная остановка 🛑
+
+`lovense_wevibe.stop_all` останавливает **все** игрушки сразу — паттерны,
+музыку, группы, режим «следовать» — и отключает игровых клиентов. Это же
+красная кнопка **«Стоп всё»** в Pattern Studio, а blueprint *«Экстренная
+остановка»* вешает её на любую кнопку, пульт или датчик двери. Для дашборда:
+
+```yaml
+type: button
+name: Остановить все игрушки
+icon: mdi:stop-circle
+tap_action:
+  action: perform-action
+  perform_action: lovense_wevibe.stop_all
+```
+
+### Blueprints
+
+Готовые автоматизации — нажмите *Import* и заполните форму:
+
+| Blueprint | Что делает | |
+|---|---|---|
+| **Сигнал по событию** | Несколько коротких импульсов, когда звонят в дверь, приходит сообщение, кончается таймер | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fbuzz_on_event.yaml) |
+| **Сеанс по расписанию** | Паттерн в заданное время по выбранным дням, останавливается сам | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Ftimed_session.yaml) |
+| **Следовать за датчиком, пока включён переключатель** | Пульс, шум, ползунок на дашборде управляют игрушкой вживую | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Ffollow_while_on.yaml) |
+| **Играть вместе с медиаплеером** | Паттерн, пока играет ТВ, стоп на паузе | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fplay_with_media.yaml) |
+| **Экстренная остановка** | Любая кнопка, пульт, дверь или человек сразу останавливают все игрушки | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Femergency_stop.yaml) |
+
+### Свои автоматизации
 
 Несколько идей — через визуальный редактор или YAML:
 
@@ -228,9 +285,7 @@ triggers:
     entity_id: binary_sensor.front_door
     to: "on"
 actions:
-  - action: lovense_wevibe.stop
-    data:
-      device_id: ID_ВАШЕЙ_ИГРУШКИ
+  - action: lovense_wevibe.stop_all
 ```
 
 Все действия и параметры — в [подробном руководстве](docs/advanced.ru.md#действия).

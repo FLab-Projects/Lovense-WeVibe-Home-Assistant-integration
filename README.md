@@ -49,8 +49,14 @@ No Lovense Remote app, no account, nothing leaves your network.
   plays on an air-pumping Max or a simple Lush, using whatever the toy has.
 - 📥 **Import from anywhere** — funscript, Lovense patterns, CSV, share
   codes; export and share yours.
-- 🤖 **Automations** — start, stop and time anything with the usual Home
-  Assistant tools.
+- 🤖 **Automations and blueprints** — start, stop and time anything; five
+  ready-made blueprints import in one click.
+- 💞 **Play together** — group toys like speakers: one pattern or song, every
+  toy in step, each with its own strength.
+- 📈 **Follow anything** — a heart-rate sensor, a slider or a lamp's
+  brightness can drive a toy live.
+- 🛑 **Emergency stop** — one action, button or blueprint stops every toy,
+  pattern, song and game at once.
 - 🎮 **Games and video sync** — an optional Buttplug server, so apps made
   for Intiface can use toys connected to Home Assistant.
 - 🛡️ **Safety built in** — a maximum level per toy that every control obeys,
@@ -183,9 +189,60 @@ overall loudness drives the air pump.
   **Music delay** (device page → configuration) until the beats line up —
   start around 500 ms.
 
+### Play together 💞
+
+Group toys like speakers: the group button in a toy's **Patterns** player
+dialog, or `media_player.join`. The first toy leads — its pattern, music or follow mode
+plays on every toy in the group at the same moment, each through its own
+motions, intensity and maximum level. Pause or stop any member to pause or
+stop the group; removing a toy from the group (`media_player.unjoin`)
+switches it off.
+
+### Follow anything 📈
+
+`lovense_wevibe.follow` lets another entity drive a toy live: a heart-rate
+sensor, a dashboard slider (input number), noise level, a lamp's brightness.
+Its range comes from the entity (or set `min` / `max`), and the toy's
+intensity and maximum level apply:
+
+```yaml
+action: lovense_wevibe.follow
+data:
+  device_id: YOUR_TOY_DEVICE_ID
+  entity_id: input_number.toy_power
+```
+
+### Emergency stop 🛑
+
+`lovense_wevibe.stop_all` stops **every** toy at once — patterns, music,
+groups, follow mode — and disconnects game clients. It is also the red
+**Stop all** button in Pattern Studio, and the *Emergency stop* blueprint
+puts it on any button, remote or door sensor. For a dashboard:
+
+```yaml
+type: button
+name: Stop all toys
+icon: mdi:stop-circle
+tap_action:
+  action: perform-action
+  perform_action: lovense_wevibe.stop_all
+```
+
+### Blueprints
+
+Ready-made automations — press *Import*, fill in the form:
+
+| Blueprint | What it does | |
+|---|---|---|
+| **Buzz on an event** | A few short pulses when the doorbell rings, a message arrives, a timer ends | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fbuzz_on_event.yaml) |
+| **Session on a schedule** | A pattern at a set time on chosen days, stops by itself | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Ftimed_session.yaml) |
+| **Follow a sensor while a switch is on** | Heart rate, noise, a dashboard slider drive the toy live | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Ffollow_while_on.yaml) |
+| **Play along with a media player** | A pattern while the TV plays, stop on pause | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fplay_with_media.yaml) |
+| **Emergency stop** | Any button, remote, door or person stops every toy at once | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Femergency_stop.yaml) |
+
 ### Automations
 
-A few ideas — use the visual editor or YAML:
+A few ideas of your own — use the visual editor or YAML:
 
 ```yaml
 # A short buzz when someone rings the doorbell
@@ -222,9 +279,7 @@ triggers:
     entity_id: binary_sensor.front_door
     to: "on"
 actions:
-  - action: lovense_wevibe.stop
-    data:
-      device_id: YOUR_TOY_DEVICE_ID
+  - action: lovense_wevibe.stop_all
 ```
 
 All actions and options: [advanced guide](docs/advanced.md#actions).

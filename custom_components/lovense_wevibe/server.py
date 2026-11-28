@@ -28,9 +28,7 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import (
-    CONF_ENTRY_TYPE,
     DOMAIN,
-    ENTRY_TYPE_TOY,
     SIGNAL_TOY_CONNECTION,
 )
 from .messages import (
@@ -48,7 +46,7 @@ from .messages import (
     server_info,
 )
 from .protocols import ButtplugProtocolError
-from .runtime import ToyRuntime
+from .runtime import ToyRuntime, loaded_toys
 from .toy import POSITION_TYPE, Toy, ToyNotConnectedError
 
 _LOGGER = logging.getLogger(__name__)
@@ -67,15 +65,6 @@ def is_local_address(remote: str | None) -> bool:
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
         address = address.ipv4_mapped
     return address.is_loopback or address.is_private or address.is_link_local
-
-
-def loaded_toys(hass: HomeAssistant) -> list[ToyRuntime]:
-    """Runtime data of every loaded toy entry."""
-    return [
-        entry.runtime_data
-        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
-        if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_TOY
-    ]
 
 
 class ButtplugServer:
@@ -116,6 +105,11 @@ class ButtplugServer:
             raise
         self._runner = runner
         _LOGGER.info("Buttplug server listening on port %d", self.port)
+
+    async def async_disconnect_clients(self) -> None:
+        """Emergency stop: drop every client (each stops what it drove)."""
+        for session in list(self._sessions):
+            await session.async_close()
 
     async def async_stop(self) -> None:
         for session in list(self._sessions):

@@ -1,0 +1,42 @@
+blueprint:
+  name: Toy emergency stop
+  description: >-
+    Stop every toy at once — patterns, music, groups and game clients — when
+    any of the chosen entities changes: a button on the wall, a remote, the
+    front door, someone coming home. Part of the Lovense & WeVibe integration.
+  domain: automation
+  author: FLab-Projects
+  source_url: https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/blob/main/blueprints/automation/lovense_wevibe/emergency_stop.yaml
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    entities:
+      name: When any of these changes
+      description: Buttons, binary sensors, persons, input booleans…
+      selector:
+        entity:
+          multiple: true
+    to_state:
+      name: Only when it changes to
+      description: Leave empty for any change (every press of a button).
+      default: ""
+      selector:
+        text: {}
+
+mode: single
+
+triggers:
+  - trigger: state
+    entity_id: !input entities
+    not_from: [unavailable, unknown]
+    not_to: [unavailable, unknown]
+
+variables:
+  to_state: !input to_state
+
+conditions:
+  - condition: template
+    value_template: "{{ to_state == '' or trigger.to_state.state == to_state }}"
+
+actions:
+  - action: lovense_wevibe.stop_all

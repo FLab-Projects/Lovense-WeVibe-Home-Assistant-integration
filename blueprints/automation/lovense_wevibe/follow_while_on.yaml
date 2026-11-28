@@ -1,0 +1,71 @@
+blueprint:
+  name: Toy follows a sensor while a switch is on
+  description: >-
+    While a switch is on, a sensor's value drives your toys live — heart
+    rate, noise level, a slider on the dashboard. Off stops the toys. Part
+    of the Lovense & WeVibe integration.
+  domain: automation
+  author: FLab-Projects
+  source_url: https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/blob/main/blueprints/automation/lovense_wevibe/follow_while_on.yaml
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    switch:
+      name: While this is on
+      selector:
+        entity:
+          domain: [input_boolean, switch]
+    source:
+      name: Follow this entity
+      selector:
+        entity:
+          domain: [sensor, input_number, number, counter]
+    low:
+      name: Value for "off"
+      default: 0
+      selector:
+        number:
+          mode: box
+          step: any
+    high:
+      name: Value for full power
+      default: 100
+      selector:
+        number:
+          mode: box
+          step: any
+    toys:
+      name: Toys
+      selector:
+        device:
+          integration: lovense_wevibe
+          multiple: true
+
+mode: restart
+
+triggers:
+  - trigger: state
+    entity_id: !input switch
+    to: "on"
+    id: start
+  - trigger: state
+    entity_id: !input switch
+    to: "off"
+    id: stop
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: start
+        sequence:
+          - action: lovense_wevibe.follow
+            data:
+              device_id: !input toys
+              entity_id: !input source
+              min: !input low
+              max: !input high
+    default:
+      - action: lovense_wevibe.stop
+        data:
+          device_id: !input toys

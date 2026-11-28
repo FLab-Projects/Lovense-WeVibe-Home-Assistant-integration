@@ -39,3 +39,12 @@ def runtime_for_device(hass: HomeAssistant, device_id: str) -> ToyRuntime | None
         ):
             return entry.runtime_data
     return None
+
+
+def loaded_toys(hass: HomeAssistant) -> list[ToyRuntime]:
+    """Runtime data of every loaded toy entry."""
+    return [
+        entry.runtime_data
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN)
+        if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_TOY
+    ]

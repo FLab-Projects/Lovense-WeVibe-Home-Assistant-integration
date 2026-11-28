@@ -1,0 +1,64 @@
+blueprint:
+  name: Toy buzz on an event
+  description: >-
+    A few short pulses on your toys when something happens — the doorbell
+    rings, a message arrives, a timer ends. Part of the Lovense & WeVibe
+    integration.
+  domain: automation
+  author: FLab-Projects
+  source_url: https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/blob/main/blueprints/automation/lovense_wevibe/buzz_on_event.yaml
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    trigger_entity:
+      name: When this entity
+      description: For example a doorbell, a phone sensor or a timer.
+      selector:
+        entity: {}
+    to_state:
+      name: Changes to
+      description: The state that triggers the buzz (on, ringing, idle…).
+      default: "on"
+      selector:
+        text: {}
+    toys:
+      name: Toys
+      selector:
+        device:
+          integration: lovense_wevibe
+          multiple: true
+    level:
+      name: Strength
+      default: 8
+      selector:
+        number:
+          min: 1
+          max: 20
+          step: 1
+    pulses:
+      name: Pulses
+      description: Each pulse is half a second on, half a second off.
+      default: 2
+      selector:
+        number:
+          min: 1
+          max: 10
+          step: 1
+
+mode: single
+
+triggers:
+  - trigger: state
+    entity_id: !input trigger_entity
+    to: !input to_state
+
+variables:
+  level: !input level
+  pulses: !input pulses
+
+actions:
+  - action: lovense_wevibe.play_pattern
+    data:
+      device_id: !input toys
+      pattern: "{{ ([level | int | string, '0'] * (pulses | int)) | join(',') }}"
+      loop: false

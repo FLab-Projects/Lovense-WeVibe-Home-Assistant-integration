@@ -141,7 +141,7 @@ custom_components/lovense_wevibe/
 ├── library.py          the shared pattern library (.storage + built-in + pack)
 ├── channels.py         pattern tracks → toy outputs (adaptation, pure logic)
 ├── music.py            music: ffmpeg → bass/mids/highs → tracks (the analyser is pure logic)
-├── pattern_player.py   playback: 100 ms tick, intensity/tempo/smoothness, queue, live, music
+├── pattern_player.py   playback: 100 ms tick, intensity/tempo/smoothness, queue, live, music, follow, groups
 ├── websocket.py        WebSocket commands for the library and Pattern Studio
 ├── panel.py            registers the Pattern Studio panel and serves frontend/
 ├── frontend/           the panel, plain web components (no build):
@@ -153,6 +153,8 @@ custom_components/lovense_wevibe/
 │   └── studio-audio.js     audio → pattern (loaded on demand)
 ├── server.py           Buttplug v4 server (own port, optional)
 └── platform files      entities — windows onto Toy and PatternPlayer state
+blueprints/automation/lovense_wevibe/   ready-made automations (tested in tests/test_blueprints.py)
+images/logo.svg                         logo source; tools/generate_icons.py renders brand/
 ```
 
 Core rules:

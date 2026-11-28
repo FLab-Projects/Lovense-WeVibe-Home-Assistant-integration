@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate integration branding images (icon/logo with @2x variants).
+"""Render the integration's brand images from images/logo.svg.
 
 Home Assistant (2026.3+) serves them from the integration's brand/ folder:
 - icon.png       256x256   (integration list icon)
@@ -7,68 +7,43 @@ Home Assistant (2026.3+) serves them from the integration's brand/ folder:
 - logo.png       512x512   (integration page / brand card)
 - logo@2x.png    1024x1024 (retina logo)
 
-Run: .venv-ha/bin/python tools/generate_icons.py
+Needs Playwright with a Chromium-based browser (the SVG uses filters that
+simple rasterisers get wrong):
+
+    pip install playwright pillow && playwright install chromium
+    python3 tools/generate_icons.py
 """
 
 from __future__ import annotations
 
+import asyncio
+from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image
+from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
-DST = ROOT / "custom_components/lovense_wevibe"
-
-BACKGROUND = (26, 16, 56)  # deep indigo
-ACCENT = (255, 92, 148)  # warm pink
-ACCENT_SOFT = (120, 96, 220)  # violet
-
-SIZES = {
-    "icon.png": 256,
-    "icon@2x.png": 512,
-    "logo.png": 512,
-    "logo@2x.png": 1024,
-}
+SOURCE = ROOT / "images/logo.svg"
+DST = ROOT / "custom_components/lovense_wevibe/brand"
+SIZES = {"icon.png": 256, "icon@2x.png": 512, "logo.png": 512, "logo@2x.png": 1024}
 
 
-def _draw(size: int) -> Image.Image:
-    image = Image.new("RGB", (size, size), BACKGROUND)
-    draw = ImageDraw.Draw(image)
-    margin = size * 0.16
-    width = size - 2 * margin
-    center_y = size / 2
-
-    # three "vibration" waves, amplitudes shrinking with the row
-    for row, amplitude in enumerate((0.30, 0.22, 0.14)):
-        y = center_y + (row - 1) * size * 0.16
-        color = ACCENT if row == 1 else ACCENT_SOFT
-        draw.line(
-            _sine_points(margin, y, width, amplitude * size / 2, 2.5, 64),
-            fill=color,
-            width=max(2, size // 64),
-        )
-    return image
-
-
-def _sine_points(x0, y0, width, amplitude, cycles, steps):
-    import math
-
-    points = []
-    for step in range(steps + 1):
-        x = x0 + width * step / steps
-        y = y0 + amplitude * math.sin(2 * math.pi * cycles * step / steps)
-        points.append((x, y))
-    return points
-
-
-def main() -> None:
-    for filename, size in SIZES.items():
-        image = _draw(size)
-        brand_dir = DST / "brand"
-        brand_dir.mkdir(exist_ok=True)
-        image.save(brand_dir / filename)
-        print(f"wrote {brand_dir / filename} ({size}x{size})")
+async def main() -> None:
+    svg = SOURCE.read_text(encoding="utf-8")
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch()
+        for name, size in SIZES.items():
+            page = await browser.new_page(viewport={"width": size, "height": size})
+            sized = svg.replace('width="512" height="512"', f'width="{size}" height="{size}"')
+            await page.set_content(f'<body style="margin:0;background:transparent">{sized}</body>')
+            png = await page.screenshot(
+                omit_background=True, clip={"x": 0, "y": 0, "width": size, "height": size}
+            )
+            Image.open(BytesIO(png)).convert("RGBA").save(DST / name, optimize=True)
+            print(f"wrote {DST / name}")
+        await browser.close()
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

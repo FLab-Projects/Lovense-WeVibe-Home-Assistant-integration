@@ -6,8 +6,10 @@ import { escapeHtml, framesFromValues, MAX_DURATION_MS, TRACK_COLORS } from "./s
 const TICK_MS = 100;
 
 export const RECORDER_STYLE = `
-.recorder .pad { position: relative; height: 220px; border-radius: 12px; background: linear-gradient(to top, rgba(127, 119, 221, .05), rgba(127, 119, 221, .22)), var(--secondary-background-color); touch-action: none; user-select: none; cursor: ns-resize; overflow: hidden; border: 1px solid var(--divider-color); }
-.recorder .pad-level { position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: .35; }
+.recorder .pad { position: relative; height: 220px; border-radius: 20px; background: linear-gradient(to top, rgba(127, 119, 221, .05), rgba(127, 119, 221, .22)), var(--secondary-background-color); background-size: 100% 200%; transition: box-shadow .3s; touch-action: none; user-select: none; cursor: ns-resize; overflow: hidden; border: 1px solid var(--divider-color); }
+.recorder .pad-level { position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: .35; border-radius: 16px 16px 0 0; transition: height .08s linear; }
+.recorder.recording .pad { animation: breathe 4s ease-in-out infinite; box-shadow: inset 0 0 0 2px rgba(226, 75, 74, .35); }
+.recorder .pad-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid currentColor; opacity: 0; animation: ripple 1.4s ease-out infinite; }
 .recorder .pad-dot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid var(--card-background-color); display: none; }
 .recorder .pad-mid { position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed var(--divider-color); display: none; }
 .recorder .rec-time { font-variant-numeric: tabular-nums; font-size: 18px; }
@@ -16,6 +18,8 @@ export const RECORDER_STYLE = `
 .recorder.recording .rec-dot { animation: blink 1s steps(2) infinite; }
 button.record { background: #E24B4A; color: white; border-color: #E24B4A; }
 @keyframes blink { 50% { opacity: .2; } }
+@keyframes breathe { 50% { background-position: 0 100%; } }
+@keyframes ripple { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.4); } }
 `;
 
 function formatTime(ms) {
@@ -80,6 +84,7 @@ export class Recorder {
     this.dot = card.querySelector(".pad-dot");
     this.level.style.background = TRACK_COLORS.vibrate;
     this.dot.style.background = TRACK_COLORS.vibrate;
+    this.dot.style.color = TRACK_COLORS.vibrate;
     card.querySelector(".rec-toggle").addEventListener("click", () =>
       this.recording ? this.finish() : this.start()
     );

@@ -54,7 +54,7 @@ def test_services_are_translated() -> None:
     icons = _load("icons.json")["services"]
     assert set(services) == set(strings) == set(icons)
     for name, service in services.items():
-        assert set(service["fields"]) == set(strings[name]["fields"]), name
+        assert set((service or {}).get("fields", {})) == set(strings[name].get("fields", {})), name
 
 
 def test_entity_translation_keys_exist() -> None:

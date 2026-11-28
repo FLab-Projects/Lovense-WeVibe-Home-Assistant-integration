@@ -121,3 +121,60 @@ delete_pattern:
       required: true
       selector:
         text:
+
+stop_all: {}
+
+follow:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: lovense_wevibe
+          multiple: true
+    entity_id:
+      required: true
+      example: sensor.heart_rate
+      selector:
+        entity:
+          domain:
+            - sensor
+            - input_number
+            - number
+            - counter
+            - media_player
+            - light
+            - fan
+    attribute:
+      example: brightness
+      selector:
+        text:
+    min:
+      example: 60
+      selector:
+        number:
+          mode: box
+          step: any
+    max:
+      example: 160
+      selector:
+        number:
+          mode: box
+          step: any
+    output:
+      default: vibrate
+      selector:
+        select:
+          translation_key: follow_output
+          options:
+            - vibrate
+            - rotate
+            - constrict
+            - oscillate
+    minutes:
+      selector:
+        number:
+          min: 0.1
+          max: 720
+          step: 0.1
+          mode: box

@@ -198,3 +198,40 @@ async def test_port_in_use(hass: HomeAssistant, radio: FakeRadio, unused_tcp_por
 )
 def test_is_local_address(remote: str | None, local: bool) -> None:
     assert is_local_address(remote) is local
+
+
+async def test_stop_all_is_an_emergency_stop(
+    hass: HomeAssistant, radio: FakeRadio, unused_tcp_port: int
+) -> None:
+    lush = await setup_toy(hass, radio)
+    bloom = await setup_toy(
+        hass,
+        radio,
+        BLOOM,
+        address=WEVIBE_ADDRESS,
+        brand="wevibe",
+        model_key="Bloom",
+        adv_name="Bloom",
+    )
+    await _setup_server(hass, unused_tcp_port)
+    bloom.runtime_data.player.async_play_sequence([10, 10])
+    async with (
+        aiohttp.ClientSession() as session,
+        session.ws_connect(f"ws://127.0.0.1:{unused_tcp_port}/") as ws,
+    ):
+        client = Client(ws)
+        await client.handshake()
+        await client.call("RequestDeviceList")
+        await client.call(
+            "OutputCmd", DeviceIndex=0, FeatureIndex=0, Command={"Vibrate": {"Value": 12}}
+        )
+        await wait_for(lambda: radio.client(LOVENSE_ADDRESS).writes[-1] == b"Vibrate:12;")
+
+        await hass.services.async_call(DOMAIN, "stop_all", {}, blocking=True)
+
+        # the game client is dropped, every toy is off, nothing plays
+        message = await ws.receive(timeout=2)
+        assert message.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED)
+    await wait_for(lambda: radio.client(LOVENSE_ADDRESS).writes[-1] == b"Vibrate:0;")
+    assert not bloom.runtime_data.player.playing
+    assert not lush.runtime_data.player.playing

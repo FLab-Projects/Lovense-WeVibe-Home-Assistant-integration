@@ -1,0 +1,155 @@
+"""Follow an entity, and toys playing together as a group."""
+
+from __future__ import annotations
+
+from homeassistant.const import STATE_IDLE, STATE_PAUSED, STATE_PLAYING
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.setup import async_setup_component
+import pytest
+
+from custom_components.lovense_wevibe.const import DOMAIN
+
+from .conftest import LOVENSE_ADDRESS, NORA, FakeRadio, setup_toy, wait_for
+
+LUSH_PLAYER = "media_player.lovense_lush_patterns"
+NORA_PLAYER = "media_player.lovense_nora_patterns"
+NORA_ADDRESS = "AA:BB:CC:DD:EE:03"
+
+
+def _device_id(hass: HomeAssistant, address: str) -> str:
+    (device,) = dr.async_get(hass).async_get_devices(
+        connections={(dr.CONNECTION_BLUETOOTH, address)}
+    )
+    return device.id
+
+
+async def test_follow_an_input_number(hass: HomeAssistant, radio: FakeRadio) -> None:
+    assert await async_setup_component(
+        hass,
+        "input_number",
+        {
+            "input_number": {
+                "pulse": {"name": "Pulse", "min": 0, "max": 50, "step": 1, "initial": 0}
+            }
+        },
+    )
+    entry = await setup_toy(hass, radio)
+    client = radio.client(LOVENSE_ADDRESS)
+    player = entry.runtime_data.player
+
+    await hass.services.async_call(
+        DOMAIN,
+        "follow",
+        {"device_id": _device_id(hass, LOVENSE_ADDRESS), "entity_id": "input_number.pulse"},
+        blocking=True,
+    )
+    state = hass.states.get(LUSH_PLAYER)
+    assert state.state == STATE_PLAYING
+    assert state.attributes["media_title"] == "Pulse"
+    assert state.attributes["media_content_id"] == "input_number.pulse"
+
+    # the range comes from the helper itself: 25 of 0..50 = half power
+    await hass.services.async_call(
+        "input_number", "set_value", {"entity_id": "input_number.pulse", "value": 25}, blocking=True
+    )
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:10;")
+    # paused: off; resumed: back to the current value
+    player.async_set_paused(True)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+    player.async_set_paused(False)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:10;")
+    # anything that is not a number counts as zero
+    hass.states.async_set("input_number.pulse", "unavailable")
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+
+    # a pattern takes over and the subscription ends
+    player.async_play_sequence([5])
+    assert player.follow is None
+
+
+async def test_follow_rejects_bad_input(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio)
+    hass.states.async_set("sensor.flat", "3", {"min": 1, "max": 1})
+    for entity_id in ("sensor.missing", "sensor.flat"):
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(
+                DOMAIN,
+                "follow",
+                {"device_id": _device_id(hass, LOVENSE_ADDRESS), "entity_id": entity_id},
+                blocking=True,
+            )
+
+
+async def test_follow_an_attribute(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    client = radio.client(LOVENSE_ADDRESS)
+    hass.states.async_set("light.lamp", "on", {"brightness": 0})
+    entry.runtime_data.player.async_follow("light.lamp", attribute="brightness", low=0, high=255)
+    hass.states.async_set("light.lamp", "on", {"brightness": 255})
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:20;")
+
+
+async def test_toys_play_together(hass: HomeAssistant, radio: FakeRadio) -> None:
+    lush = await setup_toy(hass, radio)
+    nora = await setup_toy(
+        hass, radio, NORA, address=NORA_ADDRESS, model_key="A", adv_name="LVS-Nora"
+    )
+    lush_client, nora_client = radio.client(LOVENSE_ADDRESS), radio.client(NORA_ADDRESS)
+
+    await hass.services.async_call(
+        "media_player",
+        "join",
+        {"entity_id": LUSH_PLAYER, "group_members": [NORA_PLAYER]},
+        blocking=True,
+    )
+    assert hass.states.get(LUSH_PLAYER).attributes["group_members"] == [LUSH_PLAYER, NORA_PLAYER]
+    assert hass.states.get(NORA_PLAYER).attributes["group_members"] == [LUSH_PLAYER, NORA_PLAYER]
+
+    # the leader plays; the Nora follows with its own outputs (rotation derived)
+    lush.runtime_data.player.async_play_sequence([10])
+    await wait_for(lambda: lush_client.writes[-1] == b"Vibrate:10;")
+    await wait_for(
+        lambda: b"Vibrate:10;" in nora_client.writes and b"Rotate:10;" in nora_client.writes
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get(NORA_PLAYER).state == STATE_PLAYING
+    assert not nora.runtime_data.player.playing  # driven, not playing on its own
+
+    # a command on the member controls the group
+    await hass.services.async_call(
+        "media_player", "media_pause", {"entity_id": NORA_PLAYER}, blocking=True
+    )
+    assert hass.states.get(LUSH_PLAYER).state == STATE_PAUSED
+    await wait_for(
+        lambda: (
+            nora_client.writes[-2:]
+            in ([b"Vibrate:0;", b"Rotate:0;"], [b"Rotate:0;", b"Vibrate:0;"])
+        )
+    )
+    await hass.services.async_call(
+        "media_player", "media_play", {"entity_id": NORA_PLAYER}, blocking=True
+    )
+    await wait_for(lambda: b"Vibrate:10;" in nora_client.writes[-3:])
+
+    # leaving the group switches the member off; the leader goes on
+    await hass.services.async_call(
+        "media_player", "unjoin", {"entity_id": NORA_PLAYER}, blocking=True
+    )
+    await wait_for(lambda: b"Vibrate:0;" in nora_client.writes[-2:])
+    await hass.async_block_till_done()
+    assert hass.states.get(NORA_PLAYER).state == STATE_IDLE
+    assert hass.states.get(LUSH_PLAYER).state == STATE_PLAYING
+    assert hass.states.get(LUSH_PLAYER).attributes["group_members"] == []
+
+
+async def test_join_only_toys(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            "media_player",
+            "join",
+            {"entity_id": LUSH_PLAYER, "group_members": ["media_player.kitchen"]},
+            blocking=True,
+        )

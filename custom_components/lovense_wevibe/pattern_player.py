@@ -9,6 +9,12 @@ shaped by the user's modifiers and sent through ``Toy.async_apply_output``
 - tempo: playback speed in percent;
 - smoothness: low-pass filter on the output values.
 
+Besides patterns the player drives a toy from music (music.py), from another
+entity's value ("follow", e.g. a heart-rate sensor) and live from the
+studio. Toys can be grouped like media players (``media_player.join``): the
+leader's engine drives every member, each through its own channel plan,
+range and intensity.
+
 Playback stops when the link drops and never resumes by itself.
 """
 
@@ -16,13 +22,21 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 import logging
 import random
 from typing import Any, Literal
 
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
-from homeassistant.helpers.event import async_call_later
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
+from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 
 from . import pattern_codec
 from .channels import ChannelPlan, channel_value, plan_channels
@@ -48,6 +62,30 @@ DEFAULT_TEMPO = 100.0
 DEFAULT_SMOOTHNESS = 0.0
 
 Repeat = Literal["off", "one", "all"]
+
+
+@dataclass(slots=True)
+class FollowTarget:
+    """An entity whose value drives the toy (see async_follow)."""
+
+    entity_id: str
+    attribute: str | None
+    low: float
+    high: float
+    track: str
+    title: str
+    unsub: CALLBACK_TYPE
+
+    def value(self, state: State | None) -> float:
+        """0..1 from the state (0 when unknown, unavailable or not a number)."""
+        if state is None:
+            return 0.0
+        raw = state.attributes.get(self.attribute) if self.attribute else state.state
+        try:
+            number = float(raw)  # type: ignore[arg-type]
+        except TypeError, ValueError:
+            return 0.0
+        return max(0.0, min(1.0, (number - self.low) / (self.high - self.low)))
 
 
 class PatternPlayer:
@@ -86,6 +124,13 @@ class PatternPlayer:
         self.music_image: str | None = None
         #: how long the toy waits for the speakers
         self.music_delay_ms = 0.0
+        #: follow mode: the entity driving the toy
+        self.follow: FollowTarget | None = None
+        #: groups (media_player.join): the leader drives its members
+        self.leader: PatternPlayer | None = None
+        self.members: list[PatternPlayer] = []
+        #: the media player entity, for group membership by entity id
+        self.entity_id: str | None = None
         self._once = False
         self._unsubs: list[CALLBACK_TYPE] = []
         #: called when playback state changes (media player position anchor)
@@ -103,6 +148,7 @@ class PatternPlayer:
         for unsub in self._unsubs:
             unsub()
         self._unsubs = []
+        self.async_unjoin()
         self._cancel_task()
         self._cancel_timer()
         self._cancel_live()
@@ -132,6 +178,8 @@ class PatternPlayer:
     def title(self) -> str | None:
         if self.playing and self.music is not None:
             return self.music_title
+        if self.playing and self.follow is not None:
+            return self.follow.title
         if not self.playing or self.pattern is None:
             return None
         return self.item.name if self.item else self.pattern.name
@@ -150,9 +198,16 @@ class PatternPlayer:
             return None
         return round(self.position_ms / 1000 * 100 / self.tempo, 1)
 
+    @property
+    def view(self) -> PatternPlayer:
+        """Whose playback this toy shows: its group leader's, or its own."""
+        return self.leader or self
+
     @callback
     def _changed(self) -> None:
         self.toy.async_notify()
+        for member in self.members:  # members show the leader's state
+            member.toy.async_notify()
 
     # -- control ----------------------------------------------------------------------
 
@@ -171,9 +226,11 @@ class PatternPlayer:
         ``once`` plays a single cycle whatever the repeat mode.
         """
         self.toy.require_link()
+        self._leave_group()
         if self.music is not None:
             self.music.stop()
             self.music = None
+        self._stop_follow()
         if isinstance(target, LibraryItem):
             self.item, pattern = target, target.pattern
         else:
@@ -208,6 +265,7 @@ class PatternPlayer:
     ) -> None:
         """Play an audio stream on the toy (music.py); raises MusicError."""
         self.toy.require_link()
+        self._leave_group()
         session = MusicSession(
             get_ffmpeg_manager(self.hass).binary,
             url,
@@ -238,8 +296,8 @@ class PatternPlayer:
 
     @callback
     def _on_music_values(self, values: dict[str, float]) -> None:
-        if self.playing and not self.paused and self.toy.connected:
-            self._apply_values(values, gain=self.intensity / 100.0, smooth=True)
+        if self.playing and not self.paused:
+            self._apply_values(values, intensity=True, smooth=True)
 
     @callback
     def _on_music_end(self, error: str | None) -> None:
@@ -247,9 +305,125 @@ class PatternPlayer:
         if self.playing and self.pattern is None:
             self.playing = False
             self.paused = False
-            if self.toy.connected:
-                self._zero_outputs()
+            self._zero_outputs()
             self._changed()
+
+    # -- follow an entity -----------------------------------------------------------------
+
+    @callback
+    def async_follow(
+        self,
+        entity_id: str,
+        *,
+        attribute: str | None = None,
+        low: float | None = None,
+        high: float | None = None,
+        track: str = "vibrate",
+        minutes: float | None = None,
+    ) -> None:
+        """Let another entity's value drive the toy, live.
+
+        The value is mapped from ``low``..``high`` (default: the entity's own
+        min/max, e.g. an input_number, else 0..100) to 0..1 on ``track``,
+        then through the channel plan, intensity and maximum level. Unknown
+        or non-numeric states count as 0. Raises ValueError for a missing
+        entity or an empty range.
+        """
+        self.toy.require_link()
+        state = self.hass.states.get(entity_id)
+        if state is None:
+            raise ValueError(f"unknown entity {entity_id}")
+        low = float(state.attributes.get("min", 0) if low is None else low)
+        high = float(state.attributes.get("max", 100) if high is None else high)
+        if high == low:
+            raise ValueError("min and max must differ")
+        self._leave_group()
+        self._cancel_live()
+        self._cancel_task()
+        self.follow = FollowTarget(
+            entity_id=entity_id,
+            attribute=attribute,
+            low=low,
+            high=high,
+            track=track,
+            title=str(state.attributes.get("friendly_name") or entity_id),
+            unsub=async_track_state_change_event(self.hass, [entity_id], self._on_follow_event),
+        )
+        self.pattern = None
+        self.item = None
+        self.playing = True
+        self.paused = False
+        self._smoothed.clear()
+        if minutes:
+            self._cancel_timer()
+            self._timer_unsub = async_call_later(self.hass, minutes * 60.0, self._async_time_up)
+        self._apply_follow(state)
+        self._reset_position()
+        self._changed()
+
+    @callback
+    def _on_follow_event(self, event: Event[EventStateChangedData]) -> None:
+        self._apply_follow(event.data["new_state"])
+
+    @callback
+    def _apply_follow(self, state: State | None) -> None:
+        follow = self.follow
+        if follow is None or not self.playing or self.paused:
+            return
+        self._apply_values({follow.track: follow.value(state)}, intensity=True)
+
+    @callback
+    def _stop_follow(self) -> None:
+        if self.follow is not None:
+            self.follow.unsub()
+            self.follow = None
+
+    # -- groups -------------------------------------------------------------------------------
+
+    @callback
+    def async_join(self, others: list[PatternPlayer]) -> None:
+        """Make the other toys follow this one (media_player.join)."""
+        self._leave_group()
+        for other in others:
+            if other is self or other in self.members:
+                continue
+            other.async_unjoin()
+            other._cancel_live()
+            other._cancel_task()
+            other._cancel_timer()
+            other.playing = False
+            other.paused = False
+            other._zero_local()
+            other.leader = self
+            self.members.append(other)
+            other._changed()
+        if self.playing and self.music is None and self.pattern is not None:
+            self._reset_position()
+        self._changed()
+
+    @callback
+    def async_unjoin(self) -> None:
+        """Leave the group; a leader releases all its members."""
+        self._leave_group()
+        members, self.members = self.members, []
+        for member in members:
+            member.leader = None
+            member._zero_local()
+            member._changed()
+        if members:
+            self._changed()
+
+    @callback
+    def _leave_group(self) -> None:
+        leader = self.leader
+        if leader is None:
+            return
+        self.leader = None
+        if self in leader.members:
+            leader.members.remove(self)
+        self._zero_local()
+        leader._changed()
+        self._changed()
 
     @callback
     def async_set_music_delay(self, delay_ms: float) -> None:
@@ -265,7 +439,9 @@ class PatternPlayer:
     @callback
     def async_play_default(self) -> None:
         """Play/resume button with nothing selected."""
-        if self.playing and (self.pattern is not None or self.music is not None):
+        if self.playing and (
+            self.pattern is not None or self.music is not None or self.follow is not None
+        ):
             self.async_set_paused(False)
         elif self.item is not None:
             self.async_play(self.item)
@@ -293,6 +469,9 @@ class PatternPlayer:
         self._cancel_task()
         self.playing = False
         self.paused = False
+        for member in self.members:
+            member._zero_local()
+        self._changed()
         await self.toy.async_stop_all()
 
     @callback
@@ -307,6 +486,8 @@ class PatternPlayer:
                 self.music.resume()
         if self.paused:
             self._zero_outputs()
+        elif self.follow is not None:
+            self._apply_follow(self.hass.states.get(self.follow.entity_id))
         self._reset_position()
         self._changed()
 
@@ -340,6 +521,7 @@ class PatternPlayer:
         outputs off when the client goes quiet (closed tab, lost network).
         """
         self.toy.require_link()
+        self._leave_group()
         if self.playing:
             self._cancel_task()
             self.playing = False
@@ -419,6 +601,7 @@ class PatternPlayer:
 
     async def async_vibrate_for(self, level: float, minutes: float) -> None:
         """Static vibration that stops automatically after N minutes."""
+        self._leave_group()
         self.async_stop_patterns()
         vibrator = next(
             (int(o["index"]) for o in self.toy.level_outputs if o["type"] == "vibrate"), None
@@ -445,6 +628,7 @@ class PatternPlayer:
         if self.music is not None:
             self.music.stop()
             self.music = None
+        self._stop_follow()
         if self._task is not None and not self._task.done():
             self._task.cancel()
         self._task = None
@@ -458,6 +642,9 @@ class PatternPlayer:
         self._cancel_live()
         self.playing = False
         self.paused = False
+        for member in self.members:
+            member._zero_local()
+        self._changed()
 
     @callback
     def _async_on_library_changed(self) -> None:
@@ -468,10 +655,17 @@ class PatternPlayer:
         self._changed()
 
     def _reset_position(self) -> None:
-        if self.on_position_reset is not None:
-            self.on_position_reset()
+        for player in (self, *self.members):
+            if player.on_position_reset is not None:
+                player.on_position_reset()
 
     def _zero_outputs(self) -> None:
+        """Switch off this toy and its group members."""
+        self._zero_local()
+        for member in self.members:
+            member._zero_local()
+
+    def _zero_local(self) -> None:
         for kind, index, _low, _high in self.pattern_outputs():
             self.toy.async_apply_output(kind, index, 0)
         self._smoothed.clear()
@@ -487,9 +681,16 @@ class PatternPlayer:
         return self._plan
 
     def _apply_values(
-        self, values: dict[str, float], *, gain: float = 1.0, smooth: bool = False
+        self, values: dict[str, float], *, intensity: bool = False, smooth: bool = False
     ) -> None:
-        """Drive the outputs from named values (live control, music)."""
+        """Drive the outputs from named values (live control, music, follow).
+
+        ``intensity`` applies this toy's pattern intensity; group members
+        get the same values through their own plan, range and intensity.
+        """
+        for member in self.members:
+            member._apply_values(values, intensity=intensity, smooth=smooth)
+        gain = self.intensity / 100.0 if intensity else 1.0
         plan = self.channel_plan(values)
         ranges = {(kind, index): (low, high) for kind, index, low, high in self.pattern_outputs()}
         alpha = 1.0 - 0.9 * self.smoothness / 100.0 if smooth else 1.0
@@ -507,6 +708,8 @@ class PatternPlayer:
             self.toy.async_apply_output(kind, index, value * scale)
 
     def _apply_frame(self, pattern: Pattern, time_ms: float) -> None:
+        for member in self.members:
+            member._apply_frame(pattern, time_ms)
         gain = self.intensity / 100.0
         alpha = 1.0 - 0.9 * self.smoothness / 100.0
         plan = self.channel_plan(pattern.tracks)

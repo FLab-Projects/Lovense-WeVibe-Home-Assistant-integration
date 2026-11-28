@@ -142,7 +142,7 @@ custom_components/lovense_wevibe/
 ├── library.py          общая библиотека паттернов (.storage + встроенные + набор)
 ├── channels.py         дорожки паттерна → выходы игрушки (адаптация, чистая логика)
 ├── music.py            музыка: ffmpeg → басы/середина/верха → дорожки (анализатор — чистая логика)
-├── pattern_player.py   воспроизведение: тик 100 мс, интенсивность/темп/плавность, очередь, live, музыка
+├── pattern_player.py   воспроизведение: тик 100 мс, интенсивность/темп/плавность, очередь, live, музыка, «следовать», группы
 ├── websocket.py        WebSocket-команды библиотеки и Pattern Studio
 ├── panel.py            регистрация панели Pattern Studio и раздача frontend/
 ├── frontend/           панель, обычные веб-компоненты (без сборки):
@@ -154,6 +154,8 @@ custom_components/lovense_wevibe/
 │   └── studio-audio.js     аудио → паттерн (грузится по требованию)
 ├── server.py           Buttplug v4 сервер (отдельный порт, по желанию)
 └── файлы платформ      сущности — «окна» в состояние Toy и PatternPlayer
+blueprints/automation/lovense_wevibe/   готовые автоматизации (тесты в tests/test_blueprints.py)
+images/logo.svg                         исходник логотипа; tools/generate_icons.py рисует brand/
 ```
 
 Ключевые правила ядра:

@@ -45,6 +45,10 @@ Toy actions target devices (`device_id`, one or several):
 | `lovense_wevibe.play_pattern` | Play a library pattern (name or id), a share code, a Lovense pattern or `5,10,0`. Optional `intensity`, `tempo`, `minutes` (automatic stop), `loop: false` (play once) |
 | `lovense_wevibe.vibrate_for` | Vibrate at `level` (0–20) for `minutes`, then stop |
 | `lovense_wevibe.stop` | Stop every output, pattern and music |
+| `lovense_wevibe.follow` | Let an entity drive the toy live: `entity_id`, optional `attribute`, `min` / `max` (default: the entity's own min/max, else 0–100), `output` (vibrate, rotate, constrict, oscillate), `minutes` |
+
+Emergency stop, no target: `lovense_wevibe.stop_all` stops every toy,
+pattern, song, group and follow mode, and disconnects Buttplug clients.
 
 Library actions:
 
@@ -56,7 +60,28 @@ Library actions:
 
 Standard media player actions work too: `media_player.play_media` with a
 pattern id or name, an audio URL or a media source (music), `media_pause`,
-`media_stop`, `volume_set`, `shuffle_set`, `repeat_set`.
+`media_stop`, `volume_set`, `shuffle_set`, `repeat_set`, `join`, `unjoin`.
+
+### Groups
+
+`media_player.join` on one toy's *Patterns* player makes the others its
+members. The leader's engine — pattern, music, follow, even Pattern Studio
+recording — drives every member at the same tick, each through its own
+channel plan, range, intensity and maximum level (tempo and position are the
+leader's). Commands on a member's player (play, pause, stop, next, play
+media) control the group. A direct command to a member — an action such as
+`play_pattern` or `vibrate_for` targeting that device — takes it out of the
+group first. A member that disconnects is skipped and rejoins the beat when
+it is back.
+
+### Follow mode
+
+`follow` subscribes to the entity's state changes and maps the value from
+`min`..`max` to 0..1 on `output`; with *Adapt patterns* on, the toy's other
+outputs follow it as for a single-track pattern. Unknown, unavailable or
+non-numeric states switch the toy off until a number arrives. Pause holds
+it at zero, play resumes at the current value. A pattern, music or a stop
+ends it.
 
 ```yaml
 action: lovense_wevibe.play_pattern

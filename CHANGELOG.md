@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **New look**: a soft gradient logo, and a calmer Pattern Studio — rounded
+  cards and pill buttons, gradient fills under the curves, a glowing
+  playhead riding on every lane, smooth drawer and dialog animations, a
+  breathing pad while recording, an animated wave on the empty screen
+  (reduced-motion settings are respected).
+- **Emergency stop**: `lovense_wevibe.stop_all` stops every toy, pattern,
+  song, group and follow mode and disconnects Buttplug clients; a red
+  *Stop all* button in Pattern Studio.
+- **Play together**: toys group like media players (`media_player.join` /
+  `unjoin`); the leader's pattern, music or follow mode drives every member
+  in the same tick, each with its own outputs, intensity and limit.
+- **Follow an entity**: `lovense_wevibe.follow` lets a sensor, an input
+  number or an attribute (a lamp's brightness) drive a toy live.
+- **Blueprints**: buzz on an event, session on a schedule, follow a sensor
+  while a switch is on, play along with a media player, emergency stop —
+  with one-click import buttons in the README.
 - **Documentation** rewritten for everyday users: features at a glance,
   quick start, dashboard and automation examples, troubleshooting, Pattern
   Studio screenshots; technical details moved to `docs/advanced.md`

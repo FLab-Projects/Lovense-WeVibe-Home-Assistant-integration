@@ -21,11 +21,11 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import voluptuous as vol
 
 from . import pattern_codec
-from .const import DOMAIN
+from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_SERVER
 from .entity import not_connected_error
 from .library import MAX_USER_PATTERNS, LibraryFullError, LibraryItem, get_library
 from .pattern_model import Pattern, PatternError
-from .runtime import ToyRuntime, runtime_for_device
+from .runtime import ToyRuntime, loaded_toys, runtime_for_device
 from .toy import ToyNotConnectedError
 
 _LOGGER = logging.getLogger(__name__)
@@ -36,6 +36,8 @@ SERVICE_PLAY_PATTERN = "play_pattern"
 SERVICE_IMPORT_PATTERN = "import_pattern"
 SERVICE_EXPORT_PATTERN = "export_pattern"
 SERVICE_DELETE_PATTERN = "delete_pattern"
+SERVICE_STOP_ALL = "stop_all"
+SERVICE_FOLLOW = "follow"
 
 ATTR_LEVEL = "level"
 ATTR_MINUTES = "minutes"
@@ -49,6 +51,11 @@ ATTR_NAME = "name"
 ATTR_FILENAME = "filename"
 ATTR_FUNSCRIPT_MODE = "funscript_mode"
 ATTR_FORMAT = "format"
+ATTR_ENTITY_ID = "entity_id"
+ATTR_ATTRIBUTE = "attribute"
+ATTR_MIN = "min"
+ATTR_MAX = "max"
+ATTR_OUTPUT = "output"
 
 FETCH_TIMEOUT = 15
 EXPORT_FORMATS = ("share_code", "json", "funscript", "lovense")
@@ -92,6 +99,20 @@ EXPORT_PATTERN_SCHEMA = vol.Schema(
     }
 )
 DELETE_PATTERN_SCHEMA = vol.Schema({vol.Required(ATTR_PATTERN): cv.string})
+STOP_ALL_SCHEMA = vol.Schema({})
+FOLLOW_SCHEMA = vol.Schema(
+    {
+        **_DEVICES,
+        vol.Required(ATTR_ENTITY_ID): cv.entity_id,
+        vol.Optional(ATTR_ATTRIBUTE): cv.string,
+        vol.Optional(ATTR_MIN): vol.Coerce(float),
+        vol.Optional(ATTR_MAX): vol.Coerce(float),
+        vol.Optional(ATTR_OUTPUT, default="vibrate"): vol.In(
+            ("vibrate", "rotate", "constrict", "oscillate")
+        ),
+        vol.Optional(ATTR_MINUTES): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=720)),
+    }
+)
 
 
 def _error(key: str, **placeholders: str) -> ServiceValidationError:
@@ -228,6 +249,30 @@ def async_setup_services(hass: HomeAssistant) -> None:
             raise _error("pattern_not_deletable", pattern=call.data[ATTR_PATTERN])
         library.async_delete(item.id)
 
+    async def _stop_all(call: ServiceCall) -> None:
+        """Emergency stop: every toy, pattern, music, group and game client."""
+        for entry in hass.config_entries.async_loaded_entries(DOMAIN):
+            if entry.data.get(CONF_ENTRY_TYPE) == ENTRY_TYPE_SERVER:
+                await entry.runtime_data.async_disconnect_clients()
+        for runtime in loaded_toys(hass):
+            await runtime.player.async_stop()
+
+    async def _follow(call: ServiceCall) -> None:
+        for runtime in _runtimes(hass, call):
+            try:
+                runtime.player.async_follow(
+                    call.data[ATTR_ENTITY_ID],
+                    attribute=call.data.get(ATTR_ATTRIBUTE),
+                    low=call.data.get(ATTR_MIN),
+                    high=call.data.get(ATTR_MAX),
+                    track=call.data[ATTR_OUTPUT],
+                    minutes=call.data.get(ATTR_MINUTES),
+                )
+            except ToyNotConnectedError as err:
+                raise not_connected_error(err) from err
+            except ValueError as err:
+                raise _error("follow_failed", error=str(err)) from err
+
     register: Any = hass.services.async_register
     register(DOMAIN, SERVICE_STOP, _stop, schema=STOP_SCHEMA)
     register(DOMAIN, SERVICE_VIBRATE_FOR, _vibrate_for, schema=VIBRATE_FOR_SCHEMA)
@@ -247,3 +292,5 @@ def async_setup_services(hass: HomeAssistant) -> None:
         supports_response=SupportsResponse.ONLY,
     )
     register(DOMAIN, SERVICE_DELETE_PATTERN, _delete_pattern, schema=DELETE_PATTERN_SCHEMA)
+    register(DOMAIN, SERVICE_STOP_ALL, _stop_all, schema=STOP_ALL_SCHEMA)
+    register(DOMAIN, SERVICE_FOLLOW, _follow, schema=FOLLOW_SCHEMA)

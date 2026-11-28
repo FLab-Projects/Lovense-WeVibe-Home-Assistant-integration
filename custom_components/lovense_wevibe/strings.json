@@ -220,6 +220,12 @@
     },
     "music_failed": {
       "message": "Music could not be played: {error}"
+    },
+    "follow_failed": {
+      "message": "Cannot follow: {error}"
+    },
+    "not_a_toy_player": {
+      "message": "Not a Lovense & WeVibe toy player: {entities}"
     }
   },
   "issues": {
@@ -336,6 +342,44 @@
           "description": "Library name or id."
         }
       }
+    },
+    "stop_all": {
+      "name": "Stop all toys",
+      "description": "Emergency stop: every toy stops at once — patterns, music, groups, follow mode and Buttplug clients (they are disconnected)."
+    },
+    "follow": {
+      "name": "Follow an entity",
+      "description": "Let another entity's value drive the toy live — a heart-rate sensor, an input number, a light's brightness. Stops with the stop actions, a pattern or music.",
+      "fields": {
+        "device_id": {
+          "name": "Toys",
+          "description": "Toys that follow the entity."
+        },
+        "entity_id": {
+          "name": "Entity",
+          "description": "The entity whose value drives the toys."
+        },
+        "attribute": {
+          "name": "Attribute",
+          "description": "Use this attribute instead of the state (e.g. brightness, volume_level)."
+        },
+        "min": {
+          "name": "Minimum",
+          "description": "Value that means off. Default: the entity's own minimum, else 0."
+        },
+        "max": {
+          "name": "Maximum",
+          "description": "Value that means full power. Default: the entity's own maximum, else 100."
+        },
+        "output": {
+          "name": "Output",
+          "description": "Which motion the value drives; with Adapt patterns on, the other outputs follow it."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "Stop automatically after this many minutes."
+        }
+      }
     }
   },
   "selector": {
@@ -386,6 +430,14 @@
         "json": "JSON",
         "funscript": "Funscript",
         "lovense": "Lovense pattern"
+      }
+    },
+    "follow_output": {
+      "options": {
+        "vibrate": "Vibration",
+        "rotate": "Rotation",
+        "constrict": "Air",
+        "oscillate": "Oscillation"
       }
     }
   }

@@ -249,6 +249,15 @@ def ws_toys(
                 "name": device.name_by_user or device.name or toy.model_name,
                 "connected": toy.connected,
                 "tracks": sorted({output[0] for output in runtime.player.pattern_outputs()}),
+                # how the toy quantises: steps per output kind after the max
+                # level, the start level, volume and pattern intensity
+                "levels": {
+                    kind: max(abs(low), abs(high))
+                    for kind, _index, low, high in runtime.player.pattern_outputs()
+                },
+                "start_level": toy.start_level,
+                "power_scale": toy.power_scale,
+                "intensity": runtime.player.intensity,
             }
         )
     connection.send_result(msg["id"], {"toys": toys})

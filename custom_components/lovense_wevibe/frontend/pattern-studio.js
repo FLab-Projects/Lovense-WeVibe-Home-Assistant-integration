@@ -106,6 +106,9 @@ svg.lane.readonly { cursor: default; }
 .midline { stroke: var(--divider-color); stroke-dasharray: 4 4; }
 .grid { stroke: var(--divider-color); stroke-width: 1; opacity: .7; }
 .label { fill: var(--secondary-text-color); font-size: 11px; }
+.staircase { fill: none; stroke-width: 2; stroke-dasharray: 5 4; opacity: .8; }
+.step-guide { stroke: var(--divider-color); stroke-width: 1; stroke-dasharray: 2 6; }
+.steps-note { color: var(--secondary-text-color); }
 .cursor { stroke: #E24B4A; stroke-width: 2; filter: drop-shadow(0 0 4px rgba(226, 75, 74, .8)); }
 .cursor-dot { fill: #fff; stroke: #E24B4A; stroke-width: 3; filter: drop-shadow(0 0 6px rgba(226, 75, 74, .7)); }
 .notice { padding: 12px 14px; border-radius: var(--radius-small); background: color-mix(in srgb, ${CATEGORY_COLORS.pack} 12%, var(--card-background-color)); color: var(--primary-text-color); margin-bottom: 14px; }
@@ -253,6 +256,7 @@ class LovensePatternStudio extends HTMLElement {
       this._toyId = connected ? connected.device_id : null;
     }
     this._renderToolbar();
+    this._renderLanes(); // the toy's steps, volume or start level may have changed
   }
 
   // -- shell -----------------------------------------------------------------------
@@ -312,6 +316,7 @@ class LovensePatternStudio extends HTMLElement {
       if (this._preview) this._stopPreview();
       this._toyId = toys.value;
       this._updatePlan();
+      this._renderLanes();
     });
     root
       .querySelector(".preview")
@@ -531,6 +536,24 @@ class LovensePatternStudio extends HTMLElement {
     this._updatePlan();
   }
 
+  /** Quantiser of the chosen toy for a coarse track (5 steps or fewer), or null. */
+  _steps(track) {
+    const toy = this._toy();
+    const levels = toy?.levels?.[kindOf(track)];
+    if (!levels || levels > 5) return null;
+    const start = toy.start_level ?? 0;
+    const gain = ((toy.intensity ?? 100) / 100) * (toy.power_scale ?? 1);
+    return {
+      levels,
+      // mirrors Toy._final_value: zero stays zero, anything else starts at the start level
+      quantize: (value) => {
+        const share = Math.min(1, Math.abs(value) * gain);
+        if (share < 0.005) return 0;
+        return Math.max(1, Math.round((start + (1 - start) * share) * levels));
+      },
+    };
+  }
+
   _trackLabel(track) {
     const index = track.includes(":") ? ` ${Number(track.split(":")[1]) + 1}` : "";
     return `${this._t(`track_${kindOf(track)}`)}${index}`;
@@ -598,7 +621,9 @@ class LovensePatternStudio extends HTMLElement {
         <div class="lane-head">
           <span class="dot" style="background:${trackColor(track)}"></span>
           <strong>${escapeHtml(this._trackLabel(track))}</strong>
-          <span class="grow">${this._draft.tracks[track].length}</span>
+          <span class="grow">${this._draft.tracks[track].length}${
+            this._steps(track) ? ` · <span class="steps-note">${escapeHtml(this._t("steps_note", { toy: this._toy().name, steps: this._steps(track).levels }))}</span>` : ""
+          }</span>
           ${removable ? `<button class="small remove-track" data-track="${escapeHtml(track)}">${escapeHtml(this._t("remove_track"))}</button>` : ""}
         </div>
         <svg class="lane ${editable ? this._mode : "readonly"}" data-track="${escapeHtml(track)}" width="${width}" height="${LANE_HEIGHT}" viewBox="0 0 ${width} ${LANE_HEIGHT}">
@@ -657,10 +682,29 @@ class LovensePatternStudio extends HTMLElement {
         return `<circle class="point ${selected ? "selected" : ""}" fill="${color}" data-index="${index}" cx="${x(frame.t)}" cy="${this._y(track, frame.v)}" r="6"/>`;
       })
       .join("");
+    // coarse outputs (the Max's air pump has 3 steps): show what the toy gets
+    const steps = this._steps(track);
+    let staircase = "";
+    if (steps) {
+      let d = "";
+      for (let level = 1; level < steps.levels; level++) {
+        const y = this._y(track, level / steps.levels).toFixed(1);
+        staircase += `<line class="step-guide" x1="0" y1="${y}" x2="${width}" y2="${y}"/>`;
+      }
+      let previous = null;
+      for (let px = 0; px <= last; px += 2) {
+        const out = steps.quantize(sample(frames, (px / width) * viewMs));
+        const y = this._y(track, out / steps.levels).toFixed(1);
+        d += previous === null ? `M${px} ${y}` : previous !== y ? ` L${px} ${previous} L${px} ${y}` : "";
+        previous = y;
+      }
+      if (previous !== null) d += ` L${last.toFixed(1)} ${previous}`;
+      staircase += `<path class="staircase" stroke="${color}" d="${d}"/>`;
+    }
     const strokePath = stroke?.length
       ? `<path class="stroke" stroke="${color}" d="${stroke.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${this._y(track, p.v).toFixed(1)}`).join(" ")}"/>`
       : "";
-    return `${defs}${grid}${mid}${area}<path class="curve" stroke="${color}" d="${path}"/>${points}${strokePath}<line class="cursor" x1="-10" y1="0" x2="-10" y2="${LANE_HEIGHT}"/><circle class="cursor-dot" cx="-20" cy="-20" r="5"/>`;
+    return `${defs}${grid}${mid}${area}${staircase}<path class="curve" stroke="${color}" d="${path}"/>${points}${strokePath}<line class="cursor" x1="-10" y1="0" x2="-10" y2="${LANE_HEIGHT}"/><circle class="cursor-dot" cx="-20" cy="-20" r="5"/>`;
   }
 
   _renderProps() {

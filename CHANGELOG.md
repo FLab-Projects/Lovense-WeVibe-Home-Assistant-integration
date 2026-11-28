@@ -10,6 +10,9 @@
   Max's air pump 0–3, of a We-Vibe's 0–15), instead of an absolute 0–20 cap.
 - **Air pump (Lovense Max)**: level changes at most every 1.5 s, so the pump
   has time to inflate or deflate; switching off is immediate.
+- **Pattern Studio shows steps**: on outputs a toy plays in a few steps (the
+  Max's air pump has 3) a dashed staircase shows the levels the toy really
+  gets, for the chosen toy's start level, volume and intensity.
 - CI: HACS recognises the license again (the attribution lives in NOTICE
   only); hassfest no longer sees HTML in the Buttplug port hint; brand logos
   in the sizes hassfest expects; manifest lists its category

@@ -162,7 +162,9 @@ output's own range: 10 means half of the vibration's 0–20, of a We-Vibe's
 
 The **air pump** (Lovense Max) inflates and deflates over seconds, so its
 level changes at most every 1.5 s — the latest value wins, switching off
-goes out at once. Other outputs are not held back.
+goes out at once. Other outputs are not held back. Pattern Studio draws a
+dashed staircase on such coarse lanes: the steps the chosen toy really
+plays.
 
 ## How a pattern fits a toy
 

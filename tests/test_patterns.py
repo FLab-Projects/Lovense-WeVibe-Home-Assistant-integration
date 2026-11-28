@@ -520,6 +520,10 @@ async def test_studio_api_for_regular_users(
             "name": "Lovense Lush",
             "connected": True,
             "tracks": ["vibrate"],
+            "levels": {"vibrate": 20},
+            "start_level": 0.0,
+            "power_scale": 1.0,
+            "intensity": 100.0,
         }
     ]
 

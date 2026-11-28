@@ -211,7 +211,7 @@ const fmt = (seconds) => {
  * A damped spring runs on requestAnimationFrame only while it moves, so an
  * idle orb costs nothing (and every frame is a single CSS transform).
  */
-class Jelly {
+export class Jelly {
   constructor(element, { onStart, onDrag, onEnd } = {}) {
     this.el = element;
     this.o = { onStart, onDrag, onEnd };

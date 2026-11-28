@@ -18,7 +18,7 @@ import { applyTheme } from "./studio-theme.js";
 const CARD = "lovense-toy-card";
 
 const STYLE = `
-:host { display: block; --primary-color: var(--accent-a); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --radius-small: 12px; --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
+:host { display: block; color: var(--primary-text-color); --primary-color: var(--accent-a); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --radius-small: 12px; --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
 * { box-sizing: border-box; }
 ha-card { overflow: hidden; }
 .head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 0; }

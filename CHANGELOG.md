@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.16.0
+
+- **Together** — a fourth mode in Pattern Studio, for two (or more):
+  - one jelly orb and *Off / Soft / Medium / Strong* for every chosen toy
+    at once;
+  - *A pattern for everyone*: favourites as chips, *All favourites* in
+    turn, or anything from *All patterns…*, playing on every toy in step
+    (the first toy leads a media_player group, the others follow);
+  - a card per toy — **everyone their own way**: take it in or out,
+    **Power** (lower for a more sensitive person — the toy's overall power)
+    and **Starts at** (the toy's start level), with what it gives right now.
+  - WebSocket `together/level`, `together/play`, `together/stop`.
+- Screenshots in the README follow GitHub's light or dark theme; the
+  Together mode is shown in both at once.
+- The dashboard card keeps its text colour on any theme.
+
 ## 0.15.1
 
 - **One surface**: the header takes the page's own colour — no coloured

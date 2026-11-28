@@ -153,3 +153,53 @@ async def test_join_only_toys(hass: HomeAssistant, radio: FakeRadio) -> None:
             {"entity_id": LUSH_PLAYER, "group_members": ["media_player.kitchen"]},
             blocking=True,
         )
+
+
+async def test_together_mode(hass: HomeAssistant, radio: FakeRadio, hass_ws_client) -> None:
+    """Pattern Studio's Together tab: one level and one pattern, each toy its own way."""
+    from custom_components.lovense_wevibe.pattern_model import from_levels
+
+    lush = await setup_toy(hass, radio)
+    await setup_toy(hass, radio, NORA, address=NORA_ADDRESS, model_key="A", adv_name="LVS-Nora")
+    lush_client, nora_client = radio.client(LOVENSE_ADDRESS), radio.client(NORA_ADDRESS)
+    ids = [_device_id(hass, LOVENSE_ADDRESS), _device_id(hass, NORA_ADDRESS)]
+    ws = await hass_ws_client(hass)
+
+    async def ask(**message):
+        await ws.send_json_auto_id(message)
+        return await ws.receive_json()
+
+    # the Nora's person is more sensitive: half the power
+    await hass.services.async_call(
+        "media_player", "volume_set", {"entity_id": NORA_PLAYER, "volume_level": 0.5}, blocking=True
+    )
+    result = await ask(type=f"{DOMAIN}/together/level", device_ids=ids, share=0.5)
+    assert result["result"] == {"toys": 2}
+    await wait_for(lambda: lush_client.writes[-1] == b"Vibrate:10;")
+    await wait_for(
+        lambda: b"Vibrate:5;" in nora_client.writes and b"Rotate:5;" in nora_client.writes
+    )
+
+    # a pattern for everyone: the first toy leads, the other follows
+    item = lush.runtime_data.player.library.async_save(from_levels([10], 1000, name="Both"))
+    result = await ask(type=f"{DOMAIN}/together/play", device_ids=ids, ids=[item.id])
+    assert result["result"] == {"leader": ids[0]}
+    await hass.async_block_till_done()
+    assert hass.states.get(LUSH_PLAYER).attributes["group_members"] == [LUSH_PLAYER, NORA_PLAYER]
+    assert hass.states.get(NORA_PLAYER).state == STATE_PLAYING
+
+    # the orb again: the group breaks up, levels take over
+    await ask(type=f"{DOMAIN}/together/level", device_ids=ids, share=1)
+    await hass.async_block_till_done()
+    assert hass.states.get(LUSH_PLAYER).attributes["group_members"] == []
+    await wait_for(lambda: lush_client.writes[-1] == b"Vibrate:20;")
+
+    await ask(type=f"{DOMAIN}/together/play", device_ids=ids, ids=[item.id])
+    assert (await ask(type=f"{DOMAIN}/together/stop", device_ids=ids))["success"]
+    await hass.async_block_till_done()
+    assert hass.states.get(LUSH_PLAYER).state == STATE_IDLE
+    assert hass.states.get(NORA_PLAYER).state == STATE_IDLE
+    await wait_for(lambda: lush_client.writes[-1] == b"Vibrate:0;")
+
+    missing = await ask(type=f"{DOMAIN}/together/play", device_ids=ids, ids=["nope"])
+    assert not missing["success"]

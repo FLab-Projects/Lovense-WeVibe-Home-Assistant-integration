@@ -41,9 +41,10 @@ No Lovense Remote app, no account, nothing leaves your network.
 - 📚 **A pattern library for every toy** — 4 generated patterns, a pack of
   100 sessions of 8–20 minutes that use every motion a toy has, and your
   own. One pattern plays on any toy.
-- 🎨 **Pattern Studio** — a sidebar panel in three modes: simple sliders, a
-  player with the library, and an editor to draw and record patterns, with
-  live preview on the toy. Made for phones too, full screen.
+- 🎨 **Pattern Studio** — a sidebar panel in four modes: simple sliders, a
+  player with the library, every toy together, and an editor to draw and
+  record patterns, with live preview on the toy. Light and dark, made for
+  phones too, full screen.
 - 🔗 **Share patterns as text** — a pattern fits into one short code you can
   send in any messenger; paste it and it opens. No cloud, no account.
 - 🎵 **Music** — the toy plays along with any audio: Music Assistant,
@@ -60,8 +61,8 @@ No Lovense Remote app, no account, nothing leaves your network.
   toy in 20 minutes" through Assist, fully local if your voice pipeline is.
 - ⏱️ **Sleep timer and PIN lock** — everything fades out at the time you
   choose; a PIN keeps the studio closed on a shared tablet.
-- 💞 **Play together** — group toys like speakers: one pattern or song, every
-  toy in step, each with its own strength.
+- 💞 **Play together** — one orb or one pattern for every toy at once, each
+  person with their own power and start level; or group toys like speakers.
 - 📈 **Follow anything** — a heart-rate sensor, a slider or a lamp's
   brightness can drive a toy live.
 - 🛑 **Emergency stop** — one action, button or blueprint stops every toy,
@@ -75,7 +76,7 @@ No Lovense Remote app, no account, nothing leaves your network.
 - 🌍 **English and Russian**, following the Home Assistant theme.
 
 <p align="center">
-  <img src="images/studio-player-en.png" alt="Pattern Studio, Patterns mode: the player with the library" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-player-en-dark.png"><img src="images/studio-player-en.png" alt="Pattern Studio, Patterns mode: the player with the library" width="900"></picture>
 </p>
 
 ## 🚀 Quick start
@@ -156,7 +157,7 @@ mode: simple                    # or: patterns
 ```
 
 <p align="center">
-  <img src="images/card-en.png" alt="The toy card in Remote and Patterns mode" width="760">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/card-en-dark.png"><img src="images/card-en.png" alt="The toy card in Remote and Patterns mode" width="760"></picture>
 </p>
 
 Prefer the standard cards? Every toy has a media player called
@@ -205,7 +206,7 @@ levels into **Pattern sequence** (`5,10,15,10`) and pressing **Save pattern**.
 A panel in the sidebar, open to every user. Pick the toy at the top — next
 to it are its connection and battery, a full-screen button and the red
 **Stop all**. The controls adapt to the toy: a Nora gets vibration and
-rotation, a Max vibration and air, a Lapis three motors. Three modes:
+rotation, a Max vibration and air, a Lapis three motors. Four modes:
 
 **Remote** — one card per channel: a slider for its power, a switch to turn
 it on and off, and *Off / Soft / Medium / Strong* for all at once. The orb
@@ -236,7 +237,28 @@ a few seconds instead of cutting off. Moving a slider meanwhile does not
 cancel it.
 
 <p align="center">
-  <img src="images/studio-simple-en.png" alt="Remote mode: a card per channel" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-simple-en-dark.png"><img src="images/studio-simple-en.png" alt="Remote mode: a card per channel" width="900"></picture>
+</p>
+
+**Together** — every toy at once, for two (or more). The jelly orb and
+*Off / Soft / Medium / Strong* set all the chosen toys together; *A pattern
+for everyone* plays your favourites (or anything from *All patterns…*) on
+all of them in step — the first toy leads, the others follow as a group.
+Below, a card per toy — **everyone their own way**:
+
+- the switch takes a toy in or out of the play;
+- **Power** — lower for a more sensitive person: the same orb position is
+  gentler on this toy (it is the toy's overall power);
+- **Starts at** — the weakest level that is still felt (the toy's start
+  level), so a soft setting is never "nothing" for one and too much for the
+  other;
+- **Felt now** shows what this toy actually gives.
+
+These are each toy's own settings, so they also apply in Remote, patterns
+and music.
+
+<p align="center">
+  <img src="images/studio-together-en.png" alt="Together mode in light and dark: one orb for every toy, a card per person" width="900">
 </p>
 
 **Create** — opens on a page of big tiles (*Draw*, *Record*, *Import*,
@@ -244,7 +266,7 @@ cancel it.
 pattern is easy to recognise before opening it.
 
 <p align="center">
-  <img src="images/studio-picker-en.png" alt="Create mode: tiles to start and the library as cards" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-picker-en-dark.png"><img src="images/studio-picker-en.png" alt="Create mode: tiles to start and the library as cards" width="900"></picture>
 </p>
 
 Drawing and recording happen in a **focus mode**: everything that is not
@@ -273,17 +295,18 @@ back to the start page — the pattern you left waits there under *Back to…*.
   turns a song's loudness into a pattern right in the browser.
 
 <p align="center">
-  <img src="images/studio-editor-en.png" alt="Create mode: three motors of a Lapis on one chart" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-editor-en-dark.png"><img src="images/studio-editor-en.png" alt="Create mode: three motors of a Lapis on one chart" width="900"></picture>
 </p>
 <p align="center">
-  <img src="images/studio-recorder-en.png" alt="Recording: one capsule per channel and a live graph" width="800">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-recorder-en-dark.png"><img src="images/studio-recorder-en.png" alt="Recording: one capsule per channel and a live graph" width="800"></picture>
 </p>
 
-**On a phone** the modes move to a bar at the bottom, controls grow for
+**Light or dark** follows the Home Assistant theme; the palette button picks
+the accent colours. **On a phone** the modes move to a bar at the bottom, controls grow for
 thumbs, and the full-screen button hides the browser — like a music app.
 
 <p align="center">
-  <img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Remote, Patterns and recording" width="900">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-mobile-en-dark.png"><img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Remote, Together and recording" width="900"></picture>
 </p>
 
 **Look and feel** — the palette button in the header: eight colour themes
@@ -300,7 +323,7 @@ can use Home Assistant still reaches the toy's entities and the dashboard
 card, so use Home Assistant's own users and dashboards for real limits.
 
 <p align="center">
-  <img src="images/studio-lock-en.png" alt="The PIN lock screen" width="700">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-lock-en-dark.png"><img src="images/studio-lock-en.png" alt="The PIN lock screen" width="700"></picture>
 </p>
 
 ### Sharing patterns 🔗
@@ -344,8 +367,9 @@ overall loudness drives the air pump.
 
 ### Play together 💞
 
-Group toys like speakers: the group button in a toy's **Patterns** player
-dialog, or `media_player.join`. The first toy leads — its pattern, music or follow mode
+The simplest way is Pattern Studio's **Together** tab (above). Under the
+hood it groups toys like speakers — also available directly: the group
+button in a toy's **Patterns** player dialog, or `media_player.join`. The first toy leads — its pattern, music or follow mode
 plays on every toy in the group at the same moment, each through its own
 motions, intensity and maximum level. Pause or stop any member to pause or
 stop the group; removing a toy from the group (`media_player.unjoin`)

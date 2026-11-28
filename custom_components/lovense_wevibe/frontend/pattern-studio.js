@@ -4,8 +4,9 @@
 // passes `hass`, `narrow`, `route` and `panel`; everything else goes through
 // the integration's WebSocket commands (lovense_wevibe/patterns/*, /toys,
 // /toy) and the toy's own entities.
-// Three modes: Simple (each channel by hand), Patterns (a player with the
-// library) and Create (the editor, drawing and live recording).
+// Four modes: Remote (each channel by hand), Patterns (a player with the
+// library), Together (every toy at once, each with its own feel) and Create
+// (the editor, drawing and live recording).
 // Modules: studio-model (pattern math), studio-strings (RU/EN),
 // studio-control (Simple and Patterns), studio-select (dropdowns),
 // studio-dialogs (in-panel dialogs), studio-recorder (live recording),
@@ -41,13 +42,14 @@ import { LOCK_STYLE, StudioLock, lockIcon } from "./studio-lock.js";
 import { PICKER_STYLE, Picker } from "./studio-picker.js";
 import { THEME_STYLE, applyTheme, haptic, themeForm } from "./studio-theme.js";
 import { FOCUS_STYLE, focusIcon } from "./studio-focus.js";
+import { TOGETHER_MODE_ICON, TOGETHER_STYLE, Together } from "./studio-together.js";
 
 const GRID_MS = 50;
 const CHART_PAD = 12;
 const PREVIEW_LIMIT_MS = 30000;
 const PREVIEW_DEBOUNCE_MS = 400;
 const IMPORT_ACCEPT = ".funscript,.json,.csv,.txt";
-const MODES = ["simple", "patterns", "create"];
+const MODES = ["simple", "patterns", "together", "create"];
 const MODE_KEY = "lovense_wevibe.studio.mode";
 const NARROW = "(max-width: 640px)";
 const LANDSCAPE_PHONE = "(max-height: 500px) and (orientation: landscape)";
@@ -56,6 +58,7 @@ const MODE_ICONS = {
   simple: "M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z",
   patterns: "M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z",
   create: "M9.75 20.85C11.53 20.15 11.14 18.22 10.24 17C9.35 15.75 8.12 14.89 6.88 14.06C6 13.5 5.19 12.8 4.54 12C4.26 11.67 3.69 11.06 4.27 10.94C4.86 10.82 5.88 11.4 6.4 11.62C7.31 12 8.21 12.44 9.05 12.96L10.06 11.26C8.5 10.23 6.5 9.32 4.64 9.05C3.58 8.89 2.46 9.11 2.1 10.26C1.78 11.25 2.29 12.25 2.87 13.03C4.24 14.86 6.37 15.74 7.96 17.32C8.3 17.65 8.71 18.04 8.91 18.5C9.12 18.94 9.07 18.97 8.6 18.97C7.36 18.97 5.81 18 4.8 17.36L3.79 19.06C5.32 20 7.88 21.47 9.75 20.85M20.84 5.25C21.06 5.03 21.06 4.67 20.84 4.46L19.54 3.16C19.33 2.95 18.97 2.95 18.76 3.16L17.74 4.18L19.82 6.26M11 10.92V13H13.08L19.23 6.85L17.15 4.77L11 10.92Z",
+  together: TOGETHER_MODE_ICON,
 };
 
 const svgIcon = (path, size = 22) =>
@@ -203,7 +206,7 @@ input[type=checkbox]:disabled { opacity: .45; cursor: default; }
   main { padding: 12px 10px 20px; }
   /* a floating glass bar, always in reach of the thumb */
   .modes { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 7; padding: 0; pointer-events: none; }
-  .modes .tabs { pointer-events: auto; display: grid; grid-template-columns: repeat(3, 1fr); width: min(100%, 420px); padding: 6px; gap: 4px; border-radius: 30px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .25); }
+  .modes .tabs { pointer-events: auto; display: grid; grid-template-columns: repeat(4, 1fr); width: min(100%, 460px); padding: 6px; gap: 4px; border-radius: 30px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .25); }
   .modes button { flex-direction: column; gap: 2px; height: 54px; padding: 0 4px; font-size: 11px; border-radius: 24px; }
   main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
 }
@@ -216,6 +219,7 @@ ${LOCK_STYLE}
 ${PICKER_STYLE}
 ${THEME_STYLE}
 ${FOCUS_STYLE}
+${TOGETHER_STYLE}
 .content.swipe-next { animation: swipe-next .32s var(--ease); }
 .content.swipe-prev { animation: swipe-prev .32s var(--ease); }
 @keyframes swipe-next { from { opacity: .3; transform: translateX(48px); } }
@@ -280,6 +284,17 @@ class LovensePatternStudio extends HTMLElement {
       onLibraryChanged: () => this._afterLibraryChange(),
       onCreate: () => this._setView("create"),
     });
+    this._together = new Together({
+      t: this._t,
+      ws: (type, data) => this._ws(type, data),
+      hass: () => this._hass,
+      toys: () => this._toys,
+      library: () => this._library,
+      favorites: () => this._control.user.favorites,
+      fail: (err) => this._fail(err),
+      toast: (message) => this._toast(message),
+      dialogRoot: () => this.shadowRoot,
+    });
     this._picking = false;
     this._picker = new Picker({
       t: this._t,
@@ -330,9 +345,12 @@ class LovensePatternStudio extends HTMLElement {
       this._start();
       return;
     }
+    if (this._view === "together" && this._together.touched(previous, hass)) {
+      this._together.update(); // every toy's entities, in place
+    }
     if (this._control.touched(previous, hass)) {
       this._renderStatus();
-      if (this._view !== "create") this._control.update();
+      if (this._view !== "create" && this._view !== "together") this._control.update();
     }
   }
 
@@ -518,6 +536,7 @@ class LovensePatternStudio extends HTMLElement {
         </div></nav>
         <main><div class="content">
           <div class="view view-control"></div>
+          <div class="view view-together" hidden></div>
           <div class="view view-create">
             <div class="recorder-slot"></div>
             <div class="picker-slot"></div>
@@ -619,12 +638,20 @@ class LovensePatternStudio extends HTMLElement {
     const control = root.querySelector(".view-control");
     const create = root.querySelector(".view-create");
     if (!control || !create) return;
+    const together = root.querySelector(".view-together");
     const editing = this._view === "create";
-    control.hidden = editing;
+    const both = this._view === "together";
+    control.hidden = editing || both;
     create.hidden = !editing;
+    together.hidden = !both;
+    if (!both) this._together.destroy();
     if (editing) {
       this._control.destroy();
       this._renderCreate();
+    } else if (both) {
+      this._control.destroy();
+      this._together.render(together);
+      this._renderFocus();
     } else {
       this._control.render(control, this._view);
       this._renderFocus();

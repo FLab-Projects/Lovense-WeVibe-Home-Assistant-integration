@@ -58,6 +58,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_user_playlist_save,
         ws_user_playlist_delete,
         ws_play_queue,
+        ws_together_level,
+        ws_together_play,
+        ws_together_stop,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -582,4 +585,96 @@ def ws_play_queue(
     except ToyNotConnectedError:
         connection.send_error(msg["id"], "not_connected", "the toy is not connected")
         return
+    connection.send_result(msg["id"])
+
+
+# -- together: every chosen toy at once, each through its own settings --------------------
+
+
+def _together(hass: HomeAssistant, device_ids: list[str]) -> list[tuple[str, ToyRuntime]]:
+    """The chosen toys that are connected now, in the order given."""
+    found = [(device_id, runtime_for_device(hass, device_id)) for device_id in device_ids]
+    return [(i, runtime) for i, runtime in found if runtime is not None and runtime.toy.connected]
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/together/level",
+        vol.Required("device_ids"): [str],
+        vol.Required("share"): vol.All(vol.Coerce(float), vol.Range(min=0, max=1)),
+    }
+)
+@callback
+def ws_together_level(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """One level for every output of every chosen toy (the shared orb).
+
+    Each toy turns it into its own strength through its overall power and
+    start level, so one share feels right to each person. Rotation keeps its
+    direction.
+    """
+    runtimes = [runtime for _id, runtime in _together(hass, msg["device_ids"])]
+    for runtime in runtimes:
+        toy, player = runtime.toy, runtime.player
+        player.async_unjoin()  # a shared pattern no longer drives it
+        player.async_stop_patterns()
+        for output in toy.level_outputs:
+            kind, index = output["type"], int(output["index"])
+            low, high = toy.user_range(kind, index)
+            sign = -1 if low < 0 and toy.requested_level(kind, index) < 0 else 1
+            toy.async_set_level(kind, index, sign * round(high * msg["share"]))
+    connection.send_result(msg["id"], {"toys": len(runtimes)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/together/play",
+        vol.Required("device_ids"): [str],
+        vol.Required("ids"): [str],
+        vol.Optional("start_id"): str,
+        vol.Optional("name"): str,
+    }
+)
+@callback
+def ws_together_play(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Play patterns on every chosen toy: the first leads, the others follow.
+
+    A group (media_player.join) under the hood: every member plays the same
+    moment through its own channels, pattern strength, power and start level.
+    """
+    chosen = _together(hass, msg["device_ids"])
+    if not chosen:
+        connection.send_error(msg["id"], "not_connected", "none of the toys is connected")
+        return
+    if not any(get_library(hass).get(i) is not None for i in msg["ids"]):
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such pattern")
+        return
+    (leader_id, leader), *rest = chosen
+    others = [runtime for _id, runtime in rest]
+    leader.player.async_unjoin()
+    for runtime in others:
+        runtime.player.async_stop_patterns()
+    leader.player.async_join([runtime.player for runtime in others])
+    if len(msg["ids"]) == 1:
+        leader.player.queue = leader.player.queue_name = None
+        leader.player.async_play(get_library(hass).get(msg["ids"][0]))
+    else:
+        leader.player.async_play_queue(msg["ids"], msg.get("start_id"), msg.get("name"))
+    connection.send_result(msg["id"], {"leader": leader_id})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/together/stop", vol.Required("device_ids"): [str]}
+)
+@websocket_api.async_response
+async def ws_together_stop(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Stop the chosen toys and break up their group."""
+    for _id, runtime in _together(hass, msg["device_ids"]):
+        runtime.player.async_unjoin()
+        await runtime.player.async_stop()
     connection.send_result(msg["id"])

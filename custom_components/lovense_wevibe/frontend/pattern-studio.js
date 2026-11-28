@@ -9,7 +9,8 @@
 // Modules: studio-model (pattern math), studio-strings (RU/EN),
 // studio-control (Simple and Patterns), studio-select (dropdowns),
 // studio-dialogs (in-panel dialogs), studio-recorder (live recording),
-// studio-audio (audio -> pattern, loaded on demand).
+// studio-audio (audio -> pattern, loaded on demand), studio-focus (the
+// editor's focus mode: styles and icons).
 
 import {
   CATEGORY_COLORS,
@@ -39,6 +40,7 @@ import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
 import { LOCK_STYLE, StudioLock, lockIcon } from "./studio-lock.js";
 import { PICKER_STYLE, Picker } from "./studio-picker.js";
 import { THEME_STYLE, applyTheme, haptic, themeForm } from "./studio-theme.js";
+import { FOCUS_STYLE, focusIcon } from "./studio-focus.js";
 
 const GRID_MS = 50;
 const CHART_PAD = 12;
@@ -48,6 +50,7 @@ const IMPORT_ACCEPT = ".funscript,.json,.csv,.txt";
 const MODES = ["simple", "patterns", "create"];
 const MODE_KEY = "lovense_wevibe.studio.mode";
 const NARROW = "(max-width: 640px)";
+const LANDSCAPE_PHONE = "(max-height: 500px) and (orientation: landscape)";
 
 const MODE_ICONS = {
   simple: "M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z",
@@ -99,10 +102,6 @@ const STYLE = `
 main { flex: 1; min-height: 0; overflow: auto; padding: 18px 16px 28px; scroll-behavior: smooth; }
 .content { max-width: 1180px; margin: 0 auto; }
 .view[hidden] { display: none; }
-.create-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
-.create-bar .grow { flex: 1; }
-.create-bar button { border-radius: 999px; }
-.create-bar button.preview.active { background: #E24B4A; border-color: #E24B4A; color: white; }
 .empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
 .empty-actions button { border-radius: 999px; }
 .plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--secondary-text-color); }
@@ -160,7 +159,7 @@ svg.chart.readonly { cursor: default; }
 .midline { stroke: var(--divider-color); stroke-dasharray: 4 4; }
 .grid { stroke: var(--divider-color); stroke-width: 1; opacity: .7; }
 .grid.level { opacity: .35; }
-.label { fill: var(--secondary-text-color); font-size: 11px; }
+svg.chart .label { fill: var(--secondary-text-color); font-size: 11px; }
 .staircase { fill: none; stroke-width: 2; stroke-dasharray: 5 4; opacity: .8; }
 .step-guide { stroke: var(--divider-color); stroke-width: 1; stroke-dasharray: 2 6; }
 .cursor { stroke: #E24B4A; stroke-width: 2; filter: drop-shadow(0 0 4px rgba(226, 75, 74, .8)); }
@@ -206,7 +205,6 @@ input[type=checkbox]:disabled { opacity: .45; cursor: default; }
   .modes .tabs { pointer-events: auto; display: grid; grid-template-columns: repeat(3, 1fr); width: min(100%, 420px); padding: 6px; gap: 4px; border-radius: 30px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .25); }
   .modes button { flex-direction: column; gap: 2px; height: 54px; padding: 0 4px; font-size: 11px; border-radius: 24px; }
   main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
-  .create-bar button .label { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 ${DIALOG_STYLE}
@@ -216,6 +214,7 @@ ${CONTROL_STYLE}
 ${LOCK_STYLE}
 ${PICKER_STYLE}
 ${THEME_STYLE}
+${FOCUS_STYLE}
 .content.swipe-next { animation: swipe-next .32s var(--ease); }
 .content.swipe-prev { animation: swipe-prev .32s var(--ease); }
 @keyframes swipe-next { from { opacity: .3; transform: translateX(48px); } }
@@ -261,6 +260,7 @@ class LovensePatternStudio extends HTMLElement {
     this._activeTrack = null;
     this._zoom = 1;
     this._mode = "points";
+    this._stretch = false;
     this._preview = null;
     this._previewTimer = null;
     this._previewSync = null;
@@ -298,7 +298,10 @@ class LovensePatternStudio extends HTMLElement {
       onBack: () => this._showPicker(false),
     });
     this._onKey = (event) => this._handleKey(event);
-    this._onResize = () => this._renderChart();
+    this._onResize = () => {
+      this._renderChart();
+      if (this._focus === "edit") this._fitLandscape();
+    };
     this._onFullscreen = () => this._renderFullscreen();
     this._onPaste = (event) => this._handlePaste(event);
     this._lock = new StudioLock({
@@ -494,6 +497,7 @@ class LovensePatternStudio extends HTMLElement {
     this.shadowRoot.innerHTML = `
       <style>${STYLE}</style>
       <div class="toolbar">
+        <button class="icon-button back-button" hidden title="${escapeHtml(t("back"))}" aria-label="${escapeHtml(t("back"))}">${focusIcon("back", 24)}</button>
         <span class="menu"></span>
         <span class="logo" aria-hidden="true">${svgIcon(LOGO_ICON, 26)}</span>
         <span class="title">Pattern Studio</span>
@@ -514,15 +518,6 @@ class LovensePatternStudio extends HTMLElement {
         <main><div class="content">
           <div class="view view-control"></div>
           <div class="view view-create">
-            <div class="create-bar">
-              <button class="small picker-open">☰ <span class="label">${escapeHtml(t("library"))}</span></button>
-              <button class="small new">+ <span class="label">${escapeHtml(t("new"))}</span></button>
-              <button class="small record-open">● <span class="label">${escapeHtml(t("record"))}</span></button>
-              <button class="small import">⇪ <span class="label">${escapeHtml(t("import"))}</span></button>
-              <button class="small audio">♪ <span class="label">${escapeHtml(t("audio"))}</span></button>
-              <span class="grow"></span>
-              <button class="small preview"></button>
-            </div>
             <div class="recorder-slot"></div>
             <div class="picker-slot"></div>
             <div class="editor"></div>
@@ -562,13 +557,9 @@ class LovensePatternStudio extends HTMLElement {
       }
       this._setView(button.dataset.view);
     });
-    root.querySelector(".picker-open").addEventListener("click", () => this._showPicker(true));
+    root.querySelector(".back-button").addEventListener("click", () => this._goBack());
     root.querySelector(".palette").addEventListener("click", () => this._themeDialog());
     this._bindSwipe(root.querySelector("main"));
-    this._bindActions(root.querySelector(".create-bar"));
-    root
-      .querySelector(".preview")
-      .addEventListener("click", () => (this._preview ? this._stopPreview() : this._startPreview()));
 
     // drop a pattern file anywhere on the panel
     this.addEventListener("dragover", (event) => {
@@ -594,19 +585,6 @@ class LovensePatternStudio extends HTMLElement {
     this._renderLibrary();
     this._renderEditor();
     this._renderView();
-  }
-
-  /** New / Import / Record / From audio buttons inside `container`. */
-  _bindActions(container) {
-    const actions = {
-      ".new": () => this._newPattern(),
-      ".import": () => this._importDialog(),
-      ".audio": () => this._audioDialog(),
-      ".record-open": () => this._openRecorder(),
-    };
-    for (const [selector, action] of Object.entries(actions)) {
-      container.querySelector(selector)?.addEventListener("click", () => action());
-    }
   }
 
   _setView(view) {
@@ -646,7 +624,41 @@ class LovensePatternStudio extends HTMLElement {
     if (editing) {
       this._control.destroy();
       this._renderCreate();
-    } else this._control.render(control, this._view);
+    } else {
+      this._control.render(control, this._view);
+      this._renderFocus();
+    }
+  }
+
+  /** "edit" or "record" while a pattern is being made (focus mode), else null. */
+  get _focus() {
+    if (this._view !== "create") return null;
+    if (this._recorder) return "record";
+    return this._draft && !this._picking ? "edit" : null;
+  }
+
+  /** Focus mode: a back arrow instead of the menu, nothing but the work itself. */
+  _renderFocus() {
+    const focus = this._focus;
+    this.classList.toggle("focus", !!focus);
+    this.classList.toggle("focus-edit", focus === "edit");
+    const root = this.shadowRoot;
+    const back = root.querySelector(".back-button");
+    if (back) back.hidden = !focus;
+    const title = root.querySelector(".toolbar .title");
+    if (title) title.textContent = focus ? this._t(focus === "record" ? "record_title" : "editor_title") : "Pattern Studio";
+  }
+
+  /** The back arrow (and Escape): out of the recorder or the editor, to the start page. */
+  _goBack() {
+    if (this._recorder) {
+      this._recorder.close(); // a running recording is kept and opens in the editor
+      return;
+    }
+    if (this._preview) this._stopPreview();
+    this._selected = null;
+    haptic(6);
+    this._showPicker(true); // the draft stays: the start page offers to go back to it
   }
 
   /** Create mode's start page (the library as cards) or the editor. */
@@ -662,22 +674,23 @@ class LovensePatternStudio extends HTMLElement {
     // the recorder takes the page while it is open
     const picking = (this._picking || !this._draft) && !this._recorder;
     slot.hidden = !picking;
-    root.querySelector(".editor").hidden = picking;
-    root.querySelector(".create-bar").hidden = picking;
+    root.querySelector(".editor").hidden = picking || !!this._recorder;
     if (picking) {
-      this._picker.render(slot, { canGoBack: !!this._draft });
+      this._picker.render(slot, { resume: this._draft ? { name: this._draft.name, dirty: this._dirty } : null });
     } else {
       slot.innerHTML = "";
-      this._renderChart();
+      if (!this._recorder) this._renderChart();
     }
+    this._renderFocus();
+    if (this._focus === "edit") this._fitLandscape();
   }
 
   /** Swipe left or right on a phone to change modes (not on sliders, charts, pads). */
   _bindSwipe(main) {
     let start = null;
-    const busy = "input, textarea, button, svg.chart, .col, .orb-wrap, .lib, .picker-grid, .sel-pop, .rng, .lanes";
+    const busy = "input, textarea, button, svg.chart, .cap-slider, .orb-wrap, .lib, .picker-grid, .sel-pop, .rng, .lanes";
     main.addEventListener("pointerdown", (event) => {
-      if (event.pointerType !== "touch" || event.target.closest(busy)) return;
+      if (event.pointerType !== "touch" || event.target.closest(busy) || this._focus) return;
       start = { x: event.clientX, y: event.clientY, at: performance.now() };
     });
     main.addEventListener("pointerup", (event) => {
@@ -823,8 +836,9 @@ class LovensePatternStudio extends HTMLElement {
     const button = this.shadowRoot.querySelector(".preview");
     if (!button) return;
     button.innerHTML = this._preview
-      ? `■ <span class="label">${escapeHtml(this._t("stop"))}</span>`
-      : `▶ <span class="label">${escapeHtml(this._t("preview"))}</span>`;
+      ? `${focusIcon("stop", 18)}<span class="btn-text">${escapeHtml(this._t("stop"))}</span>`
+      : `${focusIcon("play", 18)}<span class="btn-text">${escapeHtml(this._t("preview"))}</span>`;
+    button.title = this._t(this._preview ? "stop" : "preview_hint");
     button.classList.toggle("active", !!this._preview);
     button.disabled = !this._draft || !this._toyId;
   }
@@ -840,46 +854,37 @@ class LovensePatternStudio extends HTMLElement {
     const editor = this.shadowRoot.querySelector(".editor");
     if (!this._draft) {
       editor.innerHTML = "";
-      this._renderPreviewButton();
       this._renderCreate();
       return;
     }
     const editable = this._editable;
-    const lengthS = round(duration(this._draft) / 1000, 2);
+    const tool = (mode) =>
+      `<button class="mode ${this._mode === mode ? "on" : ""}" data-mode="${mode}" aria-pressed="${this._mode === mode}">${focusIcon(mode, 18)}<span class="btn-text">${escapeHtml(t(`mode_${mode}`))}</span></button>`;
     editor.innerHTML = `
-      ${editable ? "" : `<div class="notice">${escapeHtml(t("read_only"))}</div>`}
-      <div class="row">
-        <input class="name grow" aria-label="${escapeHtml(t("name"))}" placeholder="${escapeHtml(t("name"))}" value="${escapeHtml(this._draft.name)}" ${editable ? "" : "disabled"}>
-        <label class="check"><input type="checkbox" class="loop" ${this._draft.loop ? "checked" : ""} ${editable ? "" : "disabled"}>${escapeHtml(t("loop"))}</label>
-        ${editable ? `<button class="save primary" ${this._dirty ? "" : "disabled"}>${escapeHtml(t("save"))}</button>` : ""}
-        <button class="duplicate">${escapeHtml(t("duplicate"))}</button>
-        <button class="share">${escapeHtml(t("share"))}</button>
-        ${editable && this._item ? `<button class="delete">${escapeHtml(t("delete"))}</button>` : ""}
-      </div>
-      <div class="card">
-        <div class="row" style="margin-bottom:4px">
+      <div class="ed-head">
+        <input class="name" aria-label="${escapeHtml(t("name"))}" placeholder="${escapeHtml(t("name"))}" value="${escapeHtml(this._draft.name)}" ${editable ? "" : "disabled"}>
+        <label class="check loop-check" title="${escapeHtml(t("loop_hint"))}"><input type="checkbox" class="loop" ${this._draft.loop ? "checked" : ""} ${editable ? "" : "disabled"}>${escapeHtml(t("loop"))}</label>
+        <span class="ed-actions">
+          <button class="preview pill"></button>
           ${
             editable
-              ? `<span class="segmented">
-                  <button class="small mode ${this._mode === "points" ? "on" : ""}" data-mode="points">${escapeHtml(t("mode_points"))}</button>
-                  <button class="small mode ${this._mode === "draw" ? "on" : ""}" data-mode="draw">${escapeHtml(t("mode_draw"))}</button>
-                </span>`
-              : ""
+              ? `<button class="save primary pill" ${this._dirty ? "" : "disabled"}>${escapeHtml(t("save"))}</button>`
+              : `<button class="make-copy primary pill">${focusIcon("copy", 18)}${escapeHtml(t("make_copy"))}</button>`
           }
-          <label class="length check" title="${escapeHtml(t("length_hint"))}">${escapeHtml(t("length"))}
-            <input class="small length-input" type="number" min="0.1" max="${MAX_DURATION_MS / 1000}" step="0.1" value="${lengthS}" ${editable ? "" : "disabled"}>
-          </label>
-          ${editable ? `<label class="check" title="${escapeHtml(t("length_hint"))}"><input type="checkbox" class="stretch">${escapeHtml(t("stretch"))}</label>` : ""}
-          <span class="grow"></span>
-          <button class="small zoom-out" aria-label="${escapeHtml(t("zoom_out"))}">−</button>
-          <button class="small zoom-in" aria-label="${escapeHtml(t("zoom_in"))}">+</button>
-        </div>
-        <div class="hint">${escapeHtml(editable ? t(this._mode === "draw" ? "hint_draw" : "hint_points") : "")}</div>
-        <div class="plan"></div>
-        <div class="legend"></div>
-        <div class="lanes"></div>
+          <button class="ed-more icon-pill" title="${escapeHtml(t("more"))}" aria-label="${escapeHtml(t("more"))}">${focusIcon("more", 22)}</button>
+        </span>
       </div>
-      <div class="card props"></div>`;
+      ${editable ? "" : `<div class="ed-note">${escapeHtml(t("read_only"))}</div>`}
+      <div class="card ed-card">
+        <div class="ed-tools">
+          ${editable ? `<span class="tool-switch" role="group" aria-label="${escapeHtml(t("tool"))}">${tool("points")}${tool("draw")}</span>` : ""}
+          <div class="legend"></div>
+        </div>
+        <div class="hint ed-hint">${escapeHtml(editable ? t(this._mode === "draw" ? "hint_draw" : "hint_points") : "")}</div>
+        <div class="plan"></div>
+        <div class="lanes"></div>
+        <div class="ed-foot"></div>
+      </div>`;
 
     const on = (selector, event, handler) => editor.querySelector(selector)?.addEventListener(event, handler);
     on(".name", "input", (event) => {
@@ -891,26 +896,22 @@ class LovensePatternStudio extends HTMLElement {
       this._changed();
     });
     on(".save", "click", () => this._save());
-    on(".duplicate", "click", () => this._duplicate());
-    on(".share", "click", () => this._shareDialog());
-    on(".delete", "click", () => this._delete());
-    on(".zoom-in", "click", () => this._setZoom(this._zoom * 1.5));
-    on(".zoom-out", "click", () => this._setZoom(this._zoom / 1.5));
-    on(".length-input", "change", (event) => {
-      const seconds = Number(event.target.value);
-      if (!(seconds > 0)) return;
-      const stretch = editor.querySelector(".stretch")?.checked;
-      setLength(this._draft, seconds * 1000, stretch);
-      this._selected = null;
-      this._changed();
-      this._renderChart();
-      this._renderProps();
-    });
+    on(".make-copy", "click", () => this._duplicate());
+    on(".ed-more", "click", () => this._editMenu());
+    on(".preview", "click", () => (this._preview ? this._stopPreview() : this._startPreview()));
     editor.querySelectorAll(".mode").forEach((button) =>
       button.addEventListener("click", () => {
+        if (this._mode === button.dataset.mode) return;
         this._mode = button.dataset.mode;
         this._selected = null;
-        this._renderEditor();
+        haptic(6);
+        editor.querySelectorAll(".mode").forEach((b) => {
+          b.classList.toggle("on", b === button);
+          b.setAttribute("aria-pressed", String(b === button));
+        });
+        editor.querySelector(".ed-hint").textContent = t(this._mode === "draw" ? "hint_draw" : "hint_points");
+        this._renderProps();
+        this._renderChart();
       })
     );
     editor.querySelector(".legend").addEventListener("click", (event) => {
@@ -923,10 +924,58 @@ class LovensePatternStudio extends HTMLElement {
         this._setActiveTrack(chip.dataset.track);
       }
     });
+    this._renderProps(); // first: the chart takes the height that is left
     this._renderChart();
-    this._renderProps();
     this._renderPreviewButton();
     this._updatePlan();
+  }
+
+  /** ⋯ in the editor: duplicate, share, delete. */
+  async _editMenu() {
+    const t = this._t;
+    const actions = [
+      ["duplicate", "copy", t("duplicate")],
+      ["share", "share", t("share")],
+      ...(this._editable && this._item ? [["delete", "delete", t("delete")]] : []),
+    ];
+    const { action } = await openDialog(this.shadowRoot, {
+      title: this._draft.name || t("new_name"),
+      content: `<div class="add-list">${actions
+        .map(([key, glyph, label]) => `<button data-choose="${key}" ${key === "delete" ? 'style="color:var(--error-color, #db4437)"' : ""}>${focusIcon(glyph, 20)}<span>${escapeHtml(label)}</span></button>`)
+        .join("")}</div>`,
+      actions: [{ id: "cancel", label: t("cancel") }],
+      onOpen: (dialog, close) => {
+        dialog.querySelector(".add-list").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-choose]");
+          if (button) close(button.dataset.choose);
+        });
+      },
+    });
+    if (action === "duplicate") this._duplicate();
+    else if (action === "share") this._shareDialog();
+    else if (action === "delete") this._delete();
+  }
+
+  /** Phones: full screen and sideways, so drawing gets the whole width. */
+  async _landscape() {
+    try {
+      if (!screen.orientation?.lock) throw new Error("no orientation lock");
+      if (!document.fullscreenElement) await this.requestFullscreen({ navigationUI: "hide" });
+      await screen.orientation.lock("landscape");
+    } catch {
+      // iPhones can't turn a page around: ask for a turn of the hand instead
+      this._toast(this._t("rotate_hint"));
+    }
+  }
+
+  /** A phone on its side: scroll the chart card to the top, so it fills the screen. */
+  _fitLandscape() {
+    if (!window.matchMedia?.(LANDSCAPE_PHONE).matches) return;
+    requestAnimationFrame(() => {
+      const card = this.shadowRoot.querySelector(".ed-card");
+      const main = this.shadowRoot.querySelector("main");
+      if (card && main) main.scrollTop = card.offsetTop - 8;
+    });
   }
 
   /** Track order on the chart and in the legend. */
@@ -1035,13 +1084,28 @@ class LovensePatternStudio extends HTMLElement {
     for (const kind of toy.tracks || []) {
       if (!driven.has(kind)) chips.push(chip(kind, t("plan_silent", { output: this._trackLabel(kind) }), "unused"));
     }
+    const before = target.offsetHeight;
     target.innerHTML = chips.length ? `<span>${escapeHtml(t("plan_on", { toy: toy.name }))}</span>${chips.join("")}` : "";
+    if (target.offsetHeight !== before) this._renderChart(); // the chart keeps filling the screen
   }
 
   // -- the chart: every track on one grid ------------------------------------------
 
+  /** The chart fills what is left of the screen (a phone on its side: all of it). */
   _chartHeight() {
-    return window.matchMedia?.(NARROW).matches ? 220 : 300;
+    const root = this.shadowRoot;
+    const narrow = window.matchMedia?.(NARROW).matches;
+    const main = root.querySelector("main");
+    const lanes = root.querySelector(".lanes");
+    if (!main || !lanes || !main.clientHeight) return narrow ? 260 : 340;
+    const foot = (root.querySelector(".ed-foot")?.offsetHeight || 52) + 12;
+    if (window.matchMedia?.(LANDSCAPE_PHONE).matches) {
+      const tools = root.querySelector(".ed-tools")?.offsetHeight || 44;
+      return Math.max(140, main.clientHeight - tools - foot - 40);
+    }
+    const top = lanes.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
+    const fill = main.clientHeight - top - foot - 32;
+    return Math.round(clamp(fill, narrow ? 240 : 300, narrow ? window.innerHeight * 0.6 : 640));
   }
 
   _chartWidth() {
@@ -1086,7 +1150,7 @@ class LovensePatternStudio extends HTMLElement {
     }
   }
 
-  _renderChart() {
+  _renderChart(refit = true) {
     const container = this.shadowRoot.querySelector(".lanes");
     if (!container || !this._draft || this._view !== "create") return;
     if (!this._draft.tracks[this._activeTrack]) this._activeTrack = this._tracks()[0] || null;
@@ -1101,6 +1165,11 @@ class LovensePatternStudio extends HTMLElement {
     const input = this.shadowRoot.querySelector(".length-input");
     if (input && this.shadowRoot.activeElement !== input) input.value = round(duration(this._draft) / 1000, 2);
     this._drawCursor();
+    // the page may still be settling (a view just shown, chips loading): measure once more
+    if (refit && !this._drag)
+      requestAnimationFrame(() => {
+        if (this._geometry && Math.abs(this._chartHeight() - this._geometry.height) > 8) this._renderChart(false);
+      });
   }
 
   _redrawChart(stroke = null) {
@@ -1216,49 +1285,72 @@ class LovensePatternStudio extends HTMLElement {
     return `${grid}${mid}${ghosts}${front}<line class="cursor" x1="-10" y1="0" x2="-10" y2="${height}"/>${dots}`;
   }
 
+  /** The bar under the chart: length and zoom, or the selected point. */
   _renderProps() {
-    const props = this.shadowRoot.querySelector(".props");
-    if (!props) return;
-    const selected = this._selected;
-    if (!selected || !this._editable) {
-      props.style.display = "none";
-      return;
-    }
-    props.style.display = "";
+    const foot = this.shadowRoot.querySelector(".ed-foot");
+    if (!foot || !this._draft) return;
     const t = this._t;
-    const { track, frame } = selected;
-    const low = isSigned(track) ? -100 : 0;
-    props.style.borderLeft = `3px solid ${trackColor(track)}`;
-    props.innerHTML = `
-      <div class="row" style="margin:0">
-        <strong>${escapeHtml(t("point"))} · ${escapeHtml(this._trackLabel(track))}</strong>
-        <label>${escapeHtml(t("time"))} <input class="p-time" type="number" min="0" step="0.05" style="width:100px" value="${(frame.t / 1000).toFixed(2)}"></label>
-        <label>${escapeHtml(t("value"))} <input class="p-value" type="number" min="${low}" max="100" step="1" style="width:80px" value="${Math.round(frame.v * 100)}"></label>
+    const selected = this._editable ? this._selected : null;
+    const zoom = `<span class="cap zoom"><button class="zoom-out" title="${escapeHtml(t("zoom_out"))}" aria-label="${escapeHtml(t("zoom_out"))}">${focusIcon("zoom_out", 18)}</button><button class="zoom-in" title="${escapeHtml(t("zoom_in"))}" aria-label="${escapeHtml(t("zoom_in"))}">${focusIcon("zoom_in", 18)}</button></span>`;
+    if (!selected) {
+      const lengthS = round(duration(this._draft) / 1000, 2);
+      foot.innerHTML = `
+        <label class="cap length-cap" title="${escapeHtml(t("length_hint"))}">${focusIcon("timer", 18)}<input class="length-input" type="number" min="0.1" max="${MAX_DURATION_MS / 1000}" step="0.1" value="${lengthS}" aria-label="${escapeHtml(t("length"))}" ${this._editable ? "" : "disabled"}><span>${escapeHtml(t("seconds"))}</span></label>
+        ${this._editable ? `<label class="check stretch-label" title="${escapeHtml(t("length_hint"))}"><input type="checkbox" class="stretch" ${this._stretch ? "checked" : ""}>${escapeHtml(t("stretch"))}</label>` : ""}
+        <span class="grow"></span>
+        <button class="cap rotate" title="${escapeHtml(t("rotate_hint"))}">${focusIcon("rotate", 18)}${escapeHtml(t("rotate"))}</button>
+        ${zoom}`;
+      foot.querySelector(".length-input").addEventListener("change", (event) => {
+        const seconds = Number(event.target.value);
+        if (!(seconds > 0)) return;
+        setLength(this._draft, seconds * 1000, this._stretch);
+        this._selected = null;
+        this._changed();
+        this._renderChart();
+      });
+      foot.querySelector(".stretch")?.addEventListener("change", (event) => (this._stretch = event.target.checked));
+      foot.querySelector(".rotate").addEventListener("click", () => this._landscape());
+    } else {
+      const { track, frame } = selected;
+      const low = isSigned(track) ? -100 : 0;
+      foot.innerHTML = `
+        <span class="cap point-cap" style="--c:${trackColor(track)}"><span class="dot"></span>${escapeHtml(this._trackLabel(track))}</span>
+        <label class="cap" title="${escapeHtml(t("time"))}">${focusIcon("timer", 18)}<input class="p-time" type="number" min="0" step="0.05" value="${(frame.t / 1000).toFixed(2)}" aria-label="${escapeHtml(t("time"))}"><span>${escapeHtml(t("seconds"))}</span></label>
+        <label class="cap" title="${escapeHtml(t("value"))}"><input class="p-value" type="number" min="${low}" max="100" step="1" value="${Math.round(frame.v * 100)}" aria-label="${escapeHtml(t("value"))}"><span>%</span></label>
         <span class="segmented p-interp">${INTERPOLATIONS.map(
           (interp) => `<button class="small ${frame.i === interp ? "on" : ""}" data-interp="${interp}">${escapeHtml(t(`interp_${interp}`))}</button>`
         ).join("")}</span>
-        <button class="p-delete">${escapeHtml(t("delete"))}</button>
-      </div>`;
-    props.querySelector(".p-time").addEventListener("change", (event) => {
-      frame.t = clamp(Math.round((Number(event.target.value) * 1000) / GRID_MS) * GRID_MS, 0, MAX_DURATION_MS);
-      this._sortTrack(track);
-      this._changed();
-      this._renderChart();
-    });
-    props.querySelector(".p-value").addEventListener("change", (event) => {
-      frame.v = clamp(Number(event.target.value) / 100, low / 100, 1);
-      this._changed();
-      this._redrawChart();
-    });
-    props.querySelector(".p-interp").addEventListener("click", (event) => {
-      const button = event.target.closest("[data-interp]");
-      if (!button) return;
-      frame.i = button.dataset.interp;
-      props.querySelectorAll("[data-interp]").forEach((b) => b.classList.toggle("on", b === button));
-      this._changed();
-      this._redrawChart();
-    });
-    props.querySelector(".p-delete").addEventListener("click", () => this._deleteSelected());
+        <span class="grow"></span>
+        <button class="cap p-delete" title="${escapeHtml(t("delete_point"))}" aria-label="${escapeHtml(t("delete_point"))}">${focusIcon("delete", 18)}</button>
+        <button class="cap done">${focusIcon("check", 18)}${escapeHtml(t("done"))}</button>`;
+      foot.querySelector(".p-time").addEventListener("change", (event) => {
+        frame.t = clamp(Math.round((Number(event.target.value) * 1000) / GRID_MS) * GRID_MS, 0, MAX_DURATION_MS);
+        this._sortTrack(track);
+        this._changed();
+        this._renderChart();
+      });
+      foot.querySelector(".p-value").addEventListener("change", (event) => {
+        frame.v = clamp(Number(event.target.value) / 100, low / 100, 1);
+        this._changed();
+        this._redrawChart();
+      });
+      foot.querySelector(".p-interp").addEventListener("click", (event) => {
+        const button = event.target.closest("[data-interp]");
+        if (!button) return;
+        frame.i = button.dataset.interp;
+        foot.querySelectorAll("[data-interp]").forEach((b) => b.classList.toggle("on", b === button));
+        this._changed();
+        this._redrawChart();
+      });
+      foot.querySelector(".p-delete").addEventListener("click", () => this._deleteSelected());
+      foot.querySelector(".done").addEventListener("click", () => {
+        this._selected = null;
+        this._renderProps();
+        this._redrawChart();
+      });
+    }
+    foot.querySelector(".zoom-in")?.addEventListener("click", () => this._setZoom(this._zoom * 1.5));
+    foot.querySelector(".zoom-out")?.addEventListener("click", () => this._setZoom(this._zoom / 1.5));
   }
 
   // -- chart interaction --------------------------------------------------------------
@@ -1378,8 +1470,12 @@ class LovensePatternStudio extends HTMLElement {
 
   _handleKey(event) {
     if (!this.isConnected) return;
-    if (event.key === "Escape" && this._picking && this._draft && !this.shadowRoot.querySelector(".dialog-backdrop")) {
-      this._showPicker(false);
+    if (event.key === "Escape" && this._focus && !this.shadowRoot.querySelector(".dialog-backdrop, .sel-pop")) {
+      if (this._selected) {
+        this._selected = null;
+        this._renderProps();
+        this._redrawChart();
+      } else if (!this._recorder?.recording) this._goBack();
       return;
     }
     if (this._view !== "create" || !this._selected || !this._editable) return;
@@ -1469,6 +1565,7 @@ class LovensePatternStudio extends HTMLElement {
 
   async _newPattern() {
     if (!(await this._confirmDiscard())) return;
+    this._mode = "draw"; // «Draw» on the start page: a brush in hand
     this._openDraft(
       {
         name: this._t("new_name"),
@@ -1577,6 +1674,8 @@ class LovensePatternStudio extends HTMLElement {
       this._toast(this._t("record_empty"));
       return;
     }
+    // done recording: straight into the editor with it
+    this._recorder?.close();
     const time = new Date().toLocaleTimeString(this._hass?.locale?.language || undefined, {
       hour: "2-digit",
       minute: "2-digit",
@@ -1592,28 +1691,28 @@ class LovensePatternStudio extends HTMLElement {
   async _importDialog(file = null, text = "") {
     const t = this._t;
     let chosen = file;
+    let mode = "speed";
+    const zoneHtml = (picked) =>
+      picked
+        ? `<span class="dz-icon">${focusIcon("file", 26)}</span><strong>${escapeHtml(picked.name)}</strong><span class="dz-sub">${escapeHtml(t("import_change"))}</span>`
+        : `<span class="dz-icon">${focusIcon("upload", 26)}</span><strong>${escapeHtml(t("import_drop"))}</strong><span class="dz-sub">${escapeHtml(t("import_drop_sub"))}</span>`;
     const content = `
       <input type="file" class="file-input" accept="${IMPORT_ACCEPT}" hidden>
-      <div class="dropzone ${chosen ? "has-file" : ""}">${escapeHtml(chosen ? chosen.name : t("import_drop"))}</div>
-      <label class="field">${escapeHtml(t("import_paste"))}</label>
-      <textarea class="paste" spellcheck="false" placeholder="LWP1:…">${escapeHtml(text)}</textarea>
-      ${
-        this._isAdmin
-          ? `<label class="field">${escapeHtml(t("import_url"))}</label><input class="url" type="url" placeholder="https://…">`
-          : ""
-      }
-      <label class="field">${escapeHtml(t("name"))}</label><input class="import-name">
-      <label class="field">${escapeHtml(t("import_mode"))}</label>
-      <div class="import-mode-slot"></div>`;
+      <div class="dropzone ${chosen ? "has-file" : ""}" role="button" tabindex="0">${zoneHtml(chosen)}</div>
+      <div class="or">${escapeHtml(t("or"))}</div>
+      <textarea class="paste" spellcheck="false" placeholder="${escapeHtml(t("import_paste"))}">${escapeHtml(text)}</textarea>
+      ${this._isAdmin ? `<input class="url" type="url" placeholder="${escapeHtml(t("import_url"))}" style="margin-top:10px">` : ""}
+      <label class="field">${escapeHtml(t("name"))}</label>
+      <input class="import-name" placeholder="${escapeHtml(t("import_name_hint"))}">
+      <div class="funscript-mode" hidden>
+        <label class="field">${escapeHtml(t("import_mode"))}</label>
+        <span class="segmented wide">
+          <button data-fmode="speed" class="on">${escapeHtml(t("mode_speed"))}</button>
+          <button data-fmode="position">${escapeHtml(t("mode_position"))}</button>
+        </span>
+        <div class="seg-hint">${escapeHtml(t("import_mode_hint"))}</div>
+      </div>`;
     let imported = null;
-    const modeSelect = createSelect({
-      ariaLabel: t("import_mode"),
-      value: "speed",
-      options: [
-        { value: "speed", label: t("mode_speed") },
-        { value: "position", label: t("mode_position") },
-      ],
-    });
     const { action } = await openDialog(this.shadowRoot, {
       title: t("import_title"),
       content,
@@ -1622,29 +1721,43 @@ class LovensePatternStudio extends HTMLElement {
         { id: "import", label: t("import_button"), kind: "primary" },
       ],
       onOpen: (dialog) => {
-        dialog.querySelector(".import-mode-slot").append(modeSelect);
         const input = dialog.querySelector(".file-input");
         const zone = dialog.querySelector(".dropzone");
+        const modeBox = dialog.querySelector(".funscript-mode");
+        // the funscript question only when a funscript is in sight
+        const updateMode = () => {
+          const pasted = dialog.querySelector(".paste").value;
+          const url = dialog.querySelector(".url")?.value || "";
+          modeBox.hidden = !(/\.funscript$/i.test(chosen?.name || "") || /\.funscript(\?|$)/i.test(url) || pasted.includes('"actions"'));
+        };
+        const pick = (picked) => {
+          chosen = picked;
+          zone.innerHTML = zoneHtml(picked);
+          zone.classList.add("has-file");
+          updateMode();
+        };
         zone.addEventListener("click", () => input.click());
+        zone.addEventListener("keydown", (event) => (event.key === "Enter" || event.key === " ") && input.click());
         zone.addEventListener("dragover", (event) => event.preventDefault());
         zone.addEventListener("drop", (event) => {
           event.preventDefault();
           event.stopPropagation();
-          if (event.dataTransfer?.files?.[0]) input.dispatchEvent(new CustomEvent("picked", { detail: event.dataTransfer.files[0] }));
+          if (event.dataTransfer?.files?.[0]) pick(event.dataTransfer.files[0]);
         });
-        const pick = (picked) => {
-          chosen = picked;
-          zone.textContent = picked.name;
-          zone.classList.add("has-file");
-        };
         input.addEventListener("change", () => input.files[0] && pick(input.files[0]));
-        input.addEventListener("picked", (event) => pick(event.detail));
+        dialog.addEventListener("input", updateMode);
+        modeBox.addEventListener("click", (event) => {
+          const button = event.target.closest("[data-fmode]");
+          if (!button) return;
+          mode = button.dataset.fmode;
+          modeBox.querySelectorAll("[data-fmode]").forEach((b) => b.classList.toggle("on", b === button));
+        });
+        updateMode();
       },
       validate: async (dialog) => {
         const url = dialog.querySelector(".url")?.value.trim();
         const pasted = dialog.querySelector(".paste").value.trim();
         const name = dialog.querySelector(".import-name").value.trim() || undefined;
-        const mode = modeSelect.value;
         try {
           if (chosen) {
             imported = await this._ws("patterns/import", {
@@ -1679,32 +1792,31 @@ class LovensePatternStudio extends HTMLElement {
     const audio = await import("./studio-audio.js");
     let decoded = null;
     let fileName = "";
+    let track = "vibrate";
     const sliders = [
       ["gain", t("audio_gain"), 50, 300, 100, "%"],
       ["floor", t("audio_floor"), 0, 60, 10, "%"],
       ["smooth", t("audio_smooth"), 0, 95, 50, "%"],
     ];
+    const zoneHtml = (title, sub = t("audio_file_sub")) =>
+      `<span class="dz-icon">${focusIcon("music", 26)}</span><strong>${escapeHtml(title)}</strong><span class="dz-sub">${escapeHtml(sub)}</span>`;
+    const tracks = TRACK_TYPES.filter((kind) => !isSigned(kind));
     const content = `
       <p class="hint" style="margin-top:0">${escapeHtml(t("audio_hint"))}</p>
       <input type="file" class="audio-input" accept="audio/*" hidden>
-      <div class="dropzone">${escapeHtml(t("audio_file"))}</div>
+      <div class="dropzone" role="button" tabindex="0">${zoneHtml(t("audio_file"))}</div>
       <label class="field">${escapeHtml(t("audio_track"))}</label>
-      <div class="audio-track-slot"></div>
-      ${sliders
+      <div class="track-chips">${tracks
+        .map((kind) => `<button class="${kind === track ? "on" : ""}" data-track="${kind}" style="--c:${trackColor(kind)}"><span class="dot"></span>${escapeHtml(t(`track_${kind}`))}</button>`)
+        .join("")}</div>
+      <div style="margin-top:12px">${sliders
         .map(
           ([key, label, min, max, value, unit]) =>
             `<div class="slider-row"><span>${escapeHtml(label)}</span><input type="range" class="audio-${key}" min="${min}" max="${max}" step="5" value="${value}"><span class="audio-${key}-out">${value}${unit}</span></div>`
         )
-        .join("")}
-      <svg class="mini" viewBox="0 0 600 70" preserveAspectRatio="none"></svg>`;
+        .join("")}</div>
+      <svg class="mini" viewBox="0 0 600 70" preserveAspectRatio="none" hidden></svg>`;
     let frames = null;
-    let redrawAudio = () => {};
-    const trackSelect = createSelect({
-      ariaLabel: t("audio_track"),
-      value: "vibrate",
-      options: TRACK_TYPES.filter((kind) => !isSigned(kind)).map((kind) => ({ value: kind, label: t(`track_${kind}`), color: trackColor(kind) })),
-      onChange: () => redrawAudio(),
-    });
     const { action } = await openDialog(this.shadowRoot, {
       title: t("audio_title"),
       content,
@@ -1713,7 +1825,6 @@ class LovensePatternStudio extends HTMLElement {
         { id: "create", label: t("audio_create"), kind: "primary" },
       ],
       onOpen: (dialog) => {
-        dialog.querySelector(".audio-track-slot").append(trackSelect);
         const input = dialog.querySelector(".audio-input");
         const zone = dialog.querySelector(".dropzone");
         const mini = dialog.querySelector(".mini");
@@ -1727,27 +1838,29 @@ class LovensePatternStudio extends HTMLElement {
             dialog.querySelector(`.audio-${key}-out`).textContent = `${dialog.querySelector(`.audio-${key}`).value}${unit}`;
           }
           if (!decoded) return;
+          mini.hidden = false;
           frames = audio.envelopeToFrames(decoded.envelope, options());
           const end = frames[frames.length - 1]?.t || 1;
-          const color = trackColor(trackSelect.value);
+          const color = trackColor(track);
           const path = frames.map((f, i) => `${i ? "L" : "M"}${((f.t / end) * 600).toFixed(1)} ${(66 - f.v * 62).toFixed(1)}`).join(" ");
-          mini.innerHTML = `<path d="${path} L600 66 L0 66 Z" fill="${color}" opacity=".25"/><path d="${path}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
+          mini.innerHTML = `<path d="${path} L600 66 L0 66 Z" fill="${color}" opacity=".25"/><path d="${path}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
         };
         const load = async (file) => {
           fileName = file.name.replace(/\.[^.]+$/, "");
-          zone.textContent = t("audio_decoding");
+          zone.innerHTML = zoneHtml(t("audio_decoding"), file.name);
           try {
             decoded = await audio.decodeEnvelope(file);
-            zone.textContent = `${file.name} · ${Math.round(decoded.durationMs / 1000)} ${t("seconds")}`;
+            zone.innerHTML = zoneHtml(file.name, `${Math.round(decoded.durationMs / 1000)} ${t("seconds")} · ${t("import_change")}`);
             zone.classList.add("has-file");
             redraw();
           } catch (err) {
             console.error(err);
             decoded = null;
-            zone.textContent = t("audio_failed");
+            zone.innerHTML = zoneHtml(t("audio_failed"));
           }
         };
         zone.addEventListener("click", () => input.click());
+        zone.addEventListener("keydown", (event) => (event.key === "Enter" || event.key === " ") && input.click());
         zone.addEventListener("dragover", (event) => event.preventDefault());
         zone.addEventListener("drop", (event) => {
           event.preventDefault();
@@ -1755,14 +1868,19 @@ class LovensePatternStudio extends HTMLElement {
           if (event.dataTransfer?.files?.[0]) load(event.dataTransfer.files[0]);
         });
         input.addEventListener("change", () => input.files[0] && load(input.files[0]));
+        dialog.querySelector(".track-chips").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-track]");
+          if (!button) return;
+          track = button.dataset.track;
+          dialog.querySelectorAll("[data-track]").forEach((b) => b.classList.toggle("on", b === button));
+          redraw();
+        });
         dialog.addEventListener("input", redraw);
-        redrawAudio = redraw;
       },
       validate: () => (frames && frames.length > 1 ? "" : t("audio_failed")),
     });
     if (action !== "create" || !frames) return;
     if (!(await this._confirmDiscard())) return;
-    const track = trackSelect.value;
     this._openDraft(
       { name: fileName || t("new_name"), loop: false, tags: ["audio"], tracks: { [track]: frames } },
       { dirty: true }

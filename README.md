@@ -241,25 +241,34 @@ cancel it.
 
 **Create** — opens on a page of big tiles (*Draw*, *Record*, *Import*,
 *From audio*) above the whole library as cards with thumbnails, so a
-pattern is easy to recognise before opening it. Then the editor:
+pattern is easy to recognise before opening it.
 
 <p align="center">
   <img src="images/studio-picker-en.png" alt="Create mode: tiles to start and the library as cards" width="900">
 </p>
 
+Drawing and recording happen in a **focus mode**: everything that is not
+needed hides, and a back arrow on the left of the header (or Escape) leads
+back to the start page — the pattern you left waits there under *Back to…*.
+
 - **One chart, every track** — all the pattern's tracks lie on one grid in
-  their own colours. The bright one is being edited; tap another curve (or
-  its chip) to bring it forward. *Add track* offers every motion, marking
-  those the chosen toy does not have.
-- **Points** or **Draw** — click to add points, drag them, or just draw the
-  curve with a finger or mouse.
-- **Record** — one column per channel of the toy: slide a finger up and down
-  a column to set that channel's power and feel it right away. Several
-  fingers play several channels at once; each becomes its own track. Records
-  as long as you like (up to 2 hours).
-- **Preview** on any toy, with a moving cursor; edits reach the toy without
-  restarting.
-- **Length** in seconds, with optional stretching.
+  their own colours, and the chart fills the screen. The bright one is being
+  edited; tap another curve (or its chip) to bring it forward. *Add track*
+  offers every motion, marking those the chosen toy does not have.
+- **Points** or **Draw** — tap to add points and drag them, or just draw the
+  curve with a finger or mouse. A selected point's time, strength and shape
+  show in the bar under the chart.
+- **Try it** on the chosen toy, with a moving cursor; edits reach the toy
+  without restarting. **Length** in seconds, with optional stretching.
+- **On a phone** turn it sideways (or press *Landscape*): the chart takes
+  the whole screen.
+- ⋯ — duplicate, share, delete. Built-in patterns open read-only with
+  **Make a copy**.
+- **Record** — one capsule per channel of the toy: slide a finger up and
+  down to set that channel's power and feel it right away; a live graph
+  shows the last 20 seconds. Several fingers play several channels at once;
+  each becomes its own track. Records as long as you like (up to 2 hours),
+  and the recording opens in the editor when you stop.
 - **Import** — drop a file on the panel or paste a code; **From audio**
   turns a song's loudness into a pattern right in the browser.
 
@@ -267,7 +276,7 @@ pattern is easy to recognise before opening it. Then the editor:
   <img src="images/studio-editor-en.png" alt="Create mode: three motors of a Lapis on one chart" width="900">
 </p>
 <p align="center">
-  <img src="images/studio-recorder-en.png" alt="Recording: one column per channel" width="800">
+  <img src="images/studio-recorder-en.png" alt="Recording: one capsule per channel and a live graph" width="800">
 </p>
 
 **On a phone** the modes move to a bar at the bottom, controls grow for
@@ -298,7 +307,7 @@ card, so use Home Assistant's own users and dashboards for real limits.
 
 A pattern is small — a few curves — so the whole of it travels as text.
 
-1. Open it in **Create** and press **Share**.
+1. Open it in **Create** and choose **Share** in ⋯.
 2. **Copy** the share code (it starts with `LWP1:`) and send it in any
    messenger, mail or note.
 3. The other person opens Pattern Studio and presses **Ctrl+V** (or pastes

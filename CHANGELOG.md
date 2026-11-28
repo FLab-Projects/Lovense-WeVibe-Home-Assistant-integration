@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.15.0
+
+The editor, reworked to be obvious at first sight.
+
+- **Focus mode**: drawing and recording hide everything else — the mode
+  switcher, theme and lock buttons. A back arrow on the left of the header
+  (or Escape) returns to the start page, which offers *Back to «…»* for the
+  pattern you left (an orange dot: not saved yet).
+- **Editor**: the name, *Loop*, *Try it*, *Save* and a ⋯ menu (duplicate,
+  share, delete) sit in one row of capsules; the tools (*Points* / *Draw*,
+  with icons) and the tracks sit above the chart, and the chart fills the
+  screen. Under it, a bar with the length and zoom — or, when a point is
+  selected, its time, strength, shape, delete and *Done*. Built-in patterns
+  open with *Make a copy*. *Draw* on the start page opens with the brush.
+- **Phones**: on its side the chart takes the whole screen; *Landscape*
+  turns it there (full screen + orientation lock where the browser allows,
+  a hint on iPhones).
+- **Recording**: narrow capsules instead of wide columns, a live graph of
+  the last 20 seconds, a round record button, and two switches — *Feel it
+  on the toy* and *Hold the level*. Stopping opens the recording in the
+  editor.
+- **Import** and **From audio** restyled: a big drop zone, «or», the
+  funscript question only when a funscript is in sight (as two buttons),
+  the audio track as coloured chips, the preview once a song is read.
+- The header's «Stop all» label was rendered at chart-label size; fixed.
+
 ## 0.14.0
 
 A tidy-up round: everything that was found in testing, plus a pass over

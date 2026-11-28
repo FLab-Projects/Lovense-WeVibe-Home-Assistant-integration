@@ -208,10 +208,16 @@
       "local_name": "Sync Lite"
     }
   ],
+  "categories": [
+    "health_wellbeing"
+  ],
   "codeowners": [
     "@FLab-Projects"
   ],
   "config_flow": true,
+  "connectivity": [
+    "bluetooth"
+  ],
   "dependencies": [
     "bluetooth_adapters",
     "ffmpeg",

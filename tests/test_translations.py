@@ -64,3 +64,10 @@ def test_entity_translation_keys_exist() -> None:
     used |= {"vibration", "rotation", "oscillation", "air_level"}  # number.OUTPUT_KEYS
     known = {key for platform in entity.values() for key in platform}
     assert used <= known
+
+
+@pytest.mark.parametrize("name", ["strings.json", *(f"translations/{n}" for n in TRANSLATIONS)])
+def test_no_html_in_strings(name: str) -> None:
+    """hassfest rejects anything that looks like a tag, e.g. <host>."""
+    for key, text in _flatten(_load(name)).items():
+        assert not re.search(r"<[^>]+>", text), (name, key)

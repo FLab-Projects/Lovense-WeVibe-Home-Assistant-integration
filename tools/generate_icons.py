@@ -4,8 +4,8 @@
 Home Assistant (2026.3+) serves them from the integration's brand/ folder:
 - icon.png       256x256   (integration list icon)
 - icon@2x.png    512x512   (retina icon)
-- logo.png       512x512   (integration page / brand card)
-- logo@2x.png    1024x1024 (retina logo)
+- logo.png       256x256   (integration page / brand card; hassfest: 128-256)
+- logo@2x.png    512x512   (retina logo; hassfest: 256-512)
 
 Needs Playwright with a Chromium-based browser (the SVG uses filters that
 simple rasterisers get wrong):
@@ -26,7 +26,7 @@ from playwright.async_api import async_playwright
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / "images/logo.svg"
 DST = ROOT / "custom_components/lovense_wevibe/brand"
-SIZES = {"icon.png": 256, "icon@2x.png": 512, "logo.png": 512, "logo@2x.png": 1024}
+SIZES = {"icon.png": 256, "icon@2x.png": 512, "logo.png": 256, "logo@2x.png": 512}
 
 
 async def main() -> None:

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- CI: HACS recognises the license again (the attribution lives in NOTICE
+  only); hassfest no longer sees HTML in the Buttplug port hint; brand logos
+  in the sizes hassfest expects; manifest lists its category
+  (`health_wellbeing`) and connectivity (`bluetooth`). A test keeps
+  tag-like text out of translations.
+
+## 0.10.0
+
 - **New look**: a soft gradient logo, and a calmer Pattern Studio — rounded
   cards and pill buttons, gradient fills under the curves, a glowing
   playhead riding on every lane, smooth drawer and dialog animations, a

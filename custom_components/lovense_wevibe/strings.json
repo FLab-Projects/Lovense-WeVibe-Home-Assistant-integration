@@ -33,7 +33,7 @@
           "require_token": "Require the secret token in the URL"
         },
         "data_description": {
-          "port": "Clients connect to ws://<home-assistant-ip>:<port>. 12345 is the Intiface default.",
+          "port": "Clients connect to ws://HOME_ASSISTANT_IP:PORT. 12345 is the Intiface default.",
           "require_token": "The URL with the token is shown in the server options after setup."
         }
       }

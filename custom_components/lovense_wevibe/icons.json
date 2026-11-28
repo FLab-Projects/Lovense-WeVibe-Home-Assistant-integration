@@ -43,6 +43,9 @@
       },
       "pattern_tempo": {
         "default": "mdi:metronome"
+      },
+      "music_delay": {
+        "default": "mdi:metronome"
       }
     },
     "switch": {

@@ -151,6 +151,9 @@
       },
       "pattern_tempo": {
         "name": "Pattern tempo"
+      },
+      "music_delay": {
+        "name": "Music delay"
       }
     },
     "switch": {
@@ -214,6 +217,9 @@
     },
     "port_in_use": {
       "message": "Cannot listen on port {port}: {error}"
+    },
+    "music_failed": {
+      "message": "Music could not be played: {error}"
     }
   },
   "issues": {

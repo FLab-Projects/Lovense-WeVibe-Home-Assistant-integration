@@ -1,15 +1,23 @@
-"""Media player: the pattern library with an app-like card.
+"""Media player: the pattern library and music, with an app-like card.
 
 Play/pause/stop, volume as overall power, next/previous within the current
 category, shuffle and repeat (one = loop the pattern, all = go through the
-category), a progress bar, and a media browser with the library folders.
+category), a progress bar, and a media browser with the library folders and
+Home Assistant's media sources.
+
+Music (music.py): ``play_media`` with an audio URL or a media source plays
+the sound on the toy. Music Assistant's "Home Assistant media players"
+provider uses exactly this, so the toy can be picked as a player in MA.
 """
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any
 
+from homeassistant.components import media_source
 from homeassistant.components.media_player import (
+    BrowseError,
     BrowseMedia,
     MediaClass,
     MediaPlayerEntity,
@@ -17,15 +25,17 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
     MediaType,
     RepeatMode,
+    async_process_play_media_url,
 )
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .entity import ToyEntity, not_connected_error
 from .library import CATEGORIES, CATEGORY_USER
+from .music import MusicError
 from .runtime import ToyConfigEntry, ToyRuntime
 from .toy import ToyNotConnectedError
 
@@ -76,8 +86,22 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         return self.player.title
 
     @property
+    def media_artist(self) -> str | None:
+        return self.player.music_artist if self._music else None
+
+    @property
+    def media_image_url(self) -> str | None:
+        return self.player.music_image if self._music else None
+
+    @property
     def media_content_id(self) -> str | None:
+        if self._music:
+            return self.player.music.url if self.player.music else None
         return self.player.item.id if self.player.item else None
+
+    @property
+    def _music(self) -> bool:
+        return self.player.playing and self.player.music is not None
 
     @property
     def volume_level(self) -> float:
@@ -130,14 +154,41 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         self.player.async_set_repeat(_REPEAT_FROM_HA[repeat])
 
     async def async_play_media(self, media_type: str, media_id: str, **kwargs: Any) -> None:
-        item = self.player.library.find(media_id)
-        if item is None:
+        if (item := self.player.library.find(media_id)) is not None:
+            self._guard(lambda: self.player.async_play(item))
+            return
+        extra = kwargs.get("extra") or {}
+        title = artist = image = None
+        if media_source.is_media_source_id(media_id):
+            play_item = await media_source.async_resolve_media(self.hass, media_id, self.entity_id)
+            media_id = play_item.url
+            title = getattr(play_item, "path", None)
+        url = async_process_play_media_url(self.hass, media_id)
+        if not url.lower().startswith(("http://", "https://")):
             raise ServiceValidationError(
                 translation_domain=DOMAIN,
                 translation_key="unknown_pattern",
                 translation_placeholders={"pattern": media_id},
             )
-        self._guard(lambda: self.player.async_play(item))
+        metadata = extra.get("metadata") or {}
+        title = extra.get("title") or metadata.get("title") or title
+        artist = metadata.get("artist") or extra.get("artist")
+        image = extra.get("thumb") or metadata.get("imageUrl") or metadata.get("image_url")
+        try:
+            await self.player.async_play_music(
+                url,
+                title=str(title).rsplit("/", 1)[-1] if title else None,
+                artist=artist,
+                image=image,
+            )
+        except ToyNotConnectedError as err:
+            raise not_connected_error(err) from err
+        except MusicError as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="music_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
     def _guard(self, action: Any) -> None:
         try:
@@ -151,6 +202,10 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         self, media_content_type: str | None = None, media_content_id: str | None = None
     ) -> BrowseMedia:
         library = self.player.library
+        if media_content_id and media_source.is_media_source_id(media_content_id):
+            return await media_source.async_browse_media(
+                self.hass, media_content_id, content_filter=_audio_only
+            )
         if media_content_id and media_content_id.startswith(_FOLDER):
             category = media_content_id.removeprefix(_FOLDER)
             return BrowseMedia(
@@ -185,6 +240,11 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
             for category in CATEGORIES
             if category != CATEGORY_USER or library.items(CATEGORY_USER)
         ]
+        with contextlib.suppress(BrowseError):
+            # Home Assistant's media (local files, radio, ...) plays as music
+            folders.append(
+                await media_source.async_browse_media(self.hass, None, content_filter=_audio_only)
+            )
         return BrowseMedia(
             title=library.label("pattern_category", "library", "Patterns"),
             media_class=MediaClass.DIRECTORY,
@@ -195,6 +255,10 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
             children=folders,
             children_media_class=MediaClass.DIRECTORY,
         )
+
+
+def _audio_only(item: BrowseMedia) -> bool:
+    return item.media_content_type.startswith("audio/")
 
 
 async def async_setup_entry(

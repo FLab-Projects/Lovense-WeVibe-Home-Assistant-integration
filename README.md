@@ -28,6 +28,9 @@ Built on the [Buttplug](https://buttplug.io) protocol work
 - **Pattern player** (`media_player`): play / pause / stop, volume as overall
   power, intensity / tempo / smoothness, next/previous, shuffle, repeat
   (one = loop, all = through the folder), progress bar.
+- **Music**: the toy plays any audio — from Music Assistant (the toy appears
+  there as a player), the media browser or a stream URL. Bass, mids, highs
+  and beats drive vibration, rotation, thrusting and air.
 - **Safety first**: a per-toy maximum level that every control obeys,
   `vibrate_for` with automatic stop, outputs stopped when Home Assistant
   shuts down, and nothing ever resumes on its own after a reconnect.
@@ -98,9 +101,9 @@ and restart Home Assistant.
 
 | Platform | Entities |
 |---|---|
-| `number` | Vibration, Rotation, Air level, Oscillation (per output), Position / Position move time (strokers), Pattern intensity / tempo / smoothness |
+| `number` | Vibration, Rotation, Air level, Oscillation (per output), Position / Position move time (strokers), Pattern intensity / tempo / smoothness, Music delay |
 | `select` | Pattern (choosing one plays it) |
-| `media_player` | Patterns (play/pause/stop, volume = power scale, shuffle/repeat, media library) |
+| `media_player` | Patterns and music (play/pause/stop, volume = power scale, shuffle/repeat, media library) |
 | `button` | Stop, Power off, Save pattern |
 | `sensor` | Battery (keeps the last value while the toy is off) |
 | `binary_sensor` | Connected |
@@ -189,6 +192,50 @@ Turn the toy's *Adapt patterns* switch off to play tracks only on their own
 outputs (everything else stays still), or switch a single output off with
 its «… in patterns» switch.
 
+## Music
+
+The patterns player also plays sound — not aloud, on the toy. Give it any
+audio (an MP3/AAC/FLAC stream, internet radio, a file from *Media*) and every
+100 ms the sound is split into bass, mids and highs:
+
+| Track | From the music |
+|---|---|
+| Vibration | bass and mids, a kick on every beat |
+| Second vibrator | highs |
+| Rotation | mids; turns around every 16 beats |
+| Oscillation (thrusting) | bass with strong beat pulses |
+| Air | overall loudness over a couple of seconds |
+
+Each band follows its own automatic gain, so quiet and loud recordings use
+the whole range; *Pattern intensity*, *Pattern smoothness*, the maximum level
+and *Adapt patterns* apply as for patterns.
+
+**Music Assistant.** In MA: *Settings → Player providers → Add → Home
+Assistant media players* (needs the Home Assistant plugin provider), then
+tick the toy's *Patterns* player. The toy is now a player in MA: queue, radio,
+your streaming services. To hear the music at the same time, add the toy and
+your speakers to a *Universal group* in MA. MA cannot sync players of
+different kinds, and speakers buffer audio, so set the toy's **Music delay**
+(0–5 s, in the device's configuration) until the beats line up — start
+around 500 ms for most speakers and move in 100 ms steps.
+
+**Without MA**: open the toy's *Patterns* player → *Browse media* → *Media*,
+or call `media_player.play_media` with a stream URL:
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.lovense_nora_patterns
+data:
+  media_content_type: music
+  media_content_id: https://example.com/radio.mp3
+```
+
+Decoding uses Home Assistant's ffmpeg (part of every installation) at 8 kHz
+mono, a few percent of one CPU core on a Raspberry Pi; only `http(s)` URLs
+are accepted. Pause holds the stream; stop, a pattern, or the end of the
+stream switch the toy off.
+
 ## Actions
 
 Toy actions target devices:
@@ -264,7 +311,9 @@ logbook:
 
 Adjust the globs if you renamed the devices. Also check *Settings → Voice
 assistants → Expose* and keep the toys out of areas and groups that broad
-automations target (e.g. "pause every media player").
+automations target (e.g. "pause every media player"). In Music Assistant,
+add only the toys you want to see there — MA shows its players to everyone
+who uses it.
 
 ## Screenshots
 

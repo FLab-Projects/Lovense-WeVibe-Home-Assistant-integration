@@ -118,6 +118,7 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
             "pattern_intensity": player.intensity,
             "pattern_tempo": player.tempo,
             "pattern_smoothness": player.smoothness,
+            "music_delay": player.music_delay_ms,
         }
         return values[self._key]
 
@@ -139,6 +140,8 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
             self.player.async_set_intensity(value)
         elif self._key == "pattern_tempo":
             self.player.async_set_tempo(value)
+        elif self._key == "music_delay":
+            self.player.async_set_music_delay(value)
         else:
             self.player.async_set_smoothness(value)
 
@@ -196,6 +199,16 @@ def build_entities(runtime: ToyRuntime) -> list[NumberEntity]:
                 step=5,
                 default=DEFAULT_SMOOTHNESS,
                 unit=PERCENTAGE,
+            ),
+            ToySettingNumber(
+                runtime,
+                "music_delay",
+                minimum=0,
+                maximum=5000,
+                step=50,
+                default=0,
+                unit=UnitOfTime.MILLISECONDS,
+                category=EntityCategory.CONFIG,
             ),
         ]
     return entities

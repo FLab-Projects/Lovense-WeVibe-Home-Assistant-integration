@@ -2,7 +2,9 @@
 
 ## 0.9.0
 
-Patterns, rebuilt around one format and one library.
+Patterns, rebuilt around one format and one library — plus Pattern Studio
+and music. Coming from 0.7.x, read 0.8.0 too: toys have to be removed and
+added again.
 
 - **Pattern format v2**: keyframe tracks per output (vibration, rotation,
   air, oscillation, or per motor) with step/linear/ease interpolation and
@@ -46,6 +48,14 @@ Patterns, rebuilt around one format and one library.
   (rotation, constriction or oscillation).
 - **Pattern Studio**: the library moved into a drawer (*Patterns* button),
   the editor takes the whole width.
+- **Music**: the patterns player plays audio on the toy — Music Assistant
+  (via its *Home Assistant media players* provider), media sources or any
+  `http(s)` stream. ffmpeg splits the sound into bass, mids and highs; beats
+  and an automatic gain drive vibration, a second motor, rotation (turning
+  around every 16 beats), oscillation and air through the same channel plan
+  as patterns. New *Music delay* setting to line the toy up with speakers.
+  The media browser also lists Home Assistant's audio. New dependencies:
+  `ffmpeg`, `media_source`.
 - **WebSocket**: `patterns/plan`, `patterns/live` (direct control with a 2-second watchdog),
   `patterns/convert`, `patterns/fetch` (admins only).
 - **Fix**: mode and library names were hard-coded in English.

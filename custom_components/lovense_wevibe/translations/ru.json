@@ -151,6 +151,9 @@
       },
       "pattern_tempo": {
         "name": "Темп паттерна"
+      },
+      "music_delay": {
+        "name": "Задержка музыки"
       }
     },
     "switch": {
@@ -214,6 +217,9 @@
     },
     "port_in_use": {
       "message": "Не удалось открыть порт {port}: {error}"
+    },
+    "music_failed": {
+      "message": "Не удалось воспроизвести музыку: {error}"
     }
   },
   "issues": {

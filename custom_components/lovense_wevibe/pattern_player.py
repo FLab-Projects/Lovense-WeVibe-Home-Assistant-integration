@@ -20,6 +20,7 @@ import logging
 import random
 from typing import Any, Literal
 
+from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_call_later
 
@@ -27,6 +28,7 @@ from . import pattern_codec
 from .channels import ChannelPlan, channel_value, plan_channels
 from .const import DOMAIN
 from .library import CATEGORY_GENERATED, CATEGORY_USER, LibraryItem, PatternLibrary
+from .music import MusicSession
 from .pattern_model import Pattern, from_levels
 from .toy import Toy
 
@@ -77,6 +79,13 @@ class PatternPlayer:
         self._plan: ChannelPlan | None = None
         #: fit tracks to the toy's outputs (channels.py); off: direct matches only
         self.adapt = True
+        #: music mode (music.py): the stream being analysed and what it is
+        self.music: MusicSession | None = None
+        self.music_title: str | None = None
+        self.music_artist: str | None = None
+        self.music_image: str | None = None
+        #: how long the toy waits for the speakers
+        self.music_delay_ms = 0.0
         self._once = False
         self._unsubs: list[CALLBACK_TYPE] = []
         #: called when playback state changes (media player position anchor)
@@ -121,6 +130,8 @@ class PatternPlayer:
 
     @property
     def title(self) -> str | None:
+        if self.playing and self.music is not None:
+            return self.music_title
         if not self.playing or self.pattern is None:
             return None
         return self.item.name if self.item else self.pattern.name
@@ -133,6 +144,8 @@ class PatternPlayer:
 
     @property
     def position_s(self) -> float | None:
+        if self.playing and self.music is not None:
+            return round(self.music.position_s, 1)
         if self.pattern is None or not self.playing:
             return None
         return round(self.position_ms / 1000 * 100 / self.tempo, 1)
@@ -158,6 +171,9 @@ class PatternPlayer:
         ``once`` plays a single cycle whatever the repeat mode.
         """
         self.toy.require_link()
+        if self.music is not None:
+            self.music.stop()
+            self.music = None
         if isinstance(target, LibraryItem):
             self.item, pattern = target, target.pattern
         else:
@@ -182,6 +198,64 @@ class PatternPlayer:
         self._reset_position()
         self._changed()
 
+    async def async_play_music(
+        self,
+        url: str,
+        *,
+        title: str | None = None,
+        artist: str | None = None,
+        image: str | None = None,
+    ) -> None:
+        """Play an audio stream on the toy (music.py); raises MusicError."""
+        self.toy.require_link()
+        session = MusicSession(
+            get_ffmpeg_manager(self.hass).binary,
+            url,
+            on_values=self._on_music_values,
+            on_end=self._on_music_end,
+            delay_s=lambda: self.music_delay_ms / 1000,
+        )
+        self._cancel_live()
+        self._cancel_task()
+        try:
+            await session.async_start()
+        except Exception:
+            if self.playing:
+                self.playing = False
+                self.paused = False
+                self._zero_outputs()
+                self._changed()
+            raise
+        self.music = session
+        self.music_title, self.music_artist, self.music_image = title, artist, image
+        self.pattern = None
+        self.item = None
+        self.playing = True
+        self.paused = False
+        self._smoothed.clear()
+        self._reset_position()
+        self._changed()
+
+    @callback
+    def _on_music_values(self, values: dict[str, float]) -> None:
+        if self.playing and not self.paused and self.toy.connected:
+            self._apply_values(values, gain=self.intensity / 100.0, smooth=True)
+
+    @callback
+    def _on_music_end(self, error: str | None) -> None:
+        self.music = None
+        if self.playing and self.pattern is None:
+            self.playing = False
+            self.paused = False
+            if self.toy.connected:
+                self._zero_outputs()
+            self._changed()
+
+    @callback
+    def async_set_music_delay(self, delay_ms: float) -> None:
+        self.music_delay_ms = max(0.0, min(5000.0, float(delay_ms)))
+        self._changed()
+
     @callback
     def async_play_sequence(self, levels: list[int], *, loop: bool = True) -> None:
         pattern = from_levels(levels, SEQUENCE_STEP_MS, name="Sequence")
@@ -191,7 +265,7 @@ class PatternPlayer:
     @callback
     def async_play_default(self) -> None:
         """Play/resume button with nothing selected."""
-        if self.pattern is not None and self.playing:
+        if self.playing and (self.pattern is not None or self.music is not None):
             self.async_set_paused(False)
         elif self.item is not None:
             self.async_play(self.item)
@@ -226,6 +300,11 @@ class PatternPlayer:
         if not self.playing:
             return
         self.paused = bool(paused)
+        if self.music is not None:
+            if self.paused:
+                self.music.pause()
+            else:
+                self.music.resume()
         if self.paused:
             self._zero_outputs()
         self._reset_position()
@@ -266,16 +345,7 @@ class PatternPlayer:
             self.playing = False
             self.paused = False
             self._changed()
-        plan = self.channel_plan(values)
-        ranges = {(kind, index): (low, high) for kind, index, low, high in self.pattern_outputs()}
-        for channel in plan.channels:
-            if not self.output_enabled(channel.kind):
-                continue
-            value = channel_value(channel, lambda track, _t: values.get(track), 0)
-            value = max(-1.0, min(1.0, float(value)))
-            low, high = ranges[(channel.kind, channel.index)]
-            scale = high if value >= 0 else -low
-            self.toy.async_apply_output(channel.kind, channel.index, value * scale)
+        self._apply_values(values)
         self._cancel_live()
         self._live_unsub = async_call_later(self.hass, LIVE_WATCHDOG, self._async_live_timeout)
 
@@ -371,6 +441,10 @@ class PatternPlayer:
 
     @callback
     def _cancel_task(self) -> None:
+        """Stop the playback engine: the pattern loop or the music stream."""
+        if self.music is not None:
+            self.music.stop()
+            self.music = None
         if self._task is not None and not self._task.done():
             self._task.cancel()
         self._task = None
@@ -411,6 +485,26 @@ class PatternPlayer:
             self._plan = plan_channels(key[0], outputs, adapt=self.adapt)
         assert self._plan is not None
         return self._plan
+
+    def _apply_values(
+        self, values: dict[str, float], *, gain: float = 1.0, smooth: bool = False
+    ) -> None:
+        """Drive the outputs from named values (live control, music)."""
+        plan = self.channel_plan(values)
+        ranges = {(kind, index): (low, high) for kind, index, low, high in self.pattern_outputs()}
+        alpha = 1.0 - 0.9 * self.smoothness / 100.0 if smooth else 1.0
+        for channel in plan.channels:
+            kind, index = channel.kind, channel.index
+            if not self.output_enabled(kind):
+                continue
+            target = channel_value(channel, lambda track, _t: values.get(track), 0) * gain
+            target = max(-1.0, min(1.0, float(target)))
+            value = self._smoothed.get((kind, index), target)
+            value += (target - value) * alpha
+            self._smoothed[(kind, index)] = value
+            low, high = ranges[(kind, index)]
+            scale = high if value >= 0 else -low
+            self.toy.async_apply_output(kind, index, value * scale)
 
     def _apply_frame(self, pattern: Pattern, time_ms: float) -> None:
         gain = self.intensity / 100.0

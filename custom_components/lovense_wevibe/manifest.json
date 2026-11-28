@@ -214,8 +214,10 @@
   "config_flow": true,
   "dependencies": [
     "bluetooth_adapters",
+    "ffmpeg",
     "file_upload",
     "http",
+    "media_source",
     "panel_custom"
   ],
   "documentation": "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration",

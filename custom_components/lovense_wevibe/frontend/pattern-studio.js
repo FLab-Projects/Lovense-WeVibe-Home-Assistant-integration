@@ -514,17 +514,15 @@ class LovensePatternStudio extends HTMLElement {
       return;
     }
     const tracks = Object.keys(this._draft.tracks).sort();
-    const key = `${toy.device_id}|${tracks.join(",")}`;
-    if (this._planKey !== key) {
-      this._planKey = key;
-      try {
-        this._plan = await this._ws("patterns/plan", { device_id: toy.device_id, tracks });
-      } catch (err) {
-        this._plan = null;
-        console.warn("Pattern Studio: plan", err);
-      }
-      if (this._planKey !== key) return; // a newer request is on its way
+    // always ask: the toy's "Adapt patterns" switch may have changed
+    const request = (this._planRequest = (this._planRequest || 0) + 1);
+    try {
+      this._plan = await this._ws("patterns/plan", { device_id: toy.device_id, tracks });
+    } catch (err) {
+      this._plan = null;
+      console.warn("Pattern Studio: plan", err);
     }
+    if (request !== this._planRequest) return; // a newer request is on its way
     const plan = this._plan;
     const target = this.shadowRoot.querySelector(".plan");
     if (!plan || !target) return;
@@ -538,6 +536,10 @@ class LovensePatternStudio extends HTMLElement {
       if (channel.mode === "derived") chips.push(chip(channel.track, t("plan_derived", vars)));
     }
     for (const track of plan.unused) chips.push(chip(track, t("plan_unused", { track: this._trackLabel(track) }), "unused"));
+    const driven = new Set(plan.channels.map((channel) => channel.kind));
+    for (const kind of toy.tracks || []) {
+      if (!driven.has(kind)) chips.push(chip(kind, t("plan_silent", { output: this._trackLabel(kind) }), "unused"));
+    }
     target.innerHTML = chips.length ? `<span>${escapeHtml(t("plan_on", { toy: toy.name }))}</span>${chips.join("")}` : "";
   }
 

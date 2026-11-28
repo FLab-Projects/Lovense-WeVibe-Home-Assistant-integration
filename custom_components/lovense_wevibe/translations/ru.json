@@ -165,6 +165,9 @@
       },
       "pattern_output_oscillation": {
         "name": "Осцилляция в паттернах"
+      },
+      "adapt_patterns": {
+        "name": "Адаптация паттернов"
       }
     },
     "text": {

@@ -68,3 +68,10 @@ def test_value_conversions() -> None:
     assert derived.slow
     assert 0 < channel_value(derived, pattern.value_at, 1000) < 0.5
     assert channel_value(derived, pattern.value_at, 5000) == pytest.approx(1.0)
+
+
+def test_adaptation_off_plays_direct_matches_only() -> None:
+    plan = plan_channels(["vibrate", "constrict"], NORA, adapt=False)
+    assert [(c.kind, c.track) for c in plan.channels] == [("vibrate", "vibrate")]
+    assert plan.unused == ("constrict",)
+    assert plan_channels(["rotate"], LUSH, adapt=False).channels == ()

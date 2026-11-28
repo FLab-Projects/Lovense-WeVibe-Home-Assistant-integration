@@ -165,6 +165,9 @@
       },
       "pattern_output_oscillation": {
         "name": "Oscillation in patterns"
+      },
+      "adapt_patterns": {
+        "name": "Adapt patterns"
       }
     },
     "text": {

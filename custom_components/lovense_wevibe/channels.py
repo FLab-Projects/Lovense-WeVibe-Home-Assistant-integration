@@ -98,8 +98,13 @@ def _sort_key(track: str) -> tuple[int, int]:
     return (MAIN_ORDER.index(kind) if kind in MAIN_ORDER else len(MAIN_ORDER), index)
 
 
-def plan_channels(tracks: Iterable[str], outputs: Sequence[tuple[str, int]]) -> ChannelPlan:
-    """Map pattern tracks onto (kind, index) outputs."""
+def plan_channels(
+    tracks: Iterable[str], outputs: Sequence[tuple[str, int]], *, adapt: bool = True
+) -> ChannelPlan:
+    """Map pattern tracks onto (kind, index) outputs.
+
+    With ``adapt`` off only direct matches play; other outputs stay still.
+    """
     names = sorted(set(tracks), key=_sort_key)
     if not names or not outputs:
         return ChannelPlan((), tuple(names))
@@ -112,6 +117,12 @@ def plan_channels(tracks: Iterable[str], outputs: Sequence[tuple[str, int]]) -> 
                 plan[(kind, index)] = Channel(kind, index, track, "direct")
                 used.add(track)
                 break
+
+    if not adapt:
+        return ChannelPlan(
+            tuple(plan[output] for output in outputs if output in plan),
+            tuple(track for track in names if track not in used),
+        )
 
     for kind, index in outputs:
         if (kind, index) in plan:

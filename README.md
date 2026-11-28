@@ -104,7 +104,7 @@ and restart Home Assistant.
 | `button` | Stop, Power off, Save pattern |
 | `sensor` | Battery (keeps the last value while the toy is off) |
 | `binary_sensor` | Connected |
-| `switch` | Which outputs take part in patterns (toys with several output types) |
+| `switch` | Adapt patterns to the toy; which outputs take part in patterns (toys with several output types) |
 | `text` | Pattern sequence (e.g. `5,0,10,0`) |
 
 Model, model code and firmware are shown on the device page. Output sliders
@@ -185,7 +185,9 @@ not a particular toy, and every toy plays every pattern:
   rather than every flicker; rotation's direction counts only on rotation.
 
 The studio shows under the toolbar how the pattern lands on the chosen toy.
-Switch an output off (its «… in patterns» switch) to keep it still.
+Turn the toy's *Adapt patterns* switch off to play tracks only on their own
+outputs (everything else stays still), or switch a single output off with
+its «… in patterns» switch.
 
 ## Actions
 

@@ -75,6 +75,8 @@ class PatternPlayer:
         self._live_unsub: CALLBACK_TYPE | None = None
         self._plan_key: tuple[Any, ...] | None = None
         self._plan: ChannelPlan | None = None
+        #: fit tracks to the toy's outputs (channels.py); off: direct matches only
+        self.adapt = True
         self._once = False
         self._unsubs: list[CALLBACK_TYPE] = []
         #: called when playback state changes (media player position anchor)
@@ -327,6 +329,18 @@ class PatternPlayer:
         self._changed()
 
     @callback
+    def async_set_adapt(self, adapt: bool) -> None:
+        self.adapt = bool(adapt)
+        if self.playing and self.pattern is not None:
+            # outputs that lose their track must not keep the last level
+            driven = {(c.kind, c.index) for c in self.channel_plan(self.pattern.tracks).channels}
+            for kind, index, _low, _high in self.pattern_outputs():
+                if (kind, index) not in driven:
+                    self.toy.async_apply_output(kind, index, 0)
+                    self._smoothed.pop((kind, index), None)
+        self._changed()
+
+    @callback
     def async_set_custom_levels(self, levels: list[int]) -> None:
         self.custom_levels = [int(level) for level in levels]
         self._changed()
@@ -391,10 +405,10 @@ class PatternPlayer:
     def channel_plan(self, tracks: Iterable[str]) -> ChannelPlan:
         """Which track drives which output on this toy (cached)."""
         outputs = tuple((kind, index) for kind, index, _low, _high in self.pattern_outputs())
-        key = (tuple(sorted(tracks)), outputs)
+        key = (tuple(sorted(tracks)), outputs, self.adapt)
         if self._plan_key != key:
             self._plan_key = key
-            self._plan = plan_channels(key[0], outputs)
+            self._plan = plan_channels(key[0], outputs, adapt=self.adapt)
         assert self._plan is not None
         return self._plan
 

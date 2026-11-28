@@ -249,6 +249,29 @@ async def test_tracks_drive_matching_outputs(hass: HomeAssistant, radio: FakeRad
     assert b"RotateChange;" in client.writes  # negative = the other direction
 
 
+async def test_adapt_patterns_switch(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio, NORA, model_key="A", adv_name="LVS-Nora")
+    client = radio.client(LOVENSE_ADDRESS)
+    switch = next(
+        state.entity_id
+        for state in hass.states.async_all("switch")
+        if state.entity_id.endswith("adapt_patterns")
+    )
+    assert hass.states.get(switch).state == "on"
+    # a vibration-only pattern turns the head too...
+    entry.runtime_data.player.async_play(
+        Pattern(name="Buzz", tracks={"vibrate": [Keyframe(0, 0.5)]})
+    )
+    await wait_for(lambda: b"Rotate:10;" in client.writes)
+    # ...until adaptation is off: the head stops, vibration goes on
+    await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
+    await wait_for(lambda: client.writes[-1] == b"Rotate:0;")
+    client.writes.clear()
+    await asyncio.sleep(0.35)  # a few ticks
+    assert not any(write.startswith(b"Rotate:") for write in client.writes)
+    assert entry.runtime_data.player.playing
+
+
 async def test_play_once_stops_at_the_end(hass: HomeAssistant, radio: FakeRadio) -> None:
     entry = await setup_toy(hass, radio)
     player = entry.runtime_data.player

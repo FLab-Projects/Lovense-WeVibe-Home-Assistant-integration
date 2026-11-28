@@ -40,7 +40,8 @@ Patterns, rebuilt around one format and one library.
 - **Patterns fit any toy** (`channels.py`): tracks without a matching
   output move to a free output of another kind (Nora rotation → Max air and
   back, second vibrator → rotation), the rest follow the main track; the air
-  pump gets a smoothed value. The studio shows the mapping for the chosen
+  pump gets a smoothed value. An *Adapt patterns* switch per toy turns this
+  off (direct matches only). The studio shows the mapping for the chosen
   toy, and recording's left–right axis drives the toy's second output
   (rotation, constriction or oscillation).
 - **Pattern Studio**: the library moved into a drawer (*Patterns* button),

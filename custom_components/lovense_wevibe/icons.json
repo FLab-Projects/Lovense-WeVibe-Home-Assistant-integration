@@ -57,6 +57,9 @@
       },
       "pattern_output_oscillation": {
         "default": "mdi:sine-wave"
+      },
+      "adapt_patterns": {
+        "default": "mdi:shape-plus"
       }
     },
     "text": {

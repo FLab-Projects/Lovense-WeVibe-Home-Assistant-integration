@@ -6,7 +6,6 @@ the integration silently; these are the files contributors touch first.
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 import random
 import uuid
@@ -63,20 +62,6 @@ def test_wrong_output_raises_protocol_error() -> None:
         catalog.create_protocol("lovense", "S").set_output("constrict", 0, 1)
     with pytest.raises(ButtplugProtocolError):
         catalog.create_protocol("wevibe", "Bloom").set_output("oscillate", 0, 1)
-
-
-def test_pattern_pack_wellformed() -> None:
-    pack = json.loads(
-        (ROOT / "custom_components" / "lovense_wevibe" / "pattern_pack.json").read_text(
-            encoding="utf-8"
-        )
-    )
-    assert pack["version"] == 1
-    names = [item["name"] for item in pack["patterns"]]
-    assert len(names) == len(set(names)) == 100
-    for item in pack["patterns"]:
-        assert len(item["levels"]) == 20, item["name"]
-        assert all(isinstance(level, int) and 0 <= level <= 20 for level in item["levels"])
 
 
 def test_overrides_merge_over_generated_tables() -> None:

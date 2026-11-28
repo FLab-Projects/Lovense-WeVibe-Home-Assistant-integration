@@ -12,7 +12,11 @@ from typing import Any
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers import (
+    config_validation as cv,
+    device_registry as dr,
+    entity_registry as er,
+)
 import voluptuous as vol
 
 from . import pattern_codec
@@ -42,6 +46,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_preview_stop,
         ws_live,
         ws_plan,
+        ws_toy,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -68,15 +73,16 @@ def ws_list(
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/patterns/get", vol.Required("pattern_id"): str}
 )
-@callback
-def ws_get(
+@websocket_api.async_response
+async def ws_get(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     item = get_library(hass).get(msg["pattern_id"])
     if item is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such pattern")
         return
-    connection.send_result(msg["id"], {**item.summary(), "pattern": item.pattern.to_dict()})
+    pattern = await get_library(hass).async_prepare(item)
+    connection.send_result(msg["id"], {**item.summary(), "pattern": pattern.to_dict()})
 
 
 @websocket_api.websocket_command(
@@ -162,15 +168,16 @@ def _import_result(pattern: Pattern) -> dict[str, Any]:
         vol.Optional("format", default="share_code"): vol.In(EXPORT_FORMATS),
     }
 )
-@callback
-def ws_export(
+@websocket_api.async_response
+async def ws_export(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     item = get_library(hass).get(msg["pattern_id"])
     if item is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such pattern")
         return
-    connection.send_result(msg["id"], {"content": export(item.pattern, msg["format"])})
+    pattern = await get_library(hass).async_prepare(item)
+    connection.send_result(msg["id"], {"content": export(pattern, msg["format"])})
 
 
 @websocket_api.websocket_command(
@@ -360,3 +367,39 @@ def ws_plan(
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
         return
     connection.send_result(msg["id"], runtime.player.channel_plan(msg["tracks"]).as_dict())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/toy", vol.Required("device_id"): str}
+)
+@callback
+def ws_toy(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """A toy's entities by role, for the studio's control screen.
+
+    The panel reads their states from ``hass.states`` and changes them with
+    the usual entity actions, so it stays in step with every dashboard.
+    """
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
+        return
+    prefix = f"{runtime.toy.address}_"
+    entities = {
+        entry.unique_id.removeprefix(prefix): entry.entity_id
+        for entry in er.async_entries_for_device(er.async_get(hass), msg["device_id"])
+        if entry.platform == DOMAIN and entry.unique_id.startswith(prefix)
+    }
+    outputs = [
+        {
+            "kind": kind,
+            "index": index,
+            "range": [low, high],
+            "level": entities.get(f"{kind}_{index}"),
+            "enabled": entities.get(f"pattern_{kind}"),
+            "power": entities.get(f"pattern_power_{kind}"),
+        }
+        for kind, index, low, high in runtime.player.pattern_outputs()
+    ]
+    connection.send_result(msg["id"], {"entities": entities, "outputs": outputs})

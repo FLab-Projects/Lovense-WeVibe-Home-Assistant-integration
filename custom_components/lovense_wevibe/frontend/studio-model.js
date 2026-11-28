@@ -33,8 +33,13 @@ export function isSigned(track) {
   return SIGNED.has(kindOf(track));
 }
 
+// second and third motors get colours of their own on the shared chart
+const MOTOR_COLORS = ["#7F77DD", "#4FA3E0", "#B07FE0"];
+
 export function trackColor(track) {
-  return TRACK_COLORS[kindOf(track)] || TRACK_COLORS.vibrate;
+  const [kind, index] = track.split(":");
+  if (kind === "vibrate" && index) return MOTOR_COLORS[Number(index)] || MOTOR_COLORS[1];
+  return TRACK_COLORS[kind] || TRACK_COLORS.vibrate;
 }
 
 export function clamp(value, low, high) {

@@ -49,6 +49,18 @@
       },
       "start_level": {
         "default": "mdi:stairs-up"
+      },
+      "pattern_power_vibration": {
+        "default": "mdi:vibrate"
+      },
+      "pattern_power_rotation": {
+        "default": "mdi:rotate-right"
+      },
+      "pattern_power_air": {
+        "default": "mdi:weather-windy"
+      },
+      "pattern_power_oscillation": {
+        "default": "mdi:arrow-expand-vertical"
       }
     },
     "switch": {

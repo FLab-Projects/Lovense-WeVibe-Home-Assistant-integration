@@ -157,6 +157,18 @@
       },
       "start_level": {
         "name": "Начальный уровень"
+      },
+      "pattern_power_vibration": {
+        "name": "Сила вибрации"
+      },
+      "pattern_power_rotation": {
+        "name": "Сила вращения"
+      },
+      "pattern_power_air": {
+        "name": "Сила воздуха"
+      },
+      "pattern_power_oscillation": {
+        "name": "Сила осцилляции"
       }
     },
     "switch": {
@@ -398,14 +410,14 @@
       "options": {
         "wave": "Волна",
         "pulse": "Пульс",
-        "ramp": "Пила",
-        "swell": "Нарастание",
+        "heartbeat": "Сердцебиение",
         "tease": "Дразнилка",
         "edge": "На грани",
-        "drift": "Дрейф",
-        "combo": "Комбо",
-        "stairs": "Ступени",
-        "ambient": "Фон"
+        "climb": "Подъём",
+        "ocean": "Океан",
+        "storm": "Шторм",
+        "spiral": "Спираль",
+        "drift": "Дрейф"
       }
     },
     "pattern_category": {

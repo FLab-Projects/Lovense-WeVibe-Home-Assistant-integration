@@ -3,18 +3,19 @@
 Three categories:
 - ``user``: patterns saved or imported by the user (``.storage``);
 - ``generated``: built-in generators (wave, pulse, ramp, random);
-- ``pack``: the 100 original patterns shipped in pattern_pack.json.
+- ``pack``: 100 original multi-channel sessions (pattern_pack.py), built
+  from recipes in a worker thread when first played; the last few stay
+  cached.
 
 Built-in names are translated into the Home Assistant server language.
 """
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
-import json
 import logging
-from pathlib import Path
 import re
 from typing import Any
 import uuid
@@ -24,9 +25,9 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
 
-from . import pattern_codec
+from . import pattern_codec, pattern_pack
 from .const import DOMAIN
-from .pattern_model import Keyframe, Pattern, PatternError
+from .pattern_model import Pattern, PatternError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -41,8 +42,8 @@ CATEGORY_GENERATED = "generated"
 CATEGORY_PACK = "pack"
 CATEGORIES = (CATEGORY_USER, CATEGORY_GENERATED, CATEGORY_PACK)
 
-PACK_FILE = Path(__file__).parent / "pattern_pack.json"
-PACK_STEP_MS = 1000
+#: built pack patterns kept in memory (each is up to a few thousand keyframes)
+PACK_CACHE_SIZE = 6
 MAX_USER_PATTERNS = 500
 
 _DATA_KEY: HassKey[PatternLibrary] = HassKey(f"{DOMAIN}_library")
@@ -50,20 +51,67 @@ _DATA_KEY: HassKey[PatternLibrary] = HassKey(f"{DOMAIN}_library")
 
 @dataclass(slots=True)
 class LibraryItem:
-    """One library entry."""
+    """One library entry.
+
+    Pack items carry a ``factory`` instead of a pattern until they are built
+    (``PatternLibrary.async_prepare``); ``pattern`` builds on the spot as a
+    fallback.
+    """
 
     id: str
     name: str
     category: str
-    pattern: Pattern
+    _pattern: Pattern | None
     #: display position of built-ins
     order: int = 0
+    factory: Callable[[], Pattern] | None = None
+    #: known without building: (duration_ms, tracks)
+    shape: tuple[int, list[str]] | None = None
 
     @property
     def editable(self) -> bool:
         return self.category == CATEGORY_USER
 
+    @property
+    def ready(self) -> bool:
+        return self._pattern is not None
+
+    @property
+    def pattern(self) -> Pattern:
+        if self._pattern is None:
+            self.build()
+        assert self._pattern is not None
+        return self._pattern
+
+    @pattern.setter
+    def pattern(self, pattern: Pattern) -> None:
+        self._pattern = pattern
+
+    def build(self) -> Pattern:
+        """Build a recipe item (runs in a worker thread via async_prepare)."""
+        if self._pattern is None:
+            assert self.factory is not None
+            self._pattern = self.factory()
+        return self._pattern
+
+    def release(self) -> None:
+        """Drop a built pack pattern (it can be built again)."""
+        if self.factory is not None:
+            self._pattern = None
+
     def summary(self) -> dict[str, Any]:
+        if self._pattern is None and self.shape is not None:
+            duration, tracks = self.shape
+            return {
+                "id": self.id,
+                "name": self.name,
+                "category": self.category,
+                "editable": False,
+                "duration_ms": duration,
+                "keyframes": None,
+                "tracks": tracks,
+                "loop": True,
+            }
         return {
             "id": self.id,
             "name": self.name,
@@ -80,10 +128,6 @@ class LibraryFullError(Exception):
     """Too many user patterns."""
 
 
-def _load_pack() -> list[dict[str, Any]]:
-    return json.loads(PACK_FILE.read_text(encoding="utf-8"))["patterns"]
-
-
 class PatternLibrary:
     """All patterns, keyed by id."""
 
@@ -93,6 +137,7 @@ class PatternLibrary:
         self._items: dict[str, LibraryItem] = {}
         self._labels: dict[str, str] = {}
         self._listeners: list[Callable[[], None]] = []
+        self._built: OrderedDict[str, LibraryItem] = OrderedDict()
 
     # -- loading -------------------------------------------------------------------
 
@@ -105,16 +150,21 @@ class PatternLibrary:
                 LibraryItem(f"generated:{kind}", pattern.name, CATEGORY_GENERATED, pattern, order)
             )
 
-        for index, entry in enumerate(await self.hass.async_add_executor_job(_load_pack)):
-            category, _, number = entry["name"].rpartition(" ")
-            label = self.label("pack_category", category.lower(), category)
-            name = f"{label} {number}"
-            frames = [
-                Keyframe(step * PACK_STEP_MS, level / 20)
-                for step, level in enumerate([*entry["levels"], entry["levels"][0]])
-            ]
-            pattern = Pattern(name=name, tracks={"vibrate": frames}, tags=[category.lower()])
-            self._add(LibraryItem(f"pack:{index + 1:03d}", name, CATEGORY_PACK, pattern, index))
+        for index, recipe in enumerate(pattern_pack.recipes()):
+            category = recipe["category"]
+            label = self.label("pack_category", category, category.title())
+            name = f"{label} {recipe['number']:02d}"
+            self._add(
+                LibraryItem(
+                    f"pack:{index + 1:03d}",
+                    name,
+                    CATEGORY_PACK,
+                    None,
+                    index,
+                    factory=lambda recipe=recipe, name=name: pattern_pack.compose(recipe, name),
+                    shape=(int(recipe["minutes"] * 60_000), sorted(pattern_pack.TRACKS)),
+                )
+            )
 
         data = await self._store.async_load() or {}
         for item_id, raw in (data.get("patterns") or {}).items():
@@ -167,6 +217,18 @@ class PatternLibrary:
         order = {name: index for index, name in enumerate(CATEGORIES)}
         items = [i for i in self._items.values() if category is None or i.category == category]
         return sorted(items, key=lambda item: (order[item.category], _sort_key(item)))
+
+    async def async_prepare(self, item: LibraryItem) -> Pattern:
+        """The item's pattern, built in a worker thread if needed."""
+        if item.factory is not None:
+            self._built[item.id] = item
+            self._built.move_to_end(item.id)
+            while len(self._built) > PACK_CACHE_SIZE:
+                _, oldest = self._built.popitem(last=False)
+                oldest.release()
+        if item.ready:
+            return item.pattern
+        return await self.hass.async_add_executor_job(item.build)
 
     def get(self, item_id: str) -> LibraryItem | None:
         return self._items.get(item_id)

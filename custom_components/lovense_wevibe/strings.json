@@ -157,6 +157,18 @@
       },
       "start_level": {
         "name": "Start level"
+      },
+      "pattern_power_vibration": {
+        "name": "Vibration power"
+      },
+      "pattern_power_rotation": {
+        "name": "Rotation power"
+      },
+      "pattern_power_air": {
+        "name": "Air power"
+      },
+      "pattern_power_oscillation": {
+        "name": "Oscillation power"
       }
     },
     "switch": {
@@ -398,14 +410,14 @@
       "options": {
         "wave": "Wave",
         "pulse": "Pulse",
-        "ramp": "Ramp",
-        "swell": "Swell",
+        "heartbeat": "Heartbeat",
         "tease": "Tease",
         "edge": "Edge",
-        "drift": "Drift",
-        "combo": "Combo",
-        "stairs": "Stairs",
-        "ambient": "Ambient"
+        "climb": "Climb",
+        "ocean": "Ocean",
+        "storm": "Storm",
+        "spiral": "Spiral",
+        "drift": "Drift"
       }
     },
     "pattern_category": {

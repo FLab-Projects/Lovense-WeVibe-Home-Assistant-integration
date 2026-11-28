@@ -2,8 +2,12 @@
 //
 // A plain web component (no build step, no dependencies). Home Assistant
 // passes `hass`, `narrow`, `route` and `panel`; everything else goes through
-// the integration's WebSocket commands (lovense_wevibe/patterns/*, /toys).
+// the integration's WebSocket commands (lovense_wevibe/patterns/*, /toys,
+// /toy) and the toy's own entities.
+// Three modes: Simple (each channel by hand), Patterns (a player with the
+// library) and Create (the editor, drawing and live recording).
 // Modules: studio-model (pattern math), studio-strings (RU/EN),
+// studio-control (Simple and Patterns), studio-select (dropdowns),
 // studio-dialogs (in-panel dialogs), studio-recorder (live recording),
 // studio-audio (audio -> pattern, loaded on demand).
 
@@ -29,13 +33,29 @@ import {
 import { translator } from "./studio-strings.js";
 import { DIALOG_STYLE, confirmDialog, openDialog, toast } from "./studio-dialogs.js";
 import { RECORDER_STYLE, Recorder } from "./studio-recorder.js";
+import { SELECT_STYLE, createSelect } from "./studio-select.js";
+import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
 
 const GRID_MS = 50;
-const LANE_HEIGHT = 120;
-const LANE_PAD = 10;
+const CHART_PAD = 12;
 const PREVIEW_LIMIT_MS = 30000;
 const PREVIEW_DEBOUNCE_MS = 400;
 const IMPORT_ACCEPT = ".funscript,.json,.csv,.txt";
+const MODES = ["simple", "patterns", "create"];
+const MODE_KEY = "lovense_wevibe.studio.mode";
+const NARROW = "(max-width: 640px)";
+
+const MODE_ICONS = {
+  simple: "M3,17V19H9V17H3M3,5V7H13V5H3M13,21V19H21V17H13V15H11V21H13M7,9V11H3V13H7V15H9V9H7M21,13V11H11V13H21M15,9H17V7H21V5H17V3H15V9Z",
+  patterns: "M21,3V15.5A3.5,3.5 0 0,1 17.5,19A3.5,3.5 0 0,1 14,15.5A3.5,3.5 0 0,1 17.5,12C18.04,12 18.55,12.12 19,12.34V6.47L9,8.6V17.5A3.5,3.5 0 0,1 5.5,21A3.5,3.5 0 0,1 2,17.5A3.5,3.5 0 0,1 5.5,14C6.04,14 6.55,14.12 7,14.34V6L21,3Z",
+  create: "M9.75 20.85C11.53 20.15 11.14 18.22 10.24 17C9.35 15.75 8.12 14.89 6.88 14.06C6 13.5 5.19 12.8 4.54 12C4.26 11.67 3.69 11.06 4.27 10.94C4.86 10.82 5.88 11.4 6.4 11.62C7.31 12 8.21 12.44 9.05 12.96L10.06 11.26C8.5 10.23 6.5 9.32 4.64 9.05C3.58 8.89 2.46 9.11 2.1 10.26C1.78 11.25 2.29 12.25 2.87 13.03C4.24 14.86 6.37 15.74 7.96 17.32C8.3 17.65 8.71 18.04 8.91 18.5C9.12 18.94 9.07 18.97 8.6 18.97C7.36 18.97 5.81 18 4.8 17.36L3.79 19.06C5.32 20 7.88 21.47 9.75 20.85M20.84 5.25C21.06 5.03 21.06 4.67 20.84 4.46L19.54 3.16C19.33 2.95 18.97 2.95 18.76 3.16L17.74 4.18L19.82 6.26M11 10.92V13H13.08L19.23 6.85L17.15 4.77L11 10.92Z",
+};
+
+const svgIcon = (path, size = 22) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>`;
+
+const FULLSCREEN_ICON = "M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z";
+const EXIT_FULLSCREEN_ICON = "M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z";
 
 const STYLE = `
 :host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
@@ -43,31 +63,52 @@ const STYLE = `
 .toolbar { position: relative; display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, white); }
 .toolbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); opacity: .55; }
 .toolbar .title { font-size: 20px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.toolbar select, .toolbar button { color: inherit; background: transparent; border-color: rgba(255, 255, 255, .45); max-width: 45vw; }
-.toolbar button:hover:not(:disabled) { background: rgba(255, 255, 255, .12); border-color: currentColor; }
-.toolbar button.active { background: rgba(255, 255, 255, .22); }
-.toolbar option { color: var(--primary-text-color); background: var(--card-background-color); }
-.toolbar button.panic { background: #E24B4A; border-color: #E24B4A; color: white; font-weight: 500; box-shadow: 0 2px 10px rgba(226, 75, 74, .35); }
+.toolbar button, .toolbar .sel-button { color: inherit; background: transparent; border-color: rgba(255, 255, 255, .45); }
+.toolbar .toy-select { max-width: 40vw; }
+.toolbar .toy-select .sel-button { border-radius: 999px; }
+.toolbar button:hover:not(:disabled), .toolbar .sel-button:hover:not(:disabled) { background: rgba(255, 255, 255, .12); border-color: currentColor; }
+.toolbar button.icon-button { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 50%; }
+.toolbar button.panic { background: #E24B4A; border-color: #E24B4A; color: white; font-weight: 500; border-radius: 999px; box-shadow: 0 2px 10px rgba(226, 75, 74, .35); }
 .toolbar button.panic:hover:not(:disabled) { background: #c93b3a; border-color: #c93b3a; }
-.body { position: relative; height: calc(100% - var(--header-height, 56px)); overflow: hidden; }
-main { height: 100%; overflow: auto; padding: 20px 16px; scroll-behavior: smooth; }
-.content { max-width: 1280px; margin: 0 auto; }
-.drawer { position: absolute; top: 0; left: 0; bottom: 0; z-index: 4; width: min(320px, 100%); overflow-y: auto; padding: 14px; background: var(--card-background-color); border-right: 1px solid var(--divider-color); border-radius: 0 var(--radius) var(--radius) 0; transform: translateX(-105%); visibility: hidden; transition: transform .28s var(--ease), visibility .28s; }
+.status { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: rgba(255, 255, 255, .14); font-size: 13px; white-space: nowrap; }
+.status .led { width: 8px; height: 8px; border-radius: 50%; background: #9e9e9e; }
+.status.on .led { background: #5BD08A; box-shadow: 0 0 0 0 rgba(91, 208, 138, .7); animation: led 2.4s ease-out infinite; }
+.status .battery { display: inline-flex; align-items: center; gap: 3px; }
+.status .battery-icon { position: relative; width: 18px; height: 10px; border: 1.5px solid currentColor; border-radius: 3px; }
+.status .battery-icon::after { content: ""; position: absolute; right: -4px; top: 2px; width: 2px; height: 3px; background: currentColor; border-radius: 0 1px 1px 0; }
+.status .battery-icon i { position: absolute; left: 1px; top: 1px; bottom: 1px; border-radius: 1px; background: currentColor; }
+.status.low .battery-icon i { background: #FF8A80; }
+.status:empty { display: none; }
+@keyframes led { 70% { box-shadow: 0 0 0 7px rgba(91, 208, 138, 0); } 100% { box-shadow: 0 0 0 0 rgba(91, 208, 138, 0); } }
+.body { position: relative; height: calc(100% - var(--header-height, 56px)); overflow: hidden; display: flex; flex-direction: column; }
+.modes { flex: none; display: flex; justify-content: center; padding: 14px 16px 0; }
+.modes .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--card-background-color); border: 1px solid var(--divider-color); box-shadow: var(--soft-shadow); }
+.modes button { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; border: none; border-radius: 999px; background: transparent; color: var(--secondary-text-color); font-weight: 500; transition: background-color .25s var(--ease), color .25s, box-shadow .25s; }
+.modes button.on { color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-b) 35%, transparent); }
+.modes button:hover:not(.on) { background: var(--secondary-background-color); color: var(--primary-text-color); }
+main { flex: 1; min-height: 0; overflow: auto; padding: 18px 16px 28px; scroll-behavior: smooth; }
+.content { max-width: 1180px; margin: 0 auto; }
+.view[hidden] { display: none; }
+.create-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
+.create-bar .grow { flex: 1; }
+.create-bar button { border-radius: 999px; }
+.create-bar button.preview.active { background: #E24B4A; border-color: #E24B4A; color: white; }
+.drawer { position: absolute; top: 0; left: 0; bottom: 0; z-index: 6; width: min(340px, 100%); overflow-y: auto; padding: 14px; background: var(--card-background-color); border-right: 1px solid var(--divider-color); border-radius: 0 var(--radius) var(--radius) 0; transform: translateX(-105%); visibility: hidden; transition: transform .28s var(--ease), visibility .28s; }
 .drawer.open { transform: none; visibility: visible; box-shadow: 8px 0 32px rgba(0, 0, 0, .14); }
-.drawer-backdrop { position: absolute; inset: 0; z-index: 3; background: rgba(0, 0, 0, .25); backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity .28s; }
+.drawer-backdrop { position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .25); backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity .28s; }
 .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
-.toolbar button.library-toggle { display: inline-flex; align-items: center; gap: 6px; }
 .empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
-.plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 2px; font-size: 12px; color: var(--secondary-text-color); }
+.empty-actions button { border-radius: 999px; }
+.plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--secondary-text-color); }
 .plan:empty { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--primary-text-color); animation: pop .25s var(--ease); }
 .chip.unused { color: var(--secondary-text-color); text-decoration: line-through; }
-input, select, button { font: inherit; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: var(--radius-small); height: 36px; padding: 0 12px; transition: border-color .15s, background-color .15s, box-shadow .15s, transform .1s; }
-input:focus, select:focus, textarea:focus { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 22%, transparent); }
+input, button, .sel-button { font: inherit; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: var(--radius-small); height: 36px; padding: 0 12px; transition: border-color .15s, background-color .15s, box-shadow .15s, transform .1s; }
+input:focus, textarea:focus, .sel-button:focus-visible { outline: none; border-color: var(--primary-color); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-color) 22%, transparent); }
 input[type=range] { padding: 0; border: none; background: transparent; box-shadow: none; }
 input[type=range], input[type=checkbox] { accent-color: var(--primary-color); }
 button { cursor: pointer; white-space: nowrap; }
-button:hover:not(:disabled) { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 8%, var(--card-background-color)); }
+button:hover:not(:disabled), .sel-button:hover:not(:disabled) { border-color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 8%, var(--card-background-color)); }
 button:active:not(:disabled) { transform: scale(.96); }
 button.primary { background: var(--primary-color); color: var(--text-primary-color, white); border-color: var(--primary-color); box-shadow: 0 2px 8px color-mix(in srgb, var(--primary-color) 35%, transparent); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-color) 85%, black); }
@@ -76,8 +117,6 @@ button:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .segmented button { border: none; border-radius: 999px; height: 30px; background: transparent; }
 .segmented button.on { background: var(--card-background-color); color: var(--primary-color); box-shadow: 0 1px 4px rgba(0, 0, 0, .15); font-weight: 500; }
 .search { width: 100%; margin-bottom: 10px; border-radius: 999px; padding: 0 16px; }
-.side-actions { display: flex; gap: 6px; margin-bottom: 6px; }
-.side-actions button { flex: 1; }
 .group { display: flex; align-items: center; gap: 6px; margin: 16px 0 4px; font-size: 12px; letter-spacing: .02em; color: var(--secondary-text-color); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-small); cursor: pointer; transition: background-color .15s, padding-left .2s var(--ease); }
@@ -91,29 +130,38 @@ button:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .editor > * { animation: rise .35s var(--ease) both; }
 .editor > *:nth-child(2) { animation-delay: .04s; }
 .editor > *:nth-child(3) { animation-delay: .08s; }
-.lane-head { display: flex; align-items: center; gap: 8px; margin: 12px 0 6px; font-size: 13px; }
-.lane-head .grow { color: var(--secondary-text-color); }
-.lanes { overflow-x: auto; scrollbar-width: thin; }
-svg.lane { display: block; touch-action: none; user-select: none; background: var(--secondary-background-color); border-radius: var(--radius-small); cursor: crosshair; transition: box-shadow .2s; }
-svg.lane:hover { box-shadow: inset 0 0 0 1px var(--divider-color); }
-svg.lane.draw { cursor: cell; }
-svg.lane.readonly { cursor: default; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 12px 0 10px; }
+.legend-chip { --c: var(--primary-color); display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: 999px; background: var(--secondary-background-color); border: 1px solid transparent; transition: background-color .2s, border-color .2s, box-shadow .2s; }
+.legend-chip .dot { width: 10px; height: 10px; background: var(--c); }
+.legend-chip .count { color: var(--secondary-text-color); font-size: 12px; }
+.legend-chip.active { background: color-mix(in srgb, var(--c) 16%, var(--card-background-color)); border-color: var(--c); box-shadow: 0 2px 10px color-mix(in srgb, var(--c) 25%, transparent); font-weight: 500; }
+.legend-chip .remove { display: inline-flex; width: 20px; height: 20px; margin-right: -6px; align-items: center; justify-content: center; border-radius: 50%; color: var(--secondary-text-color); }
+.legend-chip .remove:hover { background: color-mix(in srgb, var(--c) 25%, transparent); color: var(--primary-text-color); }
+.legend .add-track .sel-button { border-radius: 999px; height: 34px; border-style: dashed; }
+.steps-note { color: var(--secondary-text-color); font-size: 12px; }
+.lanes { overflow-x: auto; scrollbar-width: thin; border-radius: var(--radius-small); }
+svg.chart { display: block; touch-action: none; user-select: none; background: var(--secondary-background-color); border-radius: var(--radius-small); cursor: crosshair; }
+svg.chart.draw { cursor: cell; }
+svg.chart.readonly { cursor: default; }
 .curve { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.curve.ghost { stroke-width: 2; opacity: .55; transition: opacity .2s; }
+.hit { fill: none; stroke: transparent; stroke-width: 16; cursor: pointer; pointer-events: stroke; }
+.hit:hover + .curve.ghost, .curve.ghost:hover { opacity: .9; }
 .stroke { fill: none; stroke-width: 3; stroke-dasharray: 6 4; stroke-linecap: round; }
 .point { stroke: var(--card-background-color); stroke-width: 2.5; cursor: grab; transition: r .15s var(--ease); }
 .point:hover { r: 8; }
 .point.selected { r: 9; stroke: var(--primary-text-color); }
 .midline { stroke: var(--divider-color); stroke-dasharray: 4 4; }
 .grid { stroke: var(--divider-color); stroke-width: 1; opacity: .7; }
+.grid.level { opacity: .35; }
 .label { fill: var(--secondary-text-color); font-size: 11px; }
 .staircase { fill: none; stroke-width: 2; stroke-dasharray: 5 4; opacity: .8; }
 .step-guide { stroke: var(--divider-color); stroke-width: 1; stroke-dasharray: 2 6; }
-.steps-note { color: var(--secondary-text-color); }
 .cursor { stroke: #E24B4A; stroke-width: 2; filter: drop-shadow(0 0 4px rgba(226, 75, 74, .8)); }
-.cursor-dot { fill: #fff; stroke: #E24B4A; stroke-width: 3; filter: drop-shadow(0 0 6px rgba(226, 75, 74, .7)); }
+.cursor-dot { fill: #fff; stroke-width: 3; }
 .notice { padding: 12px 14px; border-radius: var(--radius-small); background: color-mix(in srgb, ${CATEGORY_COLORS.pack} 12%, var(--card-background-color)); color: var(--primary-text-color); margin-bottom: 14px; }
 .hint { font-size: 12px; color: var(--secondary-text-color); margin-top: 4px; }
-.empty { padding: 56px 16px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
+.empty { padding: 48px 16px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
 .empty svg { display: block; width: 180px; height: 90px; margin: 0 auto 18px; }
 .empty .wave-bg { stroke: color-mix(in srgb, var(--accent-a) 25%, transparent); }
 .empty .wave-flow { stroke: url(#empty-gradient); stroke-dasharray: 90 400; animation: flow 3.2s linear infinite; }
@@ -121,21 +169,44 @@ svg.lane.readonly { cursor: default; }
 label.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 label.check input { height: auto; }
 .length input { width: 90px; }
-.drop { position: absolute; inset: 12px; z-index: 5; display: none; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent-a) 14%, transparent); border: 3px dashed var(--accent-a); border-radius: var(--radius); font-size: 18px; pointer-events: none; backdrop-filter: blur(3px); }
+.drop { position: absolute; inset: 12px; z-index: 8; display: none; align-items: center; justify-content: center; background: color-mix(in srgb, var(--accent-a) 14%, transparent); border: 3px dashed var(--accent-a); border-radius: var(--radius); font-size: 18px; pointer-events: none; backdrop-filter: blur(3px); }
 :host(.dragging) .drop { display: flex; animation: pop .2s var(--ease); }
 .dropzone { border: 2px dashed var(--divider-color); border-radius: var(--radius-small); padding: 22px; text-align: center; color: var(--secondary-text-color); cursor: pointer; transition: border-color .15s, background-color .15s; }
 .dropzone:hover { border-color: var(--accent-a); background: color-mix(in srgb, var(--accent-a) 6%, transparent); }
 .dropzone.has-file { border-color: var(--accent-a); border-style: solid; color: var(--primary-text-color); }
 .slider-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 48px; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
 .mini { width: 100%; height: 70px; background: var(--secondary-background-color); border-radius: var(--radius-small); display: block; }
+.dialog .sel { display: flex; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @keyframes pop { from { opacity: 0; transform: scale(.94); } }
 @keyframes flow { to { stroke-dashoffset: -490; } }
-@media (max-width: 640px) { .toolbar .title { display: none; } .toolbar .panic .label { display: none; } .toolbar { gap: 6px; padding: 0 6px; } main { padding: 14px 10px; } }
+:host(.fullscreen) .toolbar { padding-top: env(safe-area-inset-top); height: calc(var(--header-height, 56px) + env(safe-area-inset-top)); }
+@media (max-width: 640px) {
+  .toolbar .title, .toolbar .panic .label, .status .status-text { display: none; }
+  .toolbar { gap: 6px; padding: 0 6px; }
+  .toolbar .toy-select { max-width: 38vw; }
+  main { padding: 12px 10px 20px; }
+  .modes { order: 2; padding: 0; border-top: 1px solid var(--divider-color); background: var(--card-background-color); padding-bottom: env(safe-area-inset-bottom); }
+  .modes .tabs { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; padding: 6px 8px; border: none; border-radius: 0; box-shadow: none; background: transparent; }
+  .modes button { flex-direction: column; gap: 2px; height: 56px; padding: 0 4px; font-size: 12px; border-radius: 16px; }
+  .modes button.on { color: var(--primary-color); background: color-mix(in srgb, var(--accent-a) 14%, transparent); box-shadow: none; }
+  .create-bar button .label { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 ${DIALOG_STYLE}
 ${RECORDER_STYLE}
+${SELECT_STYLE}
+${CONTROL_STYLE}
 `;
+
+function readMode() {
+  try {
+    const mode = localStorage.getItem(MODE_KEY);
+    return MODES.includes(mode) ? mode : "simple";
+  } catch {
+    return "simple";
+  }
+}
 
 class LovensePatternStudio extends HTMLElement {
   constructor() {
@@ -145,12 +216,14 @@ class LovensePatternStudio extends HTMLElement {
     this._library = [];
     this._toys = [];
     this._toyId = null;
+    this._view = readMode();
     this._search = "";
     this._selectedId = null;
     this._item = null; // library summary of the selected pattern
     this._draft = null;
     this._dirty = false;
     this._selected = null; // {track, frame}
+    this._activeTrack = null;
     this._zoom = 1;
     this._mode = "points";
     this._preview = null;
@@ -159,17 +232,35 @@ class LovensePatternStudio extends HTMLElement {
     this._raf = null;
     this._drag = null;
     this._recorder = null;
+    this._control = new ToyControl({
+      t: this._t,
+      ws: (type, data) => this._ws(type, data),
+      hass: () => this._hass,
+      toast: (message) => this._toast(message),
+      fail: (err) => this._fail(err),
+      library: () => this._library,
+      onEdit: (id) => this._editFromPlayer(id),
+    });
     this._onKey = (event) => this._handleKey(event);
-    this._onResize = () => this._renderLanes();
+    this._onResize = () => this._renderChart();
+    this._onFullscreen = () => this._renderFullscreen();
+    this._onPaste = (event) => this._handlePaste(event);
   }
 
   // -- Home Assistant panel API ---------------------------------------------------
 
   set hass(hass) {
-    const first = !this._hass;
+    const previous = this._hass;
     this._hass = hass;
     if (this._menuButton) this._menuButton.hass = hass;
-    if (first) this._start();
+    if (!previous) {
+      this._start();
+      return;
+    }
+    if (this._control.touched(previous, hass)) {
+      this._renderStatus();
+      if (this._view !== "create") this._control.update();
+    }
   }
 
   get hass() {
@@ -192,13 +283,18 @@ class LovensePatternStudio extends HTMLElement {
   connectedCallback() {
     window.addEventListener("keydown", this._onKey);
     window.addEventListener("resize", this._onResize);
+    document.addEventListener("fullscreenchange", this._onFullscreen);
+    window.addEventListener("paste", this._onPaste);
   }
 
   disconnectedCallback() {
     window.removeEventListener("keydown", this._onKey);
     window.removeEventListener("resize", this._onResize);
+    document.removeEventListener("fullscreenchange", this._onFullscreen);
+    window.removeEventListener("paste", this._onPaste);
     if (this._preview) this._stopPreview();
     this._recorder?.close();
+    this._control.destroy();
   }
 
   // -- helpers -------------------------------------------------------------------
@@ -228,6 +324,16 @@ class LovensePatternStudio extends HTMLElement {
     return this._toys.find((toy) => toy.device_id === this._toyId) || null;
   }
 
+  _trackLabel(track) {
+    const [kind, index] = track.split(":");
+    // number the motors once there is more than one: Vibration 1, 2, 3
+    const several =
+      Object.keys(this._draft?.tracks || {}).some((name) => name.startsWith(`${kind}:`)) ||
+      (this._control.map?.outputs || []).filter((output) => output.kind === kind).length > 1;
+    const number = index ? ` ${Number(index) + 1}` : several ? " 1" : "";
+    return `${this._t(`track_${kind}`)}${number}`;
+  }
+
   // -- startup ---------------------------------------------------------------------
 
   async _start() {
@@ -242,6 +348,7 @@ class LovensePatternStudio extends HTMLElement {
       this._fail(err);
     }
     this._renderLibrary();
+    if (this._view === "patterns") this._control.renderLibrary();
   }
 
   async _loadToys() {
@@ -251,12 +358,29 @@ class LovensePatternStudio extends HTMLElement {
       this._fail(err);
       this._toys = [];
     }
+    let changed = false;
     if (!this._toys.some((toy) => toy.device_id === this._toyId)) {
       const connected = this._toys.find((toy) => toy.connected) || this._toys[0];
       this._toyId = connected ? connected.device_id : null;
+      changed = true;
     }
-    this._renderToolbar();
-    this._renderLanes(); // the toy's steps, volume or start level may have changed
+    this._renderToySelect();
+    if (changed || !this._control.map) await this._control.setToy(this._toy());
+    this._renderStatus();
+    this._renderView();
+    this._renderChart(); // the toy's steps, volume or start level may have changed
+  }
+
+  async _setToy(id) {
+    if (id === this._toyId) return;
+    if (this._preview) this._stopPreview();
+    this._recorder?.close();
+    this._toyId = id;
+    await this._control.setToy(this._toy());
+    this._renderStatus();
+    this._renderView();
+    this._updatePlan();
+    this._renderChart();
   }
 
   // -- shell -----------------------------------------------------------------------
@@ -267,25 +391,38 @@ class LovensePatternStudio extends HTMLElement {
       <style>${STYLE}</style>
       <div class="toolbar">
         <span class="menu"></span>
-        <button class="small library-toggle" aria-expanded="false">☰ <span>${escapeHtml(t("library"))}</span></button>
         <span class="title">Pattern Studio</span>
-        <select class="toys small" aria-label="toy"></select>
-        <button class="preview small"></button>
+        <span class="toy-slot"></span>
+        <span class="status"></span>
+        <button class="icon-button fullscreen" title="${escapeHtml(t("fullscreen"))}" aria-label="${escapeHtml(t("fullscreen"))}"></button>
         <button class="panic small" title="${escapeHtml(t("stop_all_hint"))}">■<span class="label"> ${escapeHtml(t("stop_all"))}</span></button>
       </div>
       <div class="body">
-        <main><div class="content"><div class="recorder-slot"></div><div class="editor"></div></div></main>
+        <nav class="modes"><div class="tabs" role="tablist">
+          ${MODES.map(
+            (mode) =>
+              `<button role="tab" data-view="${mode}" aria-selected="${mode === this._view}" class="${mode === this._view ? "on" : ""}">${svgIcon(MODE_ICONS[mode])}<span>${escapeHtml(t(`mode_${mode}`))}</span></button>`
+          ).join("")}
+        </div></nav>
+        <main><div class="content">
+          <div class="view view-control"></div>
+          <div class="view view-create">
+            <div class="create-bar">
+              <button class="small library-toggle" aria-expanded="false">☰ <span class="label">${escapeHtml(t("library"))}</span></button>
+              <button class="small new">+ <span class="label">${escapeHtml(t("new"))}</span></button>
+              <button class="small record-open">● <span class="label">${escapeHtml(t("record"))}</span></button>
+              <button class="small import">⇪ <span class="label">${escapeHtml(t("import"))}</span></button>
+              <button class="small audio">♪ <span class="label">${escapeHtml(t("audio"))}</span></button>
+              <span class="grow"></span>
+              <button class="small preview"></button>
+            </div>
+            <div class="recorder-slot"></div>
+            <div class="editor"></div>
+          </div>
+        </div></main>
         <div class="drawer-backdrop"></div>
         <aside class="drawer">
           <input class="search" type="search" placeholder="${escapeHtml(t("search"))}">
-          <div class="side-actions">
-            <button class="small new">+ ${escapeHtml(t("new"))}</button>
-            <button class="small import">${escapeHtml(t("import"))}</button>
-          </div>
-          <div class="side-actions">
-            <button class="small record-open">● ${escapeHtml(t("record"))}</button>
-            <button class="small audio">${escapeHtml(t("audio"))}</button>
-          </div>
           <div class="list"></div>
         </aside>
       </div>
@@ -294,9 +431,18 @@ class LovensePatternStudio extends HTMLElement {
     menu.hass = this._hass;
     menu.narrow = this._narrow;
     this._menuButton = menu;
-    this.shadowRoot.querySelector(".menu").append(menu);
-
     const root = this.shadowRoot;
+    root.querySelector(".menu").append(menu);
+
+    this._toySelect = createSelect({
+      className: "toy-select small",
+      ariaLabel: "toy",
+      placeholder: t("no_toys"),
+      onChange: (id) => this._setToy(id),
+    });
+    this._toySelect.querySelector(".sel-button").addEventListener("pointerdown", () => this._loadToys());
+    root.querySelector(".toy-slot").append(this._toySelect);
+
     const search = root.querySelector(".search");
     search.addEventListener("input", () => {
       this._search = search.value.trim().toLowerCase();
@@ -307,17 +453,14 @@ class LovensePatternStudio extends HTMLElement {
       if (target) this._select(target.dataset.id);
     });
     root.querySelector(".panic").addEventListener("click", () => this._stopAll());
+    root.querySelector(".fullscreen").addEventListener("click", () => this._toggleFullscreen());
+    root.querySelector(".modes").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-view]");
+      if (button) this._setView(button.dataset.view);
+    });
     root.querySelector(".library-toggle").addEventListener("click", () => this._setDrawer(!this._drawerOpen));
     root.querySelector(".drawer-backdrop").addEventListener("click", () => this._setDrawer(false));
-    this._bindActions(root.querySelector(".drawer"));
-    const toys = root.querySelector(".toys");
-    toys.addEventListener("focus", () => this._loadToys());
-    toys.addEventListener("change", () => {
-      if (this._preview) this._stopPreview();
-      this._toyId = toys.value;
-      this._updatePlan();
-      this._renderLanes();
-    });
+    this._bindActions(root.querySelector(".create-bar"));
     root
       .querySelector(".preview")
       .addEventListener("click", () => (this._preview ? this._stopPreview() : this._startPreview()));
@@ -335,13 +478,17 @@ class LovensePatternStudio extends HTMLElement {
       event.preventDefault();
       this.classList.remove("dragging");
       const file = event.dataTransfer?.files?.[0];
-      if (file) this._importDialog(file);
+      if (file) {
+        this._setView("create");
+        this._importDialog(file);
+      }
     });
 
-    this._renderToolbar();
+    this._renderFullscreen();
+    this._renderToySelect();
     this._renderLibrary();
     this._renderEditor();
-    this._setDrawer(true);
+    this._renderView();
   }
 
   /** New / Import / Record / From audio buttons inside `container`. */
@@ -360,6 +507,39 @@ class LovensePatternStudio extends HTMLElement {
     }
   }
 
+  _setView(view) {
+    if (!MODES.includes(view)) return;
+    if (view !== "create") {
+      this._recorder?.close();
+      this._setDrawer(false);
+    }
+    this._view = view;
+    try {
+      localStorage.setItem(MODE_KEY, view);
+    } catch {
+      /* private mode: the choice lasts this visit */
+    }
+    this.shadowRoot.querySelectorAll(".modes [data-view]").forEach((button) => {
+      button.classList.toggle("on", button.dataset.view === view);
+      button.setAttribute("aria-selected", String(button.dataset.view === view));
+    });
+    this._renderView();
+    if (view === "create") this._renderChart();
+    this.shadowRoot.querySelector("main")?.scrollTo({ top: 0 });
+  }
+
+  _renderView() {
+    const root = this.shadowRoot;
+    const control = root.querySelector(".view-control");
+    const create = root.querySelector(".view-create");
+    if (!control || !create) return;
+    const editing = this._view === "create";
+    control.hidden = editing;
+    create.hidden = !editing;
+    if (editing) this._control.destroy();
+    else this._control.render(control, this._view);
+  }
+
   _setDrawer(open) {
     this._drawerOpen = open;
     const root = this.shadowRoot;
@@ -371,24 +551,64 @@ class LovensePatternStudio extends HTMLElement {
     }
   }
 
-  _renderToolbar() {
-    const select = this.shadowRoot.querySelector(".toys");
-    const button = this.shadowRoot.querySelector(".preview");
+  _renderToySelect() {
+    const select = this._toySelect;
     if (!select) return;
-    if (!this._toys.length) {
-      select.innerHTML = `<option>${escapeHtml(this._t("no_toys"))}</option>`;
-      select.disabled = true;
-    } else {
-      select.disabled = false;
-      select.innerHTML = this._toys
-        .map(
-          (toy) =>
-            `<option value="${escapeHtml(toy.device_id)}" ${toy.device_id === this._toyId ? "selected" : ""}>` +
-            `${escapeHtml(toy.name)}${toy.connected ? "" : ` (${escapeHtml(this._t("offline"))})`}</option>`
-        )
-        .join("");
+    select.setOptions(
+      this._toys.map((toy) => ({
+        value: toy.device_id,
+        label: toy.name,
+        color: toy.connected ? "#5BD08A" : "#9e9e9e",
+        hint: toy.connected ? "" : this._t("offline"),
+      })),
+      this._toyId
+    );
+    select.disabled = !this._toys.length;
+  }
+
+  _renderStatus() {
+    const box = this.shadowRoot.querySelector(".status");
+    if (!box) return;
+    const toy = this._toy();
+    if (!toy) {
+      box.innerHTML = "";
+      return;
     }
-    button.textContent = this._preview ? `■ ${this._t("stop")}` : `▶ ${this._t("preview")}`;
+    const states = this._hass?.states || {};
+    const entities = this._control.map?.entities || {};
+    const connectedState = states[entities.connected]?.state;
+    const connected = connectedState ? connectedState === "on" : toy.connected;
+    const battery = Number(states[entities.battery]?.state);
+    const hasBattery = Number.isFinite(battery);
+    box.classList.toggle("on", connected);
+    box.classList.toggle("low", hasBattery && battery <= 20);
+    box.title = this._t(connected ? "connected" : "disconnected");
+    box.innerHTML = `<span class="led"></span><span class="status-text">${escapeHtml(this._t(connected ? "connected" : "disconnected"))}</span>${
+      hasBattery ? `<span class="battery"><span class="battery-icon"><i style="width:${clamp(battery, 0, 100) * 0.13}px"></i></span>${Math.round(battery)}%</span>` : ""
+    }`;
+  }
+
+  _toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else this.requestFullscreen?.({ navigationUI: "hide" })?.catch?.((err) => this._fail(err));
+  }
+
+  _renderFullscreen() {
+    const button = this.shadowRoot.querySelector(".fullscreen");
+    if (!button) return;
+    const supported = !!(this.requestFullscreen && document.fullscreenEnabled !== false);
+    const active = document.fullscreenElement === this;
+    button.hidden = !supported;
+    button.innerHTML = svgIcon(active ? EXIT_FULLSCREEN_ICON : FULLSCREEN_ICON);
+    this.classList.toggle("fullscreen", active);
+  }
+
+  _renderPreviewButton() {
+    const button = this.shadowRoot.querySelector(".preview");
+    if (!button) return;
+    button.innerHTML = this._preview
+      ? `■ <span class="label">${escapeHtml(this._t("stop"))}</span>`
+      : `▶ <span class="label">${escapeHtml(this._t("preview"))}</span>`;
     button.classList.toggle("active", !!this._preview);
     button.disabled = !this._draft || !this._toyId;
   }
@@ -423,7 +643,7 @@ class LovensePatternStudio extends HTMLElement {
     const editor = this.shadowRoot.querySelector(".editor");
     if (!this._draft) {
       const wave = "M8 52 C 30 52, 34 14, 58 14 S 88 80, 112 80 S 150 30, 172 40";
-      editor.innerHTML = `<div class="empty">
+      editor.innerHTML = `<div class="empty card">
         <svg viewBox="0 0 180 90" aria-hidden="true">
           <defs><linearGradient id="empty-gradient" x1="0" x2="1"><stop offset="0" stop-color="${CATEGORY_COLORS.user}"/><stop offset="1" stop-color="#D4537E"/></linearGradient></defs>
           <path class="wave-bg" d="${wave}" fill="none" stroke-width="6" stroke-linecap="round"/>
@@ -431,19 +651,18 @@ class LovensePatternStudio extends HTMLElement {
         </svg>
         ${escapeHtml(t("empty"))}
         <div class="empty-actions">
-          <button class="open-library primary">☰ ${escapeHtml(t("library"))}</button>
-          <button class="new">+ ${escapeHtml(t("new"))}</button>
+          <button class="new primary">+ ${escapeHtml(t("new"))}</button>
           <button class="record-open">● ${escapeHtml(t("record"))}</button>
+          <button class="open-library">☰ ${escapeHtml(t("library"))}</button>
           <button class="import">${escapeHtml(t("import"))}</button>
           <button class="audio">${escapeHtml(t("audio"))}</button>
         </div></div>`;
       editor.querySelector(".open-library").addEventListener("click", () => this._setDrawer(true));
       this._bindActions(editor);
-      this._renderToolbar();
+      this._renderPreviewButton();
       return;
     }
     const editable = this._editable;
-    const missing = TRACK_TYPES.filter((kind) => !(kind in this._draft.tracks));
     const lengthS = round(duration(this._draft) / 1000, 2);
     editor.innerHTML = `
       ${editable ? "" : `<div class="notice">${escapeHtml(t("read_only"))}</div>`}
@@ -472,16 +691,10 @@ class LovensePatternStudio extends HTMLElement {
           <span class="grow"></span>
           <button class="small zoom-out" aria-label="${escapeHtml(t("zoom_out"))}">−</button>
           <button class="small zoom-in" aria-label="${escapeHtml(t("zoom_in"))}">+</button>
-          ${
-            editable && missing.length
-              ? `<select class="small add-track"><option value="">${escapeHtml(t("add_track"))}</option>${missing
-                  .map((kind) => `<option value="${kind}">${escapeHtml(t(`track_${kind}`))}</option>`)
-                  .join("")}</select>`
-              : ""
-          }
         </div>
         <div class="hint">${escapeHtml(editable ? t(this._mode === "draw" ? "hint_draw" : "hint_points") : "")}</div>
         <div class="plan"></div>
+        <div class="legend"></div>
         <div class="lanes"></div>
       </div>
       <div class="card props"></div>`;
@@ -508,7 +721,7 @@ class LovensePatternStudio extends HTMLElement {
       setLength(this._draft, seconds * 1000, stretch);
       this._selected = null;
       this._changed();
-      this._renderLanes();
+      this._renderChart();
       this._renderProps();
     });
     editor.querySelectorAll(".mode").forEach((button) =>
@@ -518,21 +731,72 @@ class LovensePatternStudio extends HTMLElement {
         this._renderEditor();
       })
     );
-    on(".add-track", "change", (event) => {
-      const kind = event.target.value;
-      if (!kind) return;
-      const end = duration(this._draft);
-      const level = isSigned(kind) ? 0 : 0.5;
-      this._draft.tracks[kind] = [
-        { t: 0, v: level, i: "linear" },
-        { t: end, v: level, i: "linear" },
-      ];
-      this._changed();
-      this._renderEditor();
+    editor.querySelector(".legend").addEventListener("click", (event) => {
+      const remove = event.target.closest(".remove");
+      const chip = event.target.closest(".legend-chip");
+      if (remove && chip) {
+        event.stopPropagation();
+        this._removeTrack(chip.dataset.track);
+      } else if (chip) {
+        this._setActiveTrack(chip.dataset.track);
+      }
     });
-    this._renderLanes();
+    this._renderChart();
     this._renderProps();
-    this._renderToolbar();
+    this._renderPreviewButton();
+    this._updatePlan();
+  }
+
+  /** Track order on the chart and in the legend. */
+  _tracks() {
+    return Object.keys(this._draft?.tracks || {}).sort(
+      (a, b) => TRACK_TYPES.indexOf(kindOf(a)) - TRACK_TYPES.indexOf(kindOf(b)) || a.localeCompare(b)
+    );
+  }
+
+  /** Tracks one could add: every kind, plus the chosen toy's extra motors. */
+  _addableTracks() {
+    const names = [...TRACK_TYPES];
+    for (const output of this._control.map?.outputs || []) {
+      if (output.index) names.push(`${output.kind}:${output.index}`);
+    }
+    const toyTracks = new Set((this._control.map?.outputs || []).map((o) => (o.index ? `${o.kind}:${o.index}` : o.kind)));
+    return names
+      .filter((name, i) => names.indexOf(name) === i && !(name in this._draft.tracks))
+      .map((name) => ({ name, onToy: toyTracks.has(name) }));
+  }
+
+  _setActiveTrack(track) {
+    if (!this._draft?.tracks[track] || track === this._activeTrack) return;
+    this._activeTrack = track;
+    this._selected = null;
+    this._renderChart();
+    this._renderProps();
+  }
+
+  _addTrack(track) {
+    const end = duration(this._draft);
+    const level = isSigned(track) ? 0 : 0.5;
+    this._draft.tracks[track] = [
+      { t: 0, v: level, i: "linear" },
+      { t: end, v: level, i: "linear" },
+    ];
+    this._activeTrack = track;
+    this._selected = null;
+    this._changed();
+    this._renderChart();
+    this._renderProps();
+    this._updatePlan();
+  }
+
+  _removeTrack(track) {
+    if (!this._draft?.tracks[track] || Object.keys(this._draft.tracks).length <= 1) return;
+    delete this._draft.tracks[track];
+    if (this._selected?.track === track) this._selected = null;
+    if (this._activeTrack === track) this._activeTrack = null;
+    this._changed();
+    this._renderChart();
+    this._renderProps();
     this._updatePlan();
   }
 
@@ -552,11 +816,6 @@ class LovensePatternStudio extends HTMLElement {
         return Math.max(1, Math.round((start + (1 - start) * share) * levels));
       },
     };
-  }
-
-  _trackLabel(track) {
-    const index = track.includes(":") ? ` ${Number(track.split(":")[1]) + 1}` : "";
-    return `${this._t(`track_${kindOf(track)}`)}${index}`;
   }
 
   /** Show how the draft's tracks land on the chosen toy (channels.py). */
@@ -597,114 +856,181 @@ class LovensePatternStudio extends HTMLElement {
     target.innerHTML = chips.length ? `<span>${escapeHtml(t("plan_on", { toy: toy.name }))}</span>${chips.join("")}` : "";
   }
 
-  _laneWidth() {
-    // the whole pattern fits at zoom 1; zooming widens the lanes (scrolls)
+  // -- the chart: every track on one grid ------------------------------------------
+
+  _chartHeight() {
+    return window.matchMedia?.(NARROW).matches ? 220 : 300;
+  }
+
+  _chartWidth() {
+    // the whole pattern fits at zoom 1; zooming widens the chart (scrolls)
     const lanes = this.shadowRoot.querySelector(".lanes");
     const visible = Math.max(280, (lanes?.clientWidth || 600) - 2);
     return Math.round(visible * this._zoom);
   }
 
-  _renderLanes() {
-    const container = this.shadowRoot.querySelector(".lanes");
-    if (!container || !this._draft) return;
-    const width = this._laneWidth();
-    const viewMs = Math.max(5000, duration(this._draft) * 1.1);
-    this._geometry = { width, viewMs };
+  _renderLegend() {
+    const legend = this.shadowRoot.querySelector(".legend");
+    if (!legend || !this._draft) return;
     const editable = this._editable;
-    const tracks = Object.keys(this._draft.tracks).sort(
-      (a, b) => TRACK_TYPES.indexOf(kindOf(a)) - TRACK_TYPES.indexOf(kindOf(b)) || a.localeCompare(b)
-    );
-    container.innerHTML = tracks
-      .map((track) => {
-        const removable = editable && tracks.length > 1;
-        return `
-        <div class="lane-head">
-          <span class="dot" style="background:${trackColor(track)}"></span>
-          <strong>${escapeHtml(this._trackLabel(track))}</strong>
-          <span class="grow">${this._draft.tracks[track].length}${
-            this._steps(track) ? ` · <span class="steps-note">${escapeHtml(this._t("steps_note", { toy: this._toy().name, steps: this._steps(track).levels }))}</span>` : ""
-          }</span>
-          ${removable ? `<button class="small remove-track" data-track="${escapeHtml(track)}">${escapeHtml(this._t("remove_track"))}</button>` : ""}
-        </div>
-        <svg class="lane ${editable ? this._mode : "readonly"}" data-track="${escapeHtml(track)}" width="${width}" height="${LANE_HEIGHT}" viewBox="0 0 ${width} ${LANE_HEIGHT}">
-          ${this._laneSvg(track, width, viewMs)}
-        </svg>`;
-      })
-      .join("");
-    container.querySelectorAll(".remove-track").forEach((button) =>
-      button.addEventListener("click", () => {
-        delete this._draft.tracks[button.dataset.track];
-        if (this._selected?.track === button.dataset.track) this._selected = null;
-        this._changed();
-        this._renderEditor();
-      })
-    );
-    container.querySelectorAll("svg.lane").forEach((svg) => this._bindLane(svg));
+    const tracks = this._tracks();
+    const active = this._activeTrack;
+    const steps = this._steps(active);
+    legend.innerHTML =
+      tracks
+        .map(
+          (track) =>
+            `<button class="legend-chip ${track === active ? "active" : ""}" data-track="${escapeHtml(track)}" style="--c:${trackColor(track)}" aria-pressed="${track === active}">
+              <span class="dot"></span>${escapeHtml(this._trackLabel(track))}<span class="count">${this._draft.tracks[track].length}</span>
+              ${editable && track === active && tracks.length > 1 ? `<span class="remove" role="button" title="${escapeHtml(this._t("remove_track"))}" aria-label="${escapeHtml(this._t("remove_track"))}">×</span>` : ""}
+            </button>`
+        )
+        .join("") + (steps ? `<span class="steps-note">${escapeHtml(this._t("steps_note", { toy: this._toy().name, steps: steps.levels }))}</span>` : "");
+    const addable = editable ? this._addableTracks() : [];
+    if (addable.length) {
+      const select = createSelect({
+        className: "add-track small",
+        placeholder: `+ ${this._t("add_track")}`,
+        ariaLabel: this._t("add_track"),
+        options: addable.map(({ name, onToy }) => ({
+          value: name,
+          label: this._trackLabel(name),
+          color: trackColor(name),
+          hint: onToy ? "" : this._t("plan_not_on_toy"),
+        })),
+        onChange: (track) => this._addTrack(track),
+      });
+      legend.append(select);
+    }
+  }
+
+  _renderChart() {
+    const container = this.shadowRoot.querySelector(".lanes");
+    if (!container || !this._draft || this._view !== "create") return;
+    if (!this._draft.tracks[this._activeTrack]) this._activeTrack = this._tracks()[0] || null;
+    this._renderLegend();
+    const width = this._chartWidth();
+    const height = this._chartHeight();
+    const viewMs = Math.max(5000, duration(this._draft) * 1.1);
+    this._geometry = { width, height, viewMs };
+    const editable = this._editable;
+    container.innerHTML = `<svg class="chart ${editable ? this._mode : "readonly"}" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${this._chartSvg()}</svg>`;
+    this._bindChart(container.querySelector("svg.chart"));
     const input = this.shadowRoot.querySelector(".length-input");
     if (input && this.shadowRoot.activeElement !== input) input.value = round(duration(this._draft) / 1000, 2);
     this._drawCursor();
   }
 
-  _y(track, value) {
-    const norm = isSigned(track) ? (value + 1) / 2 : value;
-    return LANE_PAD + (1 - norm) * (LANE_HEIGHT - 2 * LANE_PAD);
+  _redrawChart(stroke = null) {
+    const svg = this.shadowRoot.querySelector("svg.chart");
+    if (!svg || !this._geometry) return;
+    svg.innerHTML = this._chartSvg(stroke);
+    const input = this.shadowRoot.querySelector(".length-input");
+    if (input) input.value = round(duration(this._draft) / 1000, 2);
+    this.shadowRoot.querySelectorAll(".legend-chip .count").forEach((count) => {
+      const track = count.closest(".legend-chip").dataset.track;
+      count.textContent = this._draft.tracks[track]?.length ?? "";
+    });
+    this._drawCursor();
   }
 
-  _laneSvg(track, width, viewMs, stroke = null) {
+  _y(track, value) {
+    const height = this._geometry?.height || this._chartHeight();
+    const norm = isSigned(track) ? (value + 1) / 2 : value;
+    return CHART_PAD + (1 - norm) * (height - 2 * CHART_PAD - 14);
+  }
+
+  _curvePath(track, last) {
+    const { width, viewMs } = this._geometry;
     const frames = this._draft.tracks[track];
-    const color = trackColor(track);
-    const x = (time) => (time / viewMs) * width;
-    const seconds = this._t("seconds");
-    let grid = "";
-    const step = viewMs > 600000 ? 60000 : viewMs > 120000 ? 10000 : viewMs > 20000 ? 5000 : 1000;
-    for (let time = 0; time <= viewMs; time += step) {
-      grid += `<line class="grid" x1="${x(time)}" y1="0" x2="${x(time)}" y2="${LANE_HEIGHT}"/>`;
-      const label = time >= 60000 ? `${Math.floor(time / 60000)}:${String((time % 60000) / 1000).padStart(2, "0")}` : `${time / 1000} ${seconds}`;
-      grid += `<text class="label" x="${x(time) + 3}" y="${LANE_HEIGHT - 3}">${label}</text>`;
-    }
-    const zero = this._y(track, 0);
-    const mid = isSigned(track) ? `<line class="midline" x1="0" y1="${zero}" x2="${width}" y2="${zero}"/>` : "";
-    const end = frames.length ? frames[frames.length - 1].t : 0;
     let path = "";
-    const last = Math.min(width, x(end));
     for (let px = 0; px <= last; px += 2) {
       path += `${px ? "L" : "M"}${px.toFixed(1)} ${this._y(track, sample(frames, (px / width) * viewMs)).toFixed(1)} `;
     }
-    const gradient = `fill-${track.replace(/[^a-z0-9]/gi, "-")}`;
-    const defs = `<defs><linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".42"/><stop offset="1" stop-color="${color}" stop-opacity=".03"/></linearGradient></defs>`;
-    const area = path ? `<path class="area" fill="url(#${gradient})" d="${path} L${last.toFixed(1)} ${zero} L0 ${zero} Z"/>` : "";
-    // with many keyframes (recordings) only the selected point is drawn as a handle
-    const many = frames.length > 400 && this._zoom < 8;
-    const points = frames
-      .map((frame, index) => {
-        const selected = this._selected?.frame === frame;
-        if (many && !selected) return "";
-        return `<circle class="point ${selected ? "selected" : ""}" fill="${color}" data-index="${index}" cx="${x(frame.t)}" cy="${this._y(track, frame.v)}" r="6"/>`;
+    return path;
+  }
+
+  _chartSvg(stroke = null) {
+    const { width, height, viewMs } = this._geometry;
+    const x = (time) => (time / viewMs) * width;
+    const seconds = this._t("seconds");
+    const tracks = this._tracks();
+    const active = this._activeTrack;
+    let grid = "";
+    const step = viewMs > 1800000 ? 300000 : viewMs > 600000 ? 60000 : viewMs > 120000 ? 10000 : viewMs > 20000 ? 5000 : 1000;
+    for (let time = 0; time <= viewMs; time += step) {
+      grid += `<line class="grid" x1="${x(time)}" y1="0" x2="${x(time)}" y2="${height}"/>`;
+      const label = time >= 60000 ? `${Math.floor(time / 60000)}:${String((time % 60000) / 1000).padStart(2, "0")}` : `${time / 1000} ${seconds}`;
+      grid += `<text class="label" x="${x(time) + 3}" y="${height - 4}">${label}</text>`;
+    }
+    // level guides: 25/50/75 % for the ordinary tracks
+    for (const level of [0.25, 0.5, 0.75]) {
+      const y = this._y("vibrate", level);
+      grid += `<line class="grid level" x1="0" y1="${y}" x2="${width}" y2="${y}"/>`;
+    }
+    const activeSigned = active && isSigned(active);
+    const zeroY = active ? this._y(active, 0) : this._y("vibrate", 0);
+    const mid = activeSigned ? `<line class="midline" x1="0" y1="${zeroY}" x2="${width}" y2="${zeroY}"/>` : "";
+    const ends = Object.fromEntries(tracks.map((track) => {
+      const frames = this._draft.tracks[track];
+      return [track, Math.min(width, x(frames.length ? frames[frames.length - 1].t : 0))];
+    }));
+    // the other tracks: thin and calm, behind; a wide invisible stroke picks them
+    const ghosts = tracks
+      .filter((track) => track !== active)
+      .map((track) => {
+        const d = this._curvePath(track, ends[track]);
+        return `<path class="hit" data-track="${escapeHtml(track)}" d="${d}"/><path class="curve ghost" stroke="${trackColor(track)}" d="${d}"/>`;
       })
       .join("");
-    // coarse outputs (the Max's air pump has 3 steps): show what the toy gets
-    const steps = this._steps(track);
-    let staircase = "";
-    if (steps) {
-      let d = "";
-      for (let level = 1; level < steps.levels; level++) {
-        const y = this._y(track, level / steps.levels).toFixed(1);
-        staircase += `<line class="step-guide" x1="0" y1="${y}" x2="${width}" y2="${y}"/>`;
+    let front = "";
+    if (active) {
+      const color = trackColor(active);
+      const frames = this._draft.tracks[active];
+      const last = ends[active];
+      const path = this._curvePath(active, last);
+      const gradient = `fill-${active.replace(/[^a-z0-9]/gi, "-")}`;
+      const defs = `<defs><linearGradient id="${gradient}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".38"/><stop offset="1" stop-color="${color}" stop-opacity=".03"/></linearGradient></defs>`;
+      const area = path ? `<path class="area" fill="url(#${gradient})" d="${path} L${last.toFixed(1)} ${zeroY} L0 ${zeroY} Z"/>` : "";
+      // coarse outputs (the Max's air pump has 3 steps): show what the toy gets
+      const steps = this._steps(active);
+      let staircase = "";
+      if (steps) {
+        let d = "";
+        for (let level = 1; level < steps.levels; level++) {
+          const y = this._y(active, level / steps.levels).toFixed(1);
+          staircase += `<line class="step-guide" x1="0" y1="${y}" x2="${width}" y2="${y}"/>`;
+        }
+        let previous = null;
+        for (let px = 0; px <= last; px += 2) {
+          const out = steps.quantize(sample(frames, (px / width) * viewMs));
+          const y = this._y(active, out / steps.levels).toFixed(1);
+          d += previous === null ? `M${px} ${y}` : previous !== y ? ` L${px} ${previous} L${px} ${y}` : "";
+          previous = y;
+        }
+        if (previous !== null) d += ` L${last.toFixed(1)} ${previous}`;
+        staircase += `<path class="staircase" stroke="${color}" d="${d}"/>`;
       }
-      let previous = null;
-      for (let px = 0; px <= last; px += 2) {
-        const out = steps.quantize(sample(frames, (px / width) * viewMs));
-        const y = this._y(track, out / steps.levels).toFixed(1);
-        d += previous === null ? `M${px} ${y}` : previous !== y ? ` L${px} ${previous} L${px} ${y}` : "";
-        previous = y;
-      }
-      if (previous !== null) d += ` L${last.toFixed(1)} ${previous}`;
-      staircase += `<path class="staircase" stroke="${color}" d="${d}"/>`;
+      // with many keyframes (recordings, the pack) only the selected point is a handle
+      const many = frames.length > 400 && this._zoom < 8;
+      const points = this._editable
+        ? frames
+            .map((frame, index) => {
+              const selected = this._selected?.frame === frame;
+              if (many && !selected) return "";
+              return `<circle class="point ${selected ? "selected" : ""}" fill="${color}" data-index="${index}" cx="${x(frame.t)}" cy="${this._y(active, frame.v)}" r="6"/>`;
+            })
+            .join("")
+        : "";
+      const strokePath = stroke?.length
+        ? `<path class="stroke" stroke="${color}" d="${stroke.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${this._y(active, p.v).toFixed(1)}`).join(" ")}"/>`
+        : "";
+      front = `${defs}${area}${staircase}<path class="curve" stroke="${color}" d="${path}"/>${points}${strokePath}`;
     }
-    const strokePath = stroke?.length
-      ? `<path class="stroke" stroke="${color}" d="${stroke.map((p, i) => `${i ? "L" : "M"}${x(p.t).toFixed(1)} ${this._y(track, p.v).toFixed(1)}`).join(" ")}"/>`
-      : "";
-    return `${defs}${grid}${mid}${area}${staircase}<path class="curve" stroke="${color}" d="${path}"/>${points}${strokePath}<line class="cursor" x1="-10" y1="0" x2="-10" y2="${LANE_HEIGHT}"/><circle class="cursor-dot" cx="-20" cy="-20" r="5"/>`;
+    const dots = tracks
+      .map((track) => `<circle class="cursor-dot" data-track="${escapeHtml(track)}" stroke="${trackColor(track)}" cx="-20" cy="-20" r="${track === active ? 6 : 4.5}"/>`)
+      .join("");
+    return `${grid}${mid}${ghosts}${front}<line class="cursor" x1="-10" y1="0" x2="-10" y2="${height}"/>${dots}`;
   }
 
   _renderProps() {
@@ -722,51 +1048,62 @@ class LovensePatternStudio extends HTMLElement {
     props.style.borderLeft = `3px solid ${trackColor(track)}`;
     props.innerHTML = `
       <div class="row" style="margin:0">
-        <strong>${escapeHtml(t("point"))} · ${escapeHtml(t(`track_${kindOf(track)}`))}</strong>
+        <strong>${escapeHtml(t("point"))} · ${escapeHtml(this._trackLabel(track))}</strong>
         <label>${escapeHtml(t("time"))} <input class="p-time" type="number" min="0" step="0.05" style="width:100px" value="${(frame.t / 1000).toFixed(2)}"></label>
         <label>${escapeHtml(t("value"))} <input class="p-value" type="number" min="${low}" max="100" step="1" style="width:80px" value="${Math.round(frame.v * 100)}"></label>
-        <select class="p-interp">${INTERPOLATIONS.map(
-          (interp) => `<option value="${interp}" ${frame.i === interp ? "selected" : ""}>${escapeHtml(t(`interp_${interp}`))}</option>`
-        ).join("")}</select>
+        <span class="segmented p-interp">${INTERPOLATIONS.map(
+          (interp) => `<button class="small ${frame.i === interp ? "on" : ""}" data-interp="${interp}">${escapeHtml(t(`interp_${interp}`))}</button>`
+        ).join("")}</span>
         <button class="p-delete">${escapeHtml(t("delete"))}</button>
       </div>`;
     props.querySelector(".p-time").addEventListener("change", (event) => {
       frame.t = clamp(Math.round((Number(event.target.value) * 1000) / GRID_MS) * GRID_MS, 0, MAX_DURATION_MS);
       this._sortTrack(track);
       this._changed();
-      this._renderLanes();
+      this._renderChart();
     });
     props.querySelector(".p-value").addEventListener("change", (event) => {
       frame.v = clamp(Number(event.target.value) / 100, low / 100, 1);
       this._changed();
-      this._redrawLane(track);
+      this._redrawChart();
     });
-    props.querySelector(".p-interp").addEventListener("change", (event) => {
-      frame.i = event.target.value;
+    props.querySelector(".p-interp").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-interp]");
+      if (!button) return;
+      frame.i = button.dataset.interp;
+      props.querySelectorAll("[data-interp]").forEach((b) => b.classList.toggle("on", b === button));
       this._changed();
-      this._redrawLane(track);
+      this._redrawChart();
     });
     props.querySelector(".p-delete").addEventListener("click", () => this._deleteSelected());
   }
 
-  // -- lane interaction --------------------------------------------------------------
+  // -- chart interaction --------------------------------------------------------------
 
   _pointerToValue(svg, track, event) {
     const rect = svg.getBoundingClientRect();
-    const { width, viewMs } = this._geometry;
+    const { width, height, viewMs } = this._geometry;
     const px = ((event.clientX - rect.left) / rect.width) * width;
-    const py = ((event.clientY - rect.top) / rect.height) * LANE_HEIGHT;
+    const py = ((event.clientY - rect.top) / rect.height) * height;
     const time = clamp(Math.round(((px / width) * viewMs) / GRID_MS) * GRID_MS, 0, MAX_DURATION_MS);
-    const norm = clamp(1 - (py - LANE_PAD) / (LANE_HEIGHT - 2 * LANE_PAD), 0, 1);
+    const norm = clamp(1 - (py - CHART_PAD) / (height - 2 * CHART_PAD - 14), 0, 1);
     const value = isSigned(track) ? norm * 2 - 1 : norm;
     return { time, value: Math.round(value * 100) / 100 };
   }
 
-  _bindLane(svg) {
-    const track = svg.dataset.track;
-    if (!this._editable) return;
+  _bindChart(svg) {
+    if (!svg) return;
     svg.addEventListener("pointerdown", (event) => {
       if (event.button !== 0) return;
+      // a tap on another curve brings that track to the front
+      const hit = event.target.closest("path.hit");
+      if (hit) {
+        event.preventDefault();
+        this._setActiveTrack(hit.dataset.track);
+        return;
+      }
+      const track = this._activeTrack;
+      if (!this._editable || !track) return;
       svg.setPointerCapture(event.pointerId);
       event.preventDefault();
       if (this._mode === "draw") {
@@ -789,25 +1126,25 @@ class LovensePatternStudio extends HTMLElement {
       this._selected = { track, frame };
       this._drag = { track, frame, pointerId: event.pointerId, moved: !circle };
       this._renderProps();
-      this._redrawLane(track);
+      this._redrawChart();
     });
     svg.addEventListener("pointermove", (event) => {
       const drag = this._drag;
       if (!drag || drag.pointerId !== event.pointerId) return;
-      const { time, value } = this._pointerToValue(svg, track, event);
+      const { time, value } = this._pointerToValue(svg, drag.track, event);
       if (drag.stroke) {
         const lastPoint = drag.stroke[drag.stroke.length - 1];
         if (lastPoint.t === time && lastPoint.v === value) return;
         drag.stroke.push({ t: time, v: value });
-        svg.innerHTML = this._laneSvg(track, this._geometry.width, this._geometry.viewMs, drag.stroke);
+        this._redrawChart(drag.stroke);
         return;
       }
       if (time === drag.frame.t && value === drag.frame.v) return;
       drag.frame.t = time;
       drag.frame.v = value;
       drag.moved = true;
-      this._sortTrack(track);
-      this._redrawLane(track);
+      this._sortTrack(drag.track);
+      this._redrawChart();
       this._changed();
     });
     const end = (event) => {
@@ -819,13 +1156,13 @@ class LovensePatternStudio extends HTMLElement {
           // keep one value per time step (the last), then simplify
           const byTime = new Map(drag.stroke.map((point) => [point.t, point.v]));
           const stroke = [...byTime].map(([time, value]) => ({ t: time, v: value }));
-          this._draft.tracks[track] = applyStroke(this._draft.tracks[track], stroke);
+          this._draft.tracks[drag.track] = applyStroke(this._draft.tracks[drag.track], stroke);
           this._changed();
         }
-        this._renderLanes();
+        this._renderChart();
         return;
       }
-      this._renderLanes();
+      this._renderChart();
       this._renderProps();
       if (drag.moved) this._changed();
     };
@@ -834,19 +1171,10 @@ class LovensePatternStudio extends HTMLElement {
     svg.addEventListener("dblclick", (event) => {
       if (this._mode !== "points") return;
       const circle = event.target.closest("circle.point");
-      if (!circle) return;
-      this._selected = { track, frame: this._draft.tracks[track][Number(circle.dataset.index)] };
+      if (!circle || !this._activeTrack) return;
+      this._selected = { track: this._activeTrack, frame: this._draft.tracks[this._activeTrack][Number(circle.dataset.index)] };
       this._deleteSelected();
     });
-  }
-
-  _redrawLane(track) {
-    const svg = [...this.shadowRoot.querySelectorAll("svg.lane")].find((lane) => lane.dataset.track === track);
-    if (!svg) return;
-    svg.innerHTML = this._laneSvg(track, this._geometry.width, this._geometry.viewMs);
-    const input = this.shadowRoot.querySelector(".length-input");
-    if (input) input.value = round(duration(this._draft) / 1000, 2);
-    this._drawCursor();
   }
 
   _sortTrack(track) {
@@ -861,7 +1189,7 @@ class LovensePatternStudio extends HTMLElement {
     frames.splice(frames.indexOf(selected.frame), 1);
     this._selected = null;
     this._changed();
-    this._renderLanes();
+    this._renderChart();
     this._renderProps();
   }
 
@@ -871,10 +1199,10 @@ class LovensePatternStudio extends HTMLElement {
       this._setDrawer(false);
       return;
     }
-    if (!this._selected || !this._editable) return;
+    if (this._view !== "create" || !this._selected || !this._editable) return;
     if (this.shadowRoot.querySelector(".dialog-backdrop")) return;
     const path = event.composedPath();
-    if (path.some((node) => node instanceof HTMLInputElement || node instanceof HTMLSelectElement || node instanceof HTMLTextAreaElement)) return;
+    if (path.some((node) => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement || node.classList?.contains("sel") || node.classList?.contains("sel-pop"))) return;
     const { frame, track } = this._selected;
     const low = isSigned(track) ? -1 : 0;
     let handled = true;
@@ -889,14 +1217,25 @@ class LovensePatternStudio extends HTMLElement {
     if (this._draft.tracks[track]) {
       this._sortTrack(track);
       this._changed();
-      this._renderLanes();
+      this._renderChart();
       this._renderProps();
     }
   }
 
+  /** Ctrl+V of a share code (or a Lovense pattern) anywhere on the panel opens it. */
+  _handlePaste(event) {
+    if (!this.isConnected || this.shadowRoot.querySelector(".dialog-backdrop")) return;
+    if (event.composedPath().some((node) => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)) return;
+    const text = event.clipboardData?.getData("text")?.trim() || "";
+    if (!/^(LWP1:|V:\d+;)/.test(text)) return;
+    event.preventDefault();
+    this._setView("create");
+    this._importDialog(null, text);
+  }
+
   _setZoom(zoom) {
     this._zoom = clamp(zoom, 1, 200);
-    this._renderLanes();
+    this._renderChart();
   }
 
   // -- library actions -----------------------------------------------------------------
@@ -919,6 +1258,7 @@ class LovensePatternStudio extends HTMLElement {
     this._draft = draft;
     this._dirty = dirty;
     this._selected = null;
+    this._activeTrack = null;
     this._zoom = 1;
     this._renderLibrary();
     this._renderEditor();
@@ -935,6 +1275,12 @@ class LovensePatternStudio extends HTMLElement {
     } catch (err) {
       this._fail(err);
     }
+  }
+
+  /** "Edit" in the player's library: open the pattern in Create. */
+  async _editFromPlayer(id) {
+    this._setView("create");
+    await this._select(id);
   }
 
   async _newPattern() {
@@ -1021,11 +1367,17 @@ class LovensePatternStudio extends HTMLElement {
     if (this._recorder || !(await this._confirmDiscard())) return;
     if (this._preview) this._stopPreview();
     const slot = this.shadowRoot.querySelector(".recorder-slot");
+    slot.scrollIntoView?.({ block: "start", behavior: "smooth" });
     this._recorder = new Recorder(slot, {
       t: this._t,
       ws: (type, data) => this._ws(type, data),
       deviceId: () => (this._toy()?.connected ? this._toyId : null),
-      secondKind: () => (this._toy()?.tracks || []).find((kind) => kind !== "vibrate") || null,
+      // one column per output of the toy: its own power, its own track
+      channels: () =>
+        (this._control.map?.outputs || []).map((output) => {
+          const track = output.index ? `${output.kind}:${output.index}` : output.kind;
+          return { track, label: this._trackLabel(track) };
+        }),
       onError: (err) => this._fail(err),
       onClose: () => {
         this._recorder = null;
@@ -1051,12 +1403,14 @@ class LovensePatternStudio extends HTMLElement {
 
   // -- import -------------------------------------------------------------------------------
 
-  async _importDialog(file = null) {
+  async _importDialog(file = null, text = "") {
     const t = this._t;
     let chosen = file;
     const content = `
       <input type="file" class="file-input" accept="${IMPORT_ACCEPT}" hidden>
       <div class="dropzone ${chosen ? "has-file" : ""}">${escapeHtml(chosen ? chosen.name : t("import_drop"))}</div>
+      <label class="field">${escapeHtml(t("import_paste"))}</label>
+      <textarea class="paste" spellcheck="false" placeholder="LWP1:…">${escapeHtml(text)}</textarea>
       ${
         this._isAdmin
           ? `<label class="field">${escapeHtml(t("import_url"))}</label><input class="url" type="url" placeholder="https://…">`
@@ -1064,8 +1418,16 @@ class LovensePatternStudio extends HTMLElement {
       }
       <label class="field">${escapeHtml(t("name"))}</label><input class="import-name">
       <label class="field">${escapeHtml(t("import_mode"))}</label>
-      <select class="import-mode"><option value="speed">${escapeHtml(t("mode_speed"))}</option><option value="position">${escapeHtml(t("mode_position"))}</option></select>`;
+      <div class="import-mode-slot"></div>`;
     let imported = null;
+    const modeSelect = createSelect({
+      ariaLabel: t("import_mode"),
+      value: "speed",
+      options: [
+        { value: "speed", label: t("mode_speed") },
+        { value: "position", label: t("mode_position") },
+      ],
+    });
     const { action } = await openDialog(this.shadowRoot, {
       title: t("import_title"),
       content,
@@ -1074,6 +1436,7 @@ class LovensePatternStudio extends HTMLElement {
         { id: "import", label: t("import_button"), kind: "primary" },
       ],
       onOpen: (dialog) => {
+        dialog.querySelector(".import-mode-slot").append(modeSelect);
         const input = dialog.querySelector(".file-input");
         const zone = dialog.querySelector(".dropzone");
         zone.addEventListener("click", () => input.click());
@@ -1093,8 +1456,9 @@ class LovensePatternStudio extends HTMLElement {
       },
       validate: async (dialog) => {
         const url = dialog.querySelector(".url")?.value.trim();
+        const pasted = dialog.querySelector(".paste").value.trim();
         const name = dialog.querySelector(".import-name").value.trim() || undefined;
-        const mode = dialog.querySelector(".import-mode").value;
+        const mode = modeSelect.value;
         try {
           if (chosen) {
             imported = await this._ws("patterns/import", {
@@ -1103,6 +1467,8 @@ class LovensePatternStudio extends HTMLElement {
               name,
               funscript_mode: mode,
             });
+          } else if (pasted) {
+            imported = await this._ws("patterns/import", { content: pasted, name, funscript_mode: mode });
           } else if (url) {
             imported = await this._ws("patterns/fetch", { url, name, funscript_mode: mode });
           } else {
@@ -1137,9 +1503,7 @@ class LovensePatternStudio extends HTMLElement {
       <input type="file" class="audio-input" accept="audio/*" hidden>
       <div class="dropzone">${escapeHtml(t("audio_file"))}</div>
       <label class="field">${escapeHtml(t("audio_track"))}</label>
-      <select class="audio-track">${TRACK_TYPES.filter((kind) => !isSigned(kind))
-        .map((kind) => `<option value="${kind}">${escapeHtml(t(`track_${kind}`))}</option>`)
-        .join("")}</select>
+      <div class="audio-track-slot"></div>
       ${sliders
         .map(
           ([key, label, min, max, value, unit]) =>
@@ -1148,7 +1512,14 @@ class LovensePatternStudio extends HTMLElement {
         .join("")}
       <svg class="mini" viewBox="0 0 600 70" preserveAspectRatio="none"></svg>`;
     let frames = null;
-    const { action, element } = await openDialog(this.shadowRoot, {
+    let redrawAudio = () => {};
+    const trackSelect = createSelect({
+      ariaLabel: t("audio_track"),
+      value: "vibrate",
+      options: TRACK_TYPES.filter((kind) => !isSigned(kind)).map((kind) => ({ value: kind, label: t(`track_${kind}`), color: trackColor(kind) })),
+      onChange: () => redrawAudio(),
+    });
+    const { action } = await openDialog(this.shadowRoot, {
       title: t("audio_title"),
       content,
       actions: [
@@ -1156,6 +1527,7 @@ class LovensePatternStudio extends HTMLElement {
         { id: "create", label: t("audio_create"), kind: "primary" },
       ],
       onOpen: (dialog) => {
+        dialog.querySelector(".audio-track-slot").append(trackSelect);
         const input = dialog.querySelector(".audio-input");
         const zone = dialog.querySelector(".dropzone");
         const mini = dialog.querySelector(".mini");
@@ -1171,7 +1543,7 @@ class LovensePatternStudio extends HTMLElement {
           if (!decoded) return;
           frames = audio.envelopeToFrames(decoded.envelope, options());
           const end = frames[frames.length - 1]?.t || 1;
-          const color = trackColor(dialog.querySelector(".audio-track").value);
+          const color = trackColor(trackSelect.value);
           const path = frames.map((f, i) => `${i ? "L" : "M"}${((f.t / end) * 600).toFixed(1)} ${(66 - f.v * 62).toFixed(1)}`).join(" ");
           mini.innerHTML = `<path d="${path} L600 66 L0 66 Z" fill="${color}" opacity=".25"/><path d="${path}" fill="none" stroke="${color}" stroke-width="1.5"/>`;
         };
@@ -1198,12 +1570,13 @@ class LovensePatternStudio extends HTMLElement {
         });
         input.addEventListener("change", () => input.files[0] && load(input.files[0]));
         dialog.addEventListener("input", redraw);
+        redrawAudio = redraw;
       },
       validate: () => (frames && frames.length > 1 ? "" : t("audio_failed")),
     });
     if (action !== "create" || !frames) return;
     if (!(await this._confirmDiscard())) return;
-    const track = element.querySelector(".audio-track").value;
+    const track = trackSelect.value;
     this._openDraft(
       { name: fileName || t("new_name"), loop: false, tags: ["audio"], tracks: { [track]: frames } },
       { dirty: true }
@@ -1331,7 +1704,7 @@ class LovensePatternStudio extends HTMLElement {
       this._fail(err);
       this._endPreview();
     }
-    this._renderToolbar();
+    this._renderPreviewButton();
   }
 
   _schedulePreviewSync() {
@@ -1364,7 +1737,7 @@ class LovensePatternStudio extends HTMLElement {
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = null;
     this._drawCursor();
-    this._renderToolbar();
+    this._renderPreviewButton();
   }
 
   _tick() {
@@ -1380,21 +1753,21 @@ class LovensePatternStudio extends HTMLElement {
   _drawCursor() {
     const position = this._cursorMs();
     const geometry = this._geometry;
+    const svg = this.shadowRoot.querySelector("svg.chart");
+    if (!svg) return;
     const x = position == null || !geometry ? -10 : (position / geometry.viewMs) * geometry.width;
-    this.shadowRoot.querySelectorAll("svg.lane").forEach((svg) => {
-      const line = svg.querySelector("line.cursor");
-      line?.setAttribute("x1", x);
-      line?.setAttribute("x2", x);
-      // a glowing dot rides on each curve at the playing position
-      const dot = svg.querySelector("circle.cursor-dot");
-      const frames = this._draft?.tracks[svg.dataset.track];
-      if (!dot) return;
+    const line = svg.querySelector("line.cursor");
+    line?.setAttribute("x1", x);
+    line?.setAttribute("x2", x);
+    // a glowing dot rides on each curve at the playing position
+    svg.querySelectorAll("circle.cursor-dot").forEach((dot) => {
+      const frames = this._draft?.tracks[dot.dataset.track];
       if (position == null || !frames) {
         dot.setAttribute("cx", -20);
         return;
       }
       dot.setAttribute("cx", x);
-      dot.setAttribute("cy", this._y(svg.dataset.track, sample(frames, position)));
+      dot.setAttribute("cy", this._y(dot.dataset.track, sample(frames, position)));
     });
   }
 }

@@ -1,25 +1,43 @@
-// Live recording: move a finger or the mouse on a pad, feel it on the toy,
-// and get the movement back as pattern tracks (any length up to 2 hours).
+// Live recording: one column per output of the toy (vibration, a second
+// motor, rotation, air...). Slide a finger up and down a column to set that
+// channel's power, feel it on the toy and get every channel back as its own
+// pattern track (any length up to 2 hours). Several fingers can play several
+// columns at once.
 
-import { escapeHtml, framesFromValues, MAX_DURATION_MS, TRACK_COLORS } from "./studio-model.js";
+import { escapeHtml, framesFromValues, isSigned, MAX_DURATION_MS, trackColor } from "./studio-model.js";
 
 const TICK_MS = 100;
 
 export const RECORDER_STYLE = `
-.recorder .pad { position: relative; height: 220px; border-radius: 20px; background: linear-gradient(to top, rgba(127, 119, 221, .05), rgba(127, 119, 221, .22)), var(--secondary-background-color); background-size: 100% 200%; transition: box-shadow .3s; touch-action: none; user-select: none; cursor: ns-resize; overflow: hidden; border: 1px solid var(--divider-color); }
-.recorder .pad-level { position: absolute; left: 0; right: 0; bottom: 0; height: 0; opacity: .35; border-radius: 16px 16px 0 0; transition: height .08s linear; }
-.recorder.recording .pad { animation: breathe 4s ease-in-out infinite; box-shadow: inset 0 0 0 2px rgba(226, 75, 74, .35); }
-.recorder .pad-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid currentColor; opacity: 0; animation: ripple 1.4s ease-out infinite; }
-.recorder .pad-dot { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; border: 3px solid var(--card-background-color); display: none; }
-.recorder .pad-mid { position: absolute; top: 0; bottom: 0; left: 50%; border-left: 1px dashed var(--divider-color); display: none; }
+.recorder { display: grid; gap: 12px; }
+.recorder .rec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.recorder .rec-head strong { flex: 1; font-size: 16px; font-weight: 500; }
+.recorder .cols { display: grid; grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr)); gap: 12px; height: var(--pad-height, 300px); }
+.recorder .col { position: relative; border-radius: 22px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: ns-resize; background: linear-gradient(to top, color-mix(in srgb, var(--c) 6%, transparent), color-mix(in srgb, var(--c) 20%, transparent)), var(--secondary-background-color); border: 1px solid var(--divider-color); transition: box-shadow .3s, transform .2s var(--ease); }
+.recorder .col.active { box-shadow: 0 0 0 2px var(--c), 0 8px 28px color-mix(in srgb, var(--c) 35%, transparent); transform: translateY(-1px); }
+.recorder .col-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(to top, var(--c), color-mix(in srgb, var(--c) 55%, transparent)); opacity: .5; transition: height .08s linear, bottom .08s linear; }
+.recorder .col.signed .col-fill { bottom: 50%; }
+.recorder .col-mid { position: absolute; left: 8%; right: 8%; top: 50%; border-top: 2px dashed color-mix(in srgb, var(--c) 45%, transparent); display: none; }
+.recorder .col.signed .col-mid { display: block; }
+.recorder .col-label { position: absolute; top: 12px; left: 0; right: 0; text-align: center; font-size: 13px; font-weight: 500; pointer-events: none; }
+.recorder .col-value { position: absolute; bottom: 12px; left: 0; right: 0; text-align: center; font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.recorder .col-value small { display: block; font-size: 11px; font-weight: 400; color: var(--secondary-text-color); }
+.recorder .col-dot { position: absolute; left: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; background: var(--c); color: var(--c); border: 3px solid var(--card-background-color); box-shadow: 0 2px 10px rgba(0, 0, 0, .25); display: none; pointer-events: none; }
+.recorder .col-dot::after { content: ""; position: absolute; inset: -3px; border-radius: 50%; border: 2px solid currentColor; opacity: 0; animation: ripple 1.4s ease-out infinite; }
+.recorder .col.active .col-dot, .recorder .col.held .col-dot { display: block; }
+.recorder.recording .col { animation: breathe 4s ease-in-out infinite; background-size: 100% 200%; }
 .recorder .rec-time { font-variant-numeric: tabular-nums; font-size: 18px; }
 .recorder.recording .rec-time { color: #E24B4A; }
 .recorder .rec-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #E24B4A; margin-right: 6px; }
 .recorder.recording .rec-dot { animation: blink 1s steps(2) infinite; }
-button.record { background: #E24B4A; color: white; border-color: #E24B4A; }
+.recorder .rec-foot { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.recorder .rec-foot .grow { flex: 1; }
+button.record { background: #E24B4A; color: white; border-color: #E24B4A; border-radius: 999px; padding: 0 20px; height: 44px; box-shadow: 0 4px 16px rgba(226, 75, 74, .35); }
+button.record:hover:not(:disabled) { background: #c93b3a; border-color: #c93b3a; }
 @keyframes blink { 50% { opacity: .2; } }
 @keyframes breathe { 50% { background-position: 0 100%; } }
 @keyframes ripple { from { opacity: .7; transform: scale(1); } to { opacity: 0; transform: scale(2.4); } }
+@media (max-width: 640px) { .recorder .cols { --pad-height: 40vh; gap: 8px; } .recorder .rec-foot { gap: 8px 14px; } .recorder .rec-foot .grow { display: none; } .recorder button.record { width: 100%; } }
 `;
 
 function formatTime(ms) {
@@ -33,17 +51,18 @@ function formatTime(ms) {
 export class Recorder {
   /**
    * options: { t, ws(type, data) -> Promise, deviceId() -> id | null,
-   *            secondKind() -> second output kind | null, onDone({tracks, durationMs}), onError(err), onClose() }
+   *            channels() -> [{track, label}] (the toy's outputs; one column each),
+   *            onDone({tracks, durationMs} | null), onError(err), onClose() }
    */
   constructor(container, options) {
     this.container = container;
     this.options = options;
-    this.value = 0;
-    this.rotation = 0;
-    this.pressed = false;
+    this.channels = options.channels();
+    if (!this.channels.length) this.channels = [{ track: "vibrate", label: options.t("track_vibrate") }];
+    this.values = Object.fromEntries(this.channels.map((c) => [c.track, 0]));
+    this.pointers = new Map(); // pointerId -> track
     this.recording = false;
-    this.samples = { vibrate: [], second: [] };
-    this.secondKind = null;
+    this.samples = {};
     this.startedAt = 0;
     this.lastSent = null;
     this.timer = setInterval(() => this._tick(), TICK_MS);
@@ -56,91 +75,100 @@ export class Recorder {
 
   _render() {
     const t = this._t;
-    // left-right drives the toy's second output: rotation (signed, centre
-    // = still), constriction or thrusting (0 at the left edge)
-    const second = this.options.secondKind();
-    this.secondKind = second;
+    const columns = this.channels
+      .map(
+        (channel) => `<div class="col ${isSigned(channel.track) ? "signed" : ""}" data-track="${escapeHtml(channel.track)}" style="--c:${trackColor(channel.track)}">
+          <div class="col-mid"></div><div class="col-fill"></div><div class="col-dot"></div>
+          <div class="col-label">${escapeHtml(channel.label)}</div>
+          <div class="col-value">0%</div>
+        </div>`
+      )
+      .join("");
     this.container.innerHTML = `
       <div class="card recorder">
-        <div class="row">
-          <strong class="grow">${escapeHtml(t("record_title"))}</strong>
+        <div class="rec-head">
+          <strong>${escapeHtml(t("record_title"))}</strong>
           <span class="rec-time"><span class="rec-dot"></span>00:00</span>
           <button class="small rec-close">${escapeHtml(t("close"))}</button>
         </div>
-        <p class="hint" style="margin-top:0">${escapeHtml(t("record_hint"))}</p>
-        <div class="pad"><div class="pad-mid"></div><div class="pad-level"></div><div class="pad-dot"></div></div>
-        <div class="row" style="margin-top:12px">
+        <div class="hint" style="margin:0">${escapeHtml(t(this.channels.length > 1 ? "record_channels_hint" : "record_hint"))}</div>
+        <div class="cols" style="--cols:${this.channels.length}">${columns}</div>
+        <div class="rec-foot">
           <label class="check"><input type="checkbox" class="rec-toy" checked>${escapeHtml(t("record_on_toy"))}</label>
           <label class="check"><input type="checkbox" class="rec-hold">${escapeHtml(t("record_hold"))}</label>
-          ${second ? `<label class="check"><input type="checkbox" class="rec-rotate">${escapeHtml(t("record_second", { track: t(`track_${second}`).toLowerCase() }))}</label>` : ""}
           <span class="grow"></span>
           <button class="rec-toggle record">● ${escapeHtml(t("record_start"))}</button>
         </div>
       </div>`;
     const card = this.container.querySelector(".recorder");
     this.card = card;
-    this.pad = card.querySelector(".pad");
-    this.level = card.querySelector(".pad-level");
-    this.dot = card.querySelector(".pad-dot");
-    this.level.style.background = TRACK_COLORS.vibrate;
-    this.dot.style.background = TRACK_COLORS.vibrate;
-    this.dot.style.color = TRACK_COLORS.vibrate;
-    card.querySelector(".rec-toggle").addEventListener("click", () =>
-      this.recording ? this.finish() : this.start()
-    );
+    card.querySelector(".rec-toggle").addEventListener("click", () => (this.recording ? this.finish() : this.start()));
     card.querySelector(".rec-close").addEventListener("click", () => this.close());
-    card.querySelector(".rec-rotate")?.addEventListener("change", (event) => {
-      card.querySelector(".pad-mid").style.display = event.target.checked && second === "rotate" ? "block" : "none";
+    card.querySelector(".rec-hold").addEventListener("change", (event) => {
+      if (event.target.checked) return;
+      // letting go of "hold" releases every column nobody is touching
+      const touched = new Set(this.pointers.values());
+      for (const channel of this.channels) if (!touched.has(channel.track)) this._set(channel.track, 0, false);
     });
-    const update = (event) => {
-      const rect = this.pad.getBoundingClientRect();
-      const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
-      const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-      this.value = Math.round((1 - y) * 100) / 100;
-      const signed = this.secondKind === "rotate";
-      this.rotation = this._rotateEnabled ? Math.round((signed ? x * 2 - 1 : x) * 100) / 100 : 0;
-      this.dot.style.left = `${x * 100}%`;
-      this.dot.style.top = `${y * 100}%`;
-      this._draw();
-    };
-    this.pad.addEventListener("pointerdown", (event) => {
-      this.pressed = true;
-      this.pad.setPointerCapture(event.pointerId);
-      this.dot.style.display = "block";
-      update(event);
+    card.querySelectorAll(".col").forEach((column) => {
+      const track = column.dataset.track;
+      const update = (event) => {
+        const rect = column.getBoundingClientRect();
+        const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+        const value = isSigned(track) ? 1 - 2 * y : 1 - y;
+        this._set(track, Math.round(value * 100) / 100, true);
+      };
+      column.addEventListener("pointerdown", (event) => {
+        event.preventDefault();
+        column.setPointerCapture(event.pointerId);
+        this.pointers.set(event.pointerId, track);
+        column.classList.add("active");
+        update(event);
+      });
+      column.addEventListener("pointermove", (event) => {
+        if (this.pointers.get(event.pointerId) === track) update(event);
+      });
+      const release = (event) => {
+        if (this.pointers.get(event.pointerId) !== track) return;
+        this.pointers.delete(event.pointerId);
+        if ([...this.pointers.values()].includes(track)) return;
+        column.classList.remove("active");
+        if (!card.querySelector(".rec-hold").checked) this._set(track, 0, false);
+        else column.classList.toggle("held", this.values[track] !== 0);
+      };
+      column.addEventListener("pointerup", release);
+      column.addEventListener("pointercancel", release);
     });
-    this.pad.addEventListener("pointermove", (event) => {
-      if (this.pressed) update(event);
-    });
-    const release = () => {
-      if (!this.pressed) return;
-      this.pressed = false;
-      if (!card.querySelector(".rec-hold").checked) {
-        this.value = 0;
-        this.rotation = 0;
-        this.dot.style.display = "none";
-      }
-      this._draw();
-    };
-    this.pad.addEventListener("pointerup", release);
-    this.pad.addEventListener("pointercancel", release);
   }
 
-  get _rotateEnabled() {
-    return !!this.card?.querySelector(".rec-rotate")?.checked;
-  }
-
-  _draw() {
-    this.level.style.height = `${this.value * 100}%`;
+  _set(track, value, touching) {
+    this.values[track] = value;
+    const column = [...this.card.querySelectorAll(".col")].find((c) => c.dataset.track === track);
+    if (!column) return;
+    const signed = isSigned(track);
+    const fill = column.querySelector(".col-fill");
+    const dot = column.querySelector(".col-dot");
+    if (signed) {
+      // fill from the middle: up is one direction, down the other
+      fill.style.height = `${Math.abs(value) * 50}%`;
+      fill.style.bottom = value >= 0 ? "50%" : `${50 - Math.abs(value) * 50}%`;
+      dot.style.top = `${(1 - value) * 50}%`;
+    } else {
+      fill.style.height = `${value * 100}%`;
+      dot.style.top = `${(1 - value) * 100}%`;
+    }
+    if (!touching && !value) column.classList.remove("held");
+    const t = this._t;
+    const direction = signed && value ? `<small>${escapeHtml(t(value < 0 ? "direction_left" : "direction_right"))}</small>` : "";
+    column.querySelector(".col-value").innerHTML = `${Math.round(Math.abs(value) * 100)}%${direction}`;
   }
 
   start() {
-    this.samples = { vibrate: [], second: [] };
+    this.samples = Object.fromEntries(this.channels.map((c) => [c.track, []]));
     this.startedAt = performance.now();
     this.recording = true;
     this.card.classList.add("recording");
-    const button = this.card.querySelector(".rec-toggle");
-    button.textContent = `■ ${this._t("record_stop")}`;
+    this.card.querySelector(".rec-toggle").textContent = `■ ${this._t("record_stop")}`;
   }
 
   finish() {
@@ -148,16 +176,17 @@ export class Recorder {
     this.recording = false;
     this.card.classList.remove("recording");
     this.card.querySelector(".rec-toggle").textContent = `● ${this._t("record_start")}`;
-    const { vibrate, second } = this.samples;
-    if (vibrate.length < 2 || !vibrate.some((value) => value > 0)) {
+    const tracks = {};
+    let length = 0;
+    for (const [track, values] of Object.entries(this.samples)) {
+      length = Math.max(length, values.length);
+      if (values.length > 1 && values.some((value) => value !== 0)) tracks[track] = framesFromValues(values, TICK_MS);
+    }
+    if (!Object.keys(tracks).length) {
       this.options.onDone(null);
       return;
     }
-    const tracks = { vibrate: framesFromValues(vibrate, TICK_MS) };
-    if (this._rotateEnabled && this.secondKind && second.some((value) => value !== 0)) {
-      tracks[this.secondKind] = framesFromValues(second, TICK_MS);
-    }
-    this.options.onDone({ tracks, durationMs: (vibrate.length - 1) * TICK_MS });
+    this.options.onDone({ tracks, durationMs: (length - 1) * TICK_MS });
   }
 
   close() {
@@ -171,8 +200,7 @@ export class Recorder {
 
   _tick() {
     if (this.recording) {
-      this.samples.vibrate.push(this.value);
-      this.samples.second.push(this.rotation);
+      for (const channel of this.channels) this.samples[channel.track].push(this.values[channel.track]);
       const elapsed = performance.now() - this.startedAt;
       this.card.querySelector(".rec-time").innerHTML = `<span class="rec-dot"></span>${formatTime(elapsed)}`;
       if (elapsed >= MAX_DURATION_MS) {
@@ -187,10 +215,9 @@ export class Recorder {
     const deviceId = this.options.deviceId();
     const onToy = this.card?.querySelector(".rec-toy")?.checked;
     if (!deviceId || !onToy) return;
-    const values = { vibrate: this.value };
-    if (this._rotateEnabled && this.secondKind) values[this.secondKind] = this.rotation;
+    const values = { ...this.values };
     const key = JSON.stringify(values);
-    const active = this.pressed || this.value > 0 || this.recording;
+    const active = this.pointers.size > 0 || Object.values(values).some((v) => v !== 0) || this.recording;
     // idle at zero: say it once, then let the server watchdog rest
     if (!active && this.lastSent === key) return;
     this.lastSent = key;

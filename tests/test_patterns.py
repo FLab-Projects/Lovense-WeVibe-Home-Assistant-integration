@@ -313,6 +313,7 @@ async def test_media_browser_folders(hass: HomeAssistant, radio: FakeRadio) -> N
         {"entity_id": PLAYER, "media_content_type": "music", "media_content_id": "pack:001"},
         blocking=True,
     )
+    await hass.async_block_till_done()  # a pack session is built in a worker thread first
     assert hass.states.get(PLAYER).attributes["media_title"] == "Wave 01"
     await hass.services.async_call(
         "media_player", "shuffle_set", {"entity_id": PLAYER, "shuffle": True}, blocking=True
@@ -617,3 +618,30 @@ async def test_convert_and_fetch(
         {"type": f"{DOMAIN}/patterns/fetch", "url": "https://example.com/p.txt"}
     )
     assert (await user_ws.receive_json())["error"]["code"] == "unauthorized"
+
+
+async def test_toy_entities_by_role(hass: HomeAssistant, radio: FakeRadio, hass_ws_client) -> None:
+    await setup_toy(hass, radio, NORA, model_key="A", adv_name="LVS-Nora")
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": f"{DOMAIN}/toy", "device_id": _device_id(hass)})
+    result = (await ws.receive_json())["result"]
+    entities = result["entities"]
+    assert entities["pattern_player"] == "media_player.lovense_nora_patterns"
+    assert entities["battery"] == "sensor.lovense_nora_battery"
+    assert entities["connected"] == "binary_sensor.lovense_nora_connected"
+    vibrate, rotate = result["outputs"]
+    assert vibrate == {
+        "kind": "vibrate",
+        "index": 0,
+        "range": [0, 20],
+        "level": "number.lovense_nora_vibration",
+        "enabled": "switch.lovense_nora_vibration_in_patterns",
+        "power": "number.lovense_nora_vibration_power",
+    }
+    assert rotate["range"] == [-20, 20]
+    # the power of one output type scales what patterns give it
+    await hass.services.async_call(
+        "number", "set_value", {"entity_id": rotate["power"], "value": 50}, blocking=True
+    )
+    player = hass.config_entries.async_loaded_entries(DOMAIN)[0].runtime_data.player
+    assert player.output_gain["rotate"] == 0.5

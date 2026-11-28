@@ -1,6 +1,46 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
+
+- **Pattern Studio in three modes**, chosen at the top (at the bottom on a
+  phone) and remembered:
+  - **Simple** — a card per channel of the chosen toy: power slider, on/off
+    switch, *Off / Soft / Medium / Strong* for all, an orb that breathes
+    with the output.
+  - **Patterns** — a player: now playing with the pattern's curve and
+    progress, previous / play-pause / next, shuffle, repeat, intensity,
+    tempo, smoothness, volume, per-channel on/off and power, and the
+    library with search and folders (tap to play, pencil to edit).
+  - **Create** — the editor, recording, import, audio and sharing.
+  - The header shows the toy's connection and battery, a full-screen button
+    and *Stop all*. Everything goes through the toy's own entities, so the
+    panel and dashboards always agree.
+- **One chart for all tracks**: every track of a pattern on one grid in its
+  own colour; the active one is bright and editable, a tap on another curve
+  or its chip brings it forward. *Add track* also offers the toy's extra
+  motors and marks motions the toy does not have.
+- **Recorder with a column per channel**: each column is one output's power
+  (rotation: up and down from the middle for the two directions); several
+  fingers record several channels at once, each into its own track.
+- **Own dropdowns** instead of the system ones (which look out of place,
+  especially on Windows): keyboard, type-to-find, flip up near the bottom.
+- **Mobile layout**: a bottom mode bar, bigger controls, full screen.
+- **Share codes by paste**: Ctrl+V of a `LWP1:` code (or a Lovense pattern)
+  anywhere in the panel opens it; *Import* has a field to paste one.
+- **Pattern pack 2.0**: 100 sessions of 8–20 minutes in ten characters
+  (wave, pulse, heartbeat, tease, edge, climb, ocean, storm, spiral, drift).
+  Every session drives all motions — three motors, rotation with direction
+  changes, air, thrusting — each with its own rhythm, never in lockstep.
+  Composed in code (`pattern_pack.py`) on first play instead of a 1 MB JSON
+  file; the few most recent stay in memory.
+- **Power per motion in patterns**: *Vibration / Rotation / Air /
+  Oscillation power* numbers (toys with several kinds of outputs), e.g.
+  vibration 100 % with air 60 %.
+- WebSocket `lovense_wevibe/toy`: a toy's entities by role and its outputs.
+- Docs: how sharing works, new screenshots of every mode and of the phone
+  layout.
+
+## 0.10.1
 
 - Docs: screenshots of a real device page (controls, configuration, battery,
   connection). The repository is the integration only: the early research

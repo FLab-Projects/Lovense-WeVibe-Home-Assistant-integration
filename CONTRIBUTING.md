@@ -139,17 +139,20 @@ custom_components/lovense_wevibe/
 ├── pattern_model.py    pattern format v2: keyframe tracks (pure logic)
 ├── pattern_codec.py    import/export: funscript, Lovense, CSV, share codes; generators
 ├── library.py          the shared pattern library (.storage + built-in + pack)
+├── pattern_pack.py     the pattern pack: 100 recipes composed into sessions on first play
 ├── channels.py         pattern tracks → toy outputs (adaptation, pure logic)
 ├── music.py            music: ffmpeg → bass/mids/highs → tracks (the analyser is pure logic)
 ├── pattern_player.py   playback: 100 ms tick, intensity/tempo/smoothness, queue, live, music, follow, groups
 ├── websocket.py        WebSocket commands for the library and Pattern Studio
 ├── panel.py            registers the Pattern Studio panel and serves frontend/
 ├── frontend/           the panel, plain web components (no build):
-│   ├── pattern-studio.js   panel: library, editor, preview, import, sharing
+│   ├── pattern-studio.js   panel shell: toy, status, modes; the editor (one chart), preview, import, sharing
+│   ├── studio-control.js   Simple and Patterns modes (driven by the toy's entities)
+│   ├── studio-select.js    dropdowns in the studio's style (no native <select>)
 │   ├── studio-model.js     pattern math (mirrors pattern_model.py in the browser)
 │   ├── studio-strings.js   RU/EN strings
 │   ├── studio-dialogs.js   in-panel dialogs instead of confirm/alert
-│   ├── studio-recorder.js  real-time recording
+│   ├── studio-recorder.js  real-time recording, one column per channel
 │   └── studio-audio.js     audio → pattern (loaded on demand)
 ├── server.py           Buttplug v4 server (own port, optional)
 └── platform files      entities — windows onto Toy and PatternPlayer state

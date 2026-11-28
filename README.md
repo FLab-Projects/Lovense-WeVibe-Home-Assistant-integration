@@ -39,9 +39,13 @@ No Lovense Remote app, no account, nothing leaves your network.
 - 🎚️ **Direct control** — vibration, rotation, air (constriction), thrusting
   and stroker position, each with its own slider.
 - 📚 **A pattern library for every toy** — 4 generated patterns, a pack of
-  100 originals and your own. One pattern plays on any toy.
-- 🎨 **Pattern Studio** — a sidebar panel to draw, edit and record patterns
-  in real time, with live preview on the toy.
+  100 sessions of 8–20 minutes that use every motion a toy has, and your
+  own. One pattern plays on any toy.
+- 🎨 **Pattern Studio** — a sidebar panel in three modes: simple sliders, a
+  player with the library, and an editor to draw and record patterns, with
+  live preview on the toy. Made for phones too, full screen.
+- 🔗 **Share patterns as text** — a pattern fits into one short code you can
+  send in any messenger; paste it and it opens. No cloud, no account.
 - 🎵 **Music** — the toy plays along with any audio: Music Assistant,
   internet radio, your own files. Bass, beats and melody drive different
   motions.
@@ -66,7 +70,7 @@ No Lovense Remote app, no account, nothing leaves your network.
 - 🌍 **English and Russian**, following the Home Assistant theme.
 
 <p align="center">
-  <img src="images/studio-editor-en.png" alt="Pattern Studio: a pattern with vibration and rotation tracks" width="900">
+  <img src="images/studio-player-en.png" alt="Pattern Studio, Patterns mode: the player with the library" width="900">
 </p>
 
 ## 🚀 Quick start
@@ -179,23 +183,80 @@ levels into **Pattern sequence** (`5,10,15,10`) and pressing **Save pattern**.
 
 ### Pattern Studio
 
-A full editor in the sidebar, open to every user.
+A panel in the sidebar, open to every user. Pick the toy at the top — next
+to it are its connection and battery, a full-screen button and the red
+**Stop all**. The controls adapt to the toy: a Nora gets vibration and
+rotation, a Max vibration and air, a Lapis three motors. Three modes:
 
+**Simple** — one card per channel: a slider for its power, a switch to turn
+it on and off, and *Off / Soft / Medium / Strong* for all at once. The orb
+breathes with the strongest channel.
+
+**Patterns** — the player: what is playing with its curve and progress,
+previous / play-pause / next, shuffle and repeat, intensity, tempo,
+smoothness and volume. **Channels** choose which motions play patterns and
+how strongly (e.g. vibration 100 %, air 60 %). Below is the whole library
+with search and folders: tap to play, the pencil opens a pattern in the
+editor.
+
+<p align="center">
+  <img src="images/studio-simple-en.png" alt="Simple mode: a card per channel" width="900">
+</p>
+
+**Create** — the editor and recorder:
+
+- **One chart, every track** — all the pattern's tracks lie on one grid in
+  their own colours. The bright one is being edited; tap another curve (or
+  its chip) to bring it forward. *Add track* offers every motion, marking
+  those the chosen toy does not have.
 - **Points** or **Draw** — click to add points, drag them, or just draw the
-  curve with a finger or mouse. Each track has its own colour.
-- **Record** — move a finger on the pad and the toy follows you; the
-  recording runs as long as you like (up to 2 hours). Left–right controls the
-  toy's second motion: rotation, air or thrusting.
+  curve with a finger or mouse.
+- **Record** — one column per channel of the toy: slide a finger up and down
+  a column to set that channel's power and feel it right away. Several
+  fingers play several channels at once; each becomes its own track. Records
+  as long as you like (up to 2 hours).
 - **Preview** on any toy, with a moving cursor; edits reach the toy without
   restarting.
 - **Length** in seconds, with optional stretching.
-- **Import** — drop a file on the panel; **From audio** turns a song's
-  loudness into a pattern right in the browser.
-- **Share** — a share code, Lovense pattern text, or JSON / funscript files.
+- **Import** — drop a file on the panel or paste a code; **From audio**
+  turns a song's loudness into a pattern right in the browser.
 
 <p align="center">
-  <img src="images/studio-recorder-en.png" alt="Recording a pattern in real time" width="800">
+  <img src="images/studio-editor-en.png" alt="Create mode: three motors of a Lapis on one chart" width="900">
 </p>
+<p align="center">
+  <img src="images/studio-recorder-en.png" alt="Recording: one column per channel" width="800">
+</p>
+
+**On a phone** the modes move to a bar at the bottom, controls grow for
+thumbs, and the full-screen button hides the browser — like a music app.
+
+<p align="center">
+  <img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Simple, Patterns and recording" width="900">
+</p>
+
+### Sharing patterns 🔗
+
+A pattern is small — a few curves — so the whole of it travels as text.
+
+1. Open it in **Create** and press **Share**.
+2. **Copy** the share code (it starts with `LWP1:`) and send it in any
+   messenger, mail or note.
+3. The other person opens Pattern Studio and presses **Ctrl+V** (or pastes
+   it in **Import**). The pattern opens in the editor; **Save** puts it in
+   their library.
+
+What is inside: the pattern's JSON (name, tracks, keyframes), compressed
+with zlib and written in URL-safe base64 after `LWP1:`. Nothing is uploaded
+anywhere — no server, no account, no link that expires; the code *is* the
+pattern. It plays on any toy, adapted to what that toy has. A code also
+works directly in automations: `lovense_wevibe.play_pattern` with
+`pattern: "LWP1:…"`.
+
+The same dialog downloads **JSON** (the readable form of the same thing)
+or **funscript** (for players and other apps), and shows the pattern as
+**Lovense pattern** text (`V:1;F:v,r;S:100#…`) for tools that read that
+format.
 
 ### Music 🎵
 

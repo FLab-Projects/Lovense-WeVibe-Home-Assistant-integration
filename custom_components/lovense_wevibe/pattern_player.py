@@ -109,6 +109,8 @@ class PatternPlayer:
         self.paused = False
         self.position_ms = 0.0
         self._outputs_enabled: dict[str, bool] = {}
+        #: per output type: share of the pattern it gets (0..1), on top of intensity
+        self.output_gain: dict[str, float] = {}
         self._smoothed: dict[tuple[str, int], float] = {}
         self._task: asyncio.Task[None] | None = None
         self._timer_unsub: CALLBACK_TYPE | None = None
@@ -117,6 +119,8 @@ class PatternPlayer:
         self._plan: ChannelPlan | None = None
         #: fit tracks to the toy's outputs (channels.py); off: direct matches only
         self.adapt = True
+        #: counts play requests, so a slow pack build cannot override a newer one
+        self._play_request = 0
         #: music mode (music.py): the stream being analysed and what it is
         self.music: MusicSession | None = None
         self.music_title: str | None = None
@@ -226,6 +230,16 @@ class PatternPlayer:
         ``once`` plays a single cycle whatever the repeat mode.
         """
         self.toy.require_link()
+        self._play_request += 1
+        if isinstance(target, LibraryItem) and not target.ready:
+            # a pack session is built in a worker thread first (a fraction of a
+            # second); the newest request wins if several arrive meanwhile
+            request = self._play_request
+            self.hass.async_create_task(
+                self._async_play_prepared(target, request, minutes, start_ms, once),
+                f"{DOMAIN} prepare {target.id}",
+            )
+            return
         self._leave_group()
         if self.music is not None:
             self.music.stop()
@@ -254,6 +268,19 @@ class PatternPlayer:
             )
         self._reset_position()
         self._changed()
+
+    async def _async_play_prepared(
+        self,
+        item: LibraryItem,
+        request: int,
+        minutes: float | None,
+        start_ms: float,
+        once: bool,
+    ) -> None:
+        await self.library.async_prepare(item)
+        if request != self._play_request or not self.toy.connected:
+            return  # something else was asked for in the meantime
+        self.async_play(item, minutes=minutes, start_ms=start_ms, once=once)
 
     async def async_play_music(
         self,
@@ -572,6 +599,12 @@ class PatternPlayer:
         self._changed()
 
     @callback
+    def async_set_output_gain(self, output_type: str, percent: float) -> None:
+        """How much of the pattern one output type gets (0-100 %)."""
+        self.output_gain[output_type] = max(0.0, min(1.0, float(percent) / 100))
+        self._changed()
+
+    @callback
     def async_set_output_enabled(self, output_type: str, enabled: bool) -> None:
         self._outputs_enabled[output_type] = bool(enabled)
         if not enabled and self.playing:
@@ -625,6 +658,7 @@ class PatternPlayer:
     @callback
     def _cancel_task(self) -> None:
         """Stop the playback engine: the pattern loop or the music stream."""
+        self._play_request += 1  # and any pack session still being built
         if self.music is not None:
             self.music.stop()
             self.music = None
@@ -699,6 +733,7 @@ class PatternPlayer:
             if not self.output_enabled(kind):
                 continue
             target = channel_value(channel, lambda track, _t: values.get(track), 0) * gain
+            target *= self.output_gain.get(kind, 1.0)
             target = max(-1.0, min(1.0, float(target)))
             value = self._smoothed.get((kind, index), target)
             value += (target - value) * alpha
@@ -720,6 +755,7 @@ class PatternPlayer:
                 continue
             low, high = ranges[(kind, index)]
             target = channel_value(channel, pattern.value_at, time_ms) * gain
+            target *= self.output_gain.get(kind, 1.0)
             key = (kind, index)
             value = self._smoothed.get(key, target)
             value += (target - value) * alpha

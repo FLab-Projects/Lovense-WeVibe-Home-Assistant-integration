@@ -23,7 +23,7 @@ Every toy is a device with these entities (only those its model has):
 
 | Platform | Entities |
 |---|---|
-| `number` | Vibration, Rotation, Air level, Oscillation (one per output), Position and Position move time (strokers), Pattern intensity / tempo / smoothness, Music delay, Start level |
+| `number` | Vibration, Rotation, Air level, Oscillation (one per output), Position and Position move time (strokers), Pattern intensity / tempo / smoothness, Music delay, Start level; Vibration / Rotation / Air / Oscillation power — how strongly each motion plays patterns (toys with several kinds of outputs) |
 | `select` | Pattern — choosing one plays it |
 | `media_player` | Patterns — patterns and music: play/pause/stop, volume = overall power, next/previous, shuffle, repeat, media browser |
 | `button` | Stop, Power off, Save pattern |
@@ -96,8 +96,17 @@ data:
 
 One library serves every toy, in three folders: **My patterns** (stored in
 `.storage`), **Generated** (wave, pulse, ramp, random — new every cycle) and
-the **Pattern pack** (100 originals). Built-in names follow the Home
-Assistant server language.
+the **Pattern pack** (100 sessions of 8–20 minutes). Built-in names follow
+the Home Assistant server language.
+
+The pack is not a file: `pattern_pack.py` composes each session from a
+recipe (a character and a number) the first time it plays, the same every
+time. Ten characters — wave, pulse, heartbeat, tease, edge, climb, ocean,
+storm, spiral, drift — shape the arc: warm-up, build, peaks, lulls. Every
+session writes all the tracks — three motors, rotation that changes
+direction, air, thrusting — each with a rhythm of its own, so they never
+move in lockstep. A toy plays what it has and adapts or skips the rest
+([adaptation](#how-a-pattern-fits-a-toy)). Sessions loop seamlessly.
 
 Playback modifiers: **intensity** (gain), **tempo** (playback speed, 25–400 %)
 and **smoothness** (eases jumps); the toy's maximum level always applies on

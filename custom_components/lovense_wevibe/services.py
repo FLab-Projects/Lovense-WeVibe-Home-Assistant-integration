@@ -236,7 +236,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def _export_pattern(call: ServiceCall) -> ServiceResponse:
         target = resolve_pattern(hass, call.data[ATTR_PATTERN])
-        pattern = target.pattern if isinstance(target, LibraryItem) else target
+        if isinstance(target, LibraryItem):
+            pattern = await get_library(hass).async_prepare(target)
+        else:
+            pattern = target
         return {
             "format": call.data[ATTR_FORMAT],
             "content": export(pattern, call.data[ATTR_FORMAT]),

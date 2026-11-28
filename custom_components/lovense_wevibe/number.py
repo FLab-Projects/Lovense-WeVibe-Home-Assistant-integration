@@ -26,6 +26,14 @@ OUTPUT_KEYS = {
     "constrict": "air_level",
 }
 
+#: output type -> translation key of its power in patterns
+POWER_KEYS = {
+    "vibrate": "pattern_power_vibration",
+    "rotate": "pattern_power_rotation",
+    "constrict": "pattern_power_air",
+    "oscillate": "pattern_power_oscillation",
+}
+
 POSITION_TIME_MAX = 30.0
 
 
@@ -98,11 +106,12 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
         default: float | Callable[[], float],
         unit: str | None = None,
         category: EntityCategory | None = None,
+        translation_key: str | None = None,
     ) -> None:
         super().__init__(runtime, key)
         self._key = key
         self._default = default
-        self._attr_translation_key = key
+        self._attr_translation_key = translation_key or key
         self._attr_native_min_value = minimum
         self._attr_native_max_value = maximum
         self._attr_native_step = step
@@ -124,6 +133,9 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
             "music_delay": player.music_delay_ms,
             "start_level": round(self.toy.start_level * 100),
         }
+        if self._key.startswith("pattern_power_"):
+            kind = self._key.removeprefix("pattern_power_")
+            return round(player.output_gain.get(kind, 1.0) * 100)
         return values[self._key]
 
     async def async_added_to_hass(self) -> None:
@@ -149,8 +161,15 @@ class ToySettingNumber(ToyEntity, RestoreNumber):
             self.player.async_set_music_delay(value)
         elif self._key == "start_level":
             self.toy.async_set_start_level(value / 100)
+        elif self._key.startswith("pattern_power_"):
+            self.player.async_set_output_gain(self._key.removeprefix("pattern_power_"), value)
         else:
             self.player.async_set_smoothness(value)
+
+
+def _pattern_kinds(runtime: ToyRuntime) -> list[str]:
+    kinds = sorted({output[0] for output in runtime.player.pattern_outputs()})
+    return [kind for kind in kinds if kind in POWER_KEYS] if len(kinds) > 1 else []
 
 
 def build_entities(runtime: ToyRuntime) -> list[NumberEntity]:
@@ -221,6 +240,20 @@ def build_entities(runtime: ToyRuntime) -> list[NumberEntity]:
                 step=5,
                 default=DEFAULT_SMOOTHNESS,
                 unit=PERCENTAGE,
+            ),
+            *(
+                ToySettingNumber(
+                    runtime,
+                    f"pattern_power_{kind}",
+                    minimum=0,
+                    maximum=100,
+                    step=5,
+                    default=100,
+                    unit=PERCENTAGE,
+                    translation_key=POWER_KEYS[kind],
+                )
+                # one per output type, for toys with several (Nora, Max, ...)
+                for kind in _pattern_kinds(runtime)
             ),
             ToySettingNumber(
                 runtime,

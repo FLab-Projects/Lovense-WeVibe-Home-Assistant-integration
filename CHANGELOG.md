@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Docs: screenshots of a real device page (controls, configuration, battery,
+  connection). The repository is the integration only: the early research
+  notes and the separate MuSE broadcaster ESPHome component are gone (both
+  remain in the git history).
 - **Perceptual output curve**: zero stays zero, any other level starts at a
   new *Start level* (device configuration, 0–50 %, default 15 %) and rises
   evenly from there — low volume or a quiet pattern no longer fades into

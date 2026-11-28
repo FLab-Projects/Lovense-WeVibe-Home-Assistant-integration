@@ -113,6 +113,25 @@ Assistant.
 The toy can stay switched off: its entities wait and come alive the moment it
 is turned on again.
 
+### What you get
+
+Every toy is a regular Home Assistant device. **Controls**: a slider per
+motion, the pattern picker and player with intensity, tempo and smoothness,
+stop and power-off buttons. **Configuration**: pattern adaptation, which
+outputs take part, music delay and the start level. Plus the **battery** and
+the **connection** state:
+
+<table>
+  <tr>
+    <td valign="top" width="50%"><img src="images/device-controls.png" alt="Controls: air level, pattern, pattern intensity, player, pattern sequence, smoothness, tempo, power off, save pattern, stop, vibration" width="100%"></td>
+    <td valign="top" width="50%">
+      <img src="images/device-configuration.png" alt="Configuration: adapt patterns, air in patterns, music delay, start level, vibration in patterns" width="100%"><br>
+      <img src="images/device-sensors.png" alt="Sensors: battery" width="100%"><br>
+      <img src="images/device-diagnostic.png" alt="Diagnostic: connection" width="100%">
+    </td>
+  </tr>
+</table>
+
 ## 🎛️ Everyday use
 
 ### On a dashboard

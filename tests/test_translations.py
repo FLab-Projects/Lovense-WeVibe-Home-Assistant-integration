@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 from typing import Any
 
+import pytest
 import yaml
 
 COMPONENT = Path(__file__).parent.parent / "custom_components" / "lovense_wevibe"
@@ -32,12 +33,19 @@ def test_english_matches_strings() -> None:
     assert _load("translations/en.json") == _load("strings.json")
 
 
-def test_russian_is_complete() -> None:
+TRANSLATIONS = sorted(
+    path.name for path in (COMPONENT / "translations").glob("*.json") if path.name != "en.json"
+)
+
+
+@pytest.mark.parametrize("name", TRANSLATIONS)
+def test_translation_is_complete(name: str) -> None:
+    """Every language has every key, with the same {placeholders}."""
     english = _flatten(_load("strings.json"))
-    russian = _flatten(_load("translations/ru.json"))
-    assert set(russian) == set(english)
+    translated = _flatten(_load(f"translations/{name}"))
+    assert set(translated) == set(english)
     for key, text in english.items():
-        assert set(PLACEHOLDER.findall(russian[key])) == set(PLACEHOLDER.findall(text)), key
+        assert set(PLACEHOLDER.findall(translated[key])) == set(PLACEHOLDER.findall(text)), key
 
 
 def test_services_are_translated() -> None:

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Documentation** rewritten for everyday users: features at a glance,
+  quick start, dashboard and automation examples, troubleshooting, Pattern
+  Studio screenshots; technical details moved to `docs/advanced.md`
+  (EN/RU). `CONTRIBUTING` in English and Russian with an "Add your toy"
+  guide; issue templates for new devices, bugs and ideas.
+- **Add your toy in one entry**: `device_overrides.py` adds or fixes models
+  on top of the generated Buttplug tables; a toy reporting an unknown model
+  code is named in the log with a link to the new-device form.
+- `SUPPORTED_DEVICES.md` is generated (`tools/generate_supported_devices.py`)
+  with model codes and ✅ for models tested on real hardware; a test keeps
+  it current. Translation tests cover every language file.
+
 ## 0.9.0
 
 Patterns, rebuilt around one format and one library — plus Pattern Studio
@@ -181,7 +195,7 @@ Core rewrite: a reliable and safe base for the next features.
 - **Change (minimal integration)**: removed the duplicated «Preset pattern»
   select — the media player's library is the single source of presets.
 - **Change**: community-pattern import moved OUT of the integration into
-  [tools/import_community_pattern.py](tools/import_community_pattern.py) —
+  `tools/import_community_pattern.py` —
   a standalone script that downloads funscript/CSV by URL and pushes it into
   HA via the WebSocket API (sets the sequence text entity, presses Save).
 - **Change**: the Lovelace editor card now saves through the text entity +

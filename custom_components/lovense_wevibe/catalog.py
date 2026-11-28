@@ -11,7 +11,8 @@ from collections.abc import Iterable, Mapping
 import fnmatch
 from typing import Any
 
-from .device_configs import BRAND_CONFIGS
+from .device_configs import BRAND_CONFIGS as GENERATED_CONFIGS
+from .device_overrides import EXTRA_DEVICES
 from .lovense import LovenseProtocol
 from .protocols import ButtplugProtocol
 from .wevibe import WeVibe8BitProtocol, WeVibeChorusProtocol, WeVibeProtocol
@@ -38,6 +39,23 @@ _MANUFACTURERS = {
     "wevibe-8bit": "We-Vibe",
     "wevibe-chorus": "We-Vibe",
 }
+
+
+def _merge(
+    generated: Mapping[str, dict[str, Any]], extra: Mapping[str, Mapping[str, dict[str, Any]]]
+) -> dict[str, dict[str, Any]]:
+    """Generated tables with this project's additions (device_overrides.py)."""
+    merged = {brand: dict(config) for brand, config in generated.items()}
+    for brand, devices in extra.items():
+        config = merged[brand]
+        config["devices"] = {**config["devices"], **devices}
+        if brand in WEVIBE_BRANDS:  # WeVibe toys are recognised by name
+            config["names"] = [*config["names"], *(n for n in devices if n not in config["names"])]
+    return merged
+
+
+#: every known model: Buttplug's tables plus device_overrides.py
+BRAND_CONFIGS = _merge(GENERATED_CONFIGS, EXTRA_DEVICES)
 
 
 def _lovense_config() -> dict[str, Any]:

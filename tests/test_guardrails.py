@@ -14,7 +14,7 @@ import uuid
 import pytest
 
 from custom_components.lovense_wevibe import catalog
-from custom_components.lovense_wevibe.device_configs import BRAND_CONFIGS
+from custom_components.lovense_wevibe.catalog import BRAND_CONFIGS, _merge
 from custom_components.lovense_wevibe.protocols import ButtplugProtocolError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,3 +77,29 @@ def test_pattern_pack_wellformed() -> None:
     for item in pack["patterns"]:
         assert len(item["levels"]) == 20, item["name"]
         assert all(isinstance(level, int) and 0 <= level <= 20 for level in item["levels"])
+
+
+def test_overrides_merge_over_generated_tables() -> None:
+    generated = {
+        "lovense": {"devices": {"A": {"name": "Old"}}, "names": ["LVS-*"]},
+        "wevibe": {"devices": {}, "names": ["Bloom"]},
+    }
+    merged = _merge(
+        generated,
+        {
+            "lovense": {"A": {"name": "Fixed"}, "XY": {"name": "New"}},
+            "wevibe": {"Glow": {"name": "G"}},
+        },
+    )
+    assert merged["lovense"]["devices"]["A"]["name"] == "Fixed"
+    assert "XY" in merged["lovense"]["devices"]
+    assert merged["lovense"]["names"] == ["LVS-*"]  # Lovense: found by its UUIDs / name prefix
+    assert merged["wevibe"]["names"] == ["Bloom", "Glow"]
+    assert generated["lovense"]["devices"]["A"]["name"] == "Old"  # source untouched
+
+
+def test_supported_devices_list_is_current() -> None:
+    """SUPPORTED_DEVICES.md is generated: python3 tools/generate_supported_devices.py"""
+    from tools.generate_supported_devices import render
+
+    assert (ROOT / "SUPPORTED_DEVICES.md").read_text(encoding="utf-8") == render()

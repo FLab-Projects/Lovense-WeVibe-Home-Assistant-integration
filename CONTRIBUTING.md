@@ -1,94 +1,206 @@
-# Участие в проекте
+# Contributing
 
-## Архитектура
+> 📖 [Русская версия](CONTRIBUTING.ru.md)
 
+Thanks for helping! You do not need to write code to make a difference:
+
+| You can… | How |
+|---|---|
+| **Confirm your toy works** | Open an issue "Model X works ✅" — it gets a ✅ in [SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md) |
+| **Report a missing toy** | [New device issue](https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/issues/new?template=new_device.yml) with diagnostics |
+| **Add your toy yourself** | [Add your toy](#add-your-toy) — usually one entry |
+| **Translate** | [Translations](#translations) — two files |
+| **Fix or build something** | [Development](#development) |
+
+- [Add your toy](#add-your-toy)
+- [Translations](#translations)
+- [Development](#development)
+- [Architecture](#architecture)
+- [Add a brand](#add-a-brand)
+- [Releasing](#releasing)
+
+## Add your toy
+
+Device tables come from the open [Buttplug](https://buttplug.io) project and
+are generated into `device_configs.py` — never edit that file. Your toy goes
+into [`device_overrides.py`](custom_components/lovense_wevibe/device_overrides.py),
+which is merged on top.
+
+### 1. Find the model code
+
+- **Lovense**: switch the toy on and let Home Assistant connect. An unknown
+  model logs a warning: *"… reports the unknown model code 'XY' (firmware 3)"*.
+  The code is also in the device's diagnostics (`gatt_history`, the reply to
+  `DeviceType;`, which looks like `XY:3:0082059AD3BD;`).
+- **We-Vibe**: the code is the toy's Bluetooth name (as shown in *Settings →
+  Devices & Services → Bluetooth → Advertisement monitor*, or any BLE scanner
+  app such as nRF Connect).
+
+### 2. Describe what it can do
+
+Outputs, in the order the toy addresses them:
+
+| Output | Range | What |
+|---|---|---|
+| `vibrate` | `[0, 20]` Lovense, `[0, 15]` We-Vibe | a vibration motor; several → index 0, 1, … |
+| `rotate` | `[-20, 20]` | rotation, sign = direction |
+| `constrict` | `[0, 3]` | air pump (Lovense Max) |
+| `oscillate` | `[0, 20]` | thrusting / oscillation |
+
+For Lovense the protocol is picked from the outputs exactly as Buttplug
+does: one output, vibrate + constrict (Max-like), vibrate + rotate
+(Nora-like), several vibrators (`Mply`). If your toy is like an existing
+model, copy that model's outputs from
+[SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md) / `device_configs.py`.
+
+### 3. Add the entry
+
+```python
+# custom_components/lovense_wevibe/device_overrides.py
+EXTRA_DEVICES = {
+    "lovense": {
+        "XY": {
+            "name": "Lovense Example",
+            "outputs": [
+                {"type": "vibrate", "index": 0, "range": [0, 20]},
+                {"type": "rotate", "index": 1, "range": [-20, 20]},
+            ],
+            "inputs": [{"type": "battery", "index": 2, "range": [0, 100]}],
+        },
+    },
+}
 ```
-custom_components/lovense_wevibe/
-├── lovense/, wevibe/   протоколы брендов: чистая логика, без импорта HA (порт Buttplug)
-├── protocols.py        общий интерфейс ButtplugProtocol и Request (команда + проверка ответа)
-├── device_configs.py   таблицы моделей (генерируются из конфигов Buttplug)
-├── catalog.py          распознавание бренда по рекламе, описания моделей, фабрика протоколов
-├── connection.py       одна GATT-сессия: характеристики, уведомления, запись, запросы
-├── toy.py              жизненный цикл игрушки: подключения, идентификация, выходы
-├── pattern_model.py    формат паттерна v2: дорожки ключевых точек (чистая логика)
-├── pattern_codec.py    импорт/экспорт: funscript, Lovense, CSV, коды обмена; генераторы
-├── library.py          общая библиотека паттернов (.storage + встроенные + набор)
-├── channels.py         дорожки паттерна → выходы игрушки (адаптация, чистая логика)
-├── music.py            музыка: ffmpeg → басы/середина/верха → дорожки (анализатор — чистая логика)
-├── pattern_player.py   воспроизведение: тик 100 мс, интенсивность/темп/плавность, очередь
-├── websocket.py        WebSocket-команды библиотеки и проверки на игрушке
-├── panel.py            регистрация панели Pattern Studio и раздача frontend/
-├── frontend/           веб-компонент панели (без сборки):
-│   ├── pattern-studio.js   панель: библиотека, редактор, проверка, импорт, обмен
-│   ├── studio-model.js     математика паттерна (как pattern_model.py, для браузера)
-│   ├── studio-strings.js   строки RU/EN
-│   ├── studio-dialogs.js   свои диалоги вместо confirm/alert
-│   ├── studio-recorder.js  запись в реальном времени
-│   └── studio-audio.js     аудио → паттерн (грузится по требованию)
-├── server.py           Buttplug v4 сервер (отдельный порт, по желанию)
-└── *.py платформ       сущности — «окна» в состояние Toy и PatternPlayer
-```
 
-Ключевые правила ядра:
+**We-Vibe** keys are Bluetooth names, which also makes the toy discoverable:
+use the brand family that matches its protocol (`wevibe`, `wevibe-8bit`,
+`wevibe-chorus`) and add a matcher to `manifest.json`:
+`{"local_name": "Glow"}`. Names too generic to trust (like "Sync") belong in
+`GENERIC_WEVIBE_NAMES` in `catalog.py` instead — those toys are added by hand.
 
-- **Запись создаётся без игрушки.** Модель определяется один раз в мастере
-  настройки и хранится в записи; если позже игрушка ответит другой моделью,
-  запись обновляется и перезагружается.
-- **Всё, что привязано к соединению, — задача сессии** (`_start_session_task`)
-  и отменяется при его потере. После обрыва выходы считаются выключенными,
-  и ничего не возобновляется само.
-- **Выходы идут через планировщик**: `async_set_level` (слайдеры, действия) и
-  `async_apply_output` (паттерны, Buttplug) складывают значения, а запись
-  уходит не чаще `MIN_WRITE_INTERVAL`, последнее значение побеждает.
-- **Запросы с ответом** (`Request`) сериализуются отдельно от записи и
-  принимают только ответ нужного формата.
-- **Паттерны не знают об игрушках.** Значения 0–1 масштабируются под диапазон
-  и лимит конкретной игрушки только в плеере; новый формат импорта — это
-  функция в `pattern_codec.py`, возвращающая `Pattern`, плюс ветка в `parse()`.
-
-## Как добавить бренд
-
-1. Изучите Rust-реализацию в [Buttplug](https://github.com/buttplugio/buttplug):
-   `crates/buttplug_server/src/device/protocol_impl/<brand>.rs` и
-   `device-config/protocols/<brand>.yml`.
-2. Создайте `custom_components/lovense_wevibe/<brand>/__init__.py` —
-   наследник `ButtplugProtocol`: `service_candidates()`, `set_output()`,
-   `stop_all()` и нужные хуки (`identify_request()`, `battery_request()`,
-   `keepalive_request()`, `power_off_command()`, `initialize_commands()`,
-   `write_ack_mode`).
-3. Добавьте бренд в `SUPPORTED_BRANDS` в `tools/extract_device_configs.py`
-   и перегенерируйте `device_configs.py`.
-4. Зарегистрируйте протокол и производителя в `catalog.py`, научите
-   `detect_brand()` узнавать бренд и добавьте матчеры в `manifest.json`.
-   Только характерные признаки: общие UUID (0xFFF0, Nordic UART) и общие имена
-   не годятся — `test_manifest_matchers_match_catalog` это проверяет.
-5. Тесты: юнит-тесты протокола и профиль игрушки в `tests/conftest.py`
-   (`ToyProfile` с GATT-сервисами бренда).
-
-## Как безопасно добавить устройство или паттерн
-
-`tests/test_guardrails.py` проверяет то, что правят чаще всего:
-
-- **модели** — структура таблиц, уникальность выходов, UUID, и что каждая
-  модель кодирует любое значение без падений;
-- **набор паттернов** `custom_components/lovense_wevibe/pattern_pack.json` — 100 уникальных паттернов
-  по 20 шагов в диапазоне 0–20.
-
-## Перед PR
+### 4. Check and send
 
 ```bash
+python3 tools/generate_supported_devices.py   # refreshes SUPPORTED_DEVICES.md
+pytest tests/test_guardrails.py tests/test_protocols.py
+```
+
+The guard-rail tests check every model automatically: well-formed outputs,
+unique indexes, and that any value encodes to a valid command. Tested it on
+the real toy? Add its name to `TESTED` in
+`tools/generate_supported_devices.py`. Then open a pull request.
+
+It also helps everyone if you send the model to
+[Buttplug](https://github.com/buttplugio/buttplug)
+(`crates/buttplug_server_device_config/device-config/protocols/`); once it
+lands there, the override can go.
+
+## Translations
+
+1. Copy `custom_components/lovense_wevibe/translations/en.json` to
+   `<language>.json` (e.g. `de.json`) and translate the values. Keep
+   `{placeholders}` as they are — a test checks every key and placeholder.
+2. Pattern Studio: add a block for your language to `STRINGS` in
+   `custom_components/lovense_wevibe/frontend/studio-strings.js` (missing keys
+   fall back to English).
+3. Built-in pattern names live in the `selector` section of the same JSON.
+
+## Development
+
+```bash
+python3.14 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
 ruff check . && ruff format --check . && pytest
 ```
 
-Тесты используют настоящий Home Assistant и имитацию радио (`FakeRadio`,
-`FakeClient`), поэтому железо не нужно. CI дополнительно гоняет hassfest и
-проверку HACS.
+- Tests run against a real Home Assistant with a simulated Bluetooth radio
+  (`FakeRadio`, `FakeClient` in `tests/conftest.py`) — no hardware needed.
+  The music end-to-end test needs `ffmpeg` on the PATH and is skipped
+  otherwise.
+- Pattern Studio is plain JavaScript modules — no build step. Edit
+  `frontend/*.js`, reload the browser (the URL carries a content hash, so
+  caches refresh by themselves). `node --check frontend/*.js` catches syntax
+  errors.
+- To try changes in a real Home Assistant, copy
+  `custom_components/lovense_wevibe` into its `config/custom_components/` and
+  restart.
+- CI runs ruff, the tests, hassfest and the HACS validation on every push.
 
-## Чего пока не умеет слой соединения
+## Architecture
 
-Нужно для части брендов (например, Satisfyer):
+```
+custom_components/lovense_wevibe/
+├── lovense/, wevibe/   brand protocols: pure logic, no HA imports (ported from Buttplug)
+├── protocols.py        shared ButtplugProtocol interface and Request (command + reply check)
+├── device_configs.py   model tables, generated from Buttplug — do not edit
+├── device_overrides.py models added or fixed by this project
+├── catalog.py          brand detection from advertisements, model definitions, protocol factory
+├── connection.py       one GATT session: characteristics, notifications, writes, requests
+├── toy.py              a toy's life cycle: connections, identification, outputs
+├── pattern_model.py    pattern format v2: keyframe tracks (pure logic)
+├── pattern_codec.py    import/export: funscript, Lovense, CSV, share codes; generators
+├── library.py          the shared pattern library (.storage + built-in + pack)
+├── channels.py         pattern tracks → toy outputs (adaptation, pure logic)
+├── music.py            music: ffmpeg → bass/mids/highs → tracks (the analyser is pure logic)
+├── pattern_player.py   playback: 100 ms tick, intensity/tempo/smoothness, queue, live, music
+├── websocket.py        WebSocket commands for the library and Pattern Studio
+├── panel.py            registers the Pattern Studio panel and serves frontend/
+├── frontend/           the panel, plain web components (no build):
+│   ├── pattern-studio.js   panel: library, editor, preview, import, sharing
+│   ├── studio-model.js     pattern math (mirrors pattern_model.py in the browser)
+│   ├── studio-strings.js   RU/EN strings
+│   ├── studio-dialogs.js   in-panel dialogs instead of confirm/alert
+│   ├── studio-recorder.js  real-time recording
+│   └── studio-audio.js     audio → pattern (loaded on demand)
+├── server.py           Buttplug v4 server (own port, optional)
+└── platform files      entities — windows onto Toy and PatternPlayer state
+```
 
-- чтение GATT-характеристик для идентификации;
-- запись в разные характеристики (сейчас один tx на устройство);
-- периодический повтор последнего пакета как keepalive;
-- идентификация по manufacturer data из рекламы.
+Core rules:
+
+- **An entry is created without the toy.** The model is detected once while
+  adding the toy and stored in the entry; if the toy later reports another
+  model, the entry is updated and reloaded.
+- **Everything tied to a connection is a session task**
+  (`_start_session_task`) and is cancelled when the link drops. After a drop
+  the outputs count as off, and nothing resumes on its own.
+- **Outputs go through a scheduler**: `async_set_level` (sliders, actions)
+  and `async_apply_output` (patterns, Buttplug) store values, and writes go
+  out at most every `MIN_WRITE_INTERVAL`, the latest value wins.
+- **Requests with replies** (`Request`) are serialised separately from
+  writes and accept only a reply of the expected shape.
+- **Patterns know nothing about toys.** Values 0–1 are scaled to a toy's
+  range and limit only in the player, after `channels.py` has mapped tracks
+  to outputs. A new import format is a function in `pattern_codec.py` that
+  returns a `Pattern`, plus a branch in `parse()`.
+
+## Add a brand
+
+1. Study the Rust implementation in
+   [Buttplug](https://github.com/buttplugio/buttplug):
+   `crates/buttplug_server/src/device/protocol_impl/<brand>.rs` and
+   `device-config/protocols/<brand>.yml`.
+2. Create `custom_components/lovense_wevibe/<brand>/__init__.py` — a
+   `ButtplugProtocol` subclass: `service_candidates()`, `set_output()`,
+   `stop_all()` and the hooks you need (`identify_request()`,
+   `battery_request()`, `keepalive_request()`, `power_off_command()`,
+   `initialize_commands()`, `write_ack_mode`).
+3. Add the brand to `SUPPORTED_BRANDS` in `tools/extract_device_configs.py`
+   and regenerate `device_configs.py` (it reads a Buttplug checkout).
+4. Register the protocol and manufacturer in `catalog.py`, teach
+   `detect_brand()` the brand, and add matchers to `manifest.json`. Only
+   distinctive ones: generic UUIDs (0xFFF0, Nordic UART) and generic names are
+   rejected by `test_manifest_matchers_match_catalog`.
+5. Tests: protocol unit tests and a toy profile in `tests/conftest.py`
+   (`ToyProfile` with the brand's GATT services).
+
+The connection layer does not do yet what some brands (e.g. Satisfyer) need:
+reading GATT characteristics to identify, writing to several characteristics,
+repeating the last packet as a keep-alive, identifying by manufacturer data.
+
+## Releasing
+
+1. Update [CHANGELOG.md](CHANGELOG.md).
+2. Publish a GitHub release tagged `vX.Y.Z` — the
+   [release workflow](.github/workflows/release.yml) stamps the version into
+   the manifest, builds `lovense_wevibe.zip` and attaches it
+   (`zip_release: true`, `filename` in [hacs.json](hacs.json)).

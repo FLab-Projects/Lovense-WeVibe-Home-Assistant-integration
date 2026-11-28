@@ -1,0 +1,36 @@
+name: Bug report
+description: Something does not work as described
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Integration version, Home Assistant version
+      placeholder: 0.9.0, HA 2026.11.3
+    validations:
+      required: true
+  - type: input
+    id: toy
+    attributes:
+      label: Toy and Bluetooth
+      description: Model, and how it connects (built-in adapter, USB dongle, ESPHome proxy)
+      placeholder: Lovense Nora via ESPHome proxy (ESP32-POE)
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics and log
+      description: >-
+        Device page → ⋮ → Download diagnostics. For a log, add
+        `logger: logs: custom_components.lovense_wevibe: debug`, reproduce, and paste the relevant lines.
+      render: text

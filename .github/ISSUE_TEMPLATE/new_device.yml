@@ -1,0 +1,50 @@
+name: New or misbehaving device
+description: A toy is missing, shown with a generic name, or does not do everything it can
+title: "[Device] "
+labels: ["device"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks! Adding a model is usually a one-line change — this form collects what is needed.
+        Diagnostics have Bluetooth addresses redacted; nothing else personal is in them.
+  - type: input
+    id: model
+    attributes:
+      label: Brand and model
+      description: As written on the box or in the Lovense / We-Vibe app
+      placeholder: Lovense Lush 4
+    validations:
+      required: true
+  - type: input
+    id: code
+    attributes:
+      label: Model code from the log (Lovense)
+      description: >-
+        Look for "reports the unknown model code" in Settings → System → Logs, or "model_key" /
+        the "DeviceType" reply in the diagnostics. For We-Vibe, the Bluetooth name instead.
+      placeholder: "'XY' (firmware 3)"
+  - type: textarea
+    id: abilities
+    attributes:
+      label: What can the toy do?
+      description: Motors and motions — e.g. "two vibration motors and rotation", "vibration + air pump"
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What works now, what does not?
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Device page → ⋮ → Download diagnostics. Drop the file here.
+    validations:
+      required: true
+  - type: checkboxes
+    id: tested
+    attributes:
+      label: Help to test
+      options:
+        - label: I can test a development version with this toy

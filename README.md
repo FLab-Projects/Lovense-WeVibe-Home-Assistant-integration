@@ -1,364 +1,331 @@
-# Lovense & WeVibe for Home Assistant
+<p align="center">
+  <img src="custom_components/lovense_wevibe/brand/icon@2x.png" alt="Lovense & We-Vibe for Home Assistant" width="120">
+</p>
 
-> 📖 [Русская версия](README.ru.md) · [Supported devices](SUPPORTED_DEVICES.md)
+<h1 align="center">Lovense & We-Vibe for Home Assistant</h1>
 
-Home Assistant integration that controls Bluetooth toys (Lovense, WeVibe)
-through local Bluetooth adapters **and ESPHome Bluetooth proxies** — with a
-native pattern player, a shared pattern library, safety timers and full RU/EN
-localization. No cloud, no phone app, everything stays in your network.
+<p align="center">
+  <b>Your toys in your smart home — local, private, no app and no cloud.</b><br>
+  Bluetooth sex toy control with patterns, a pattern studio, music sync and automations.
+</p>
 
+<p align="center">
+  <a href="https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/releases"><img alt="Release" src="https://img.shields.io/github/v/release/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration?style=flat-square"></a>
+  <a href="https://hacs.xyz"><img alt="HACS custom repository" src="https://img.shields.io/badge/HACS-custom-41BDF5?style=flat-square"></a>
+  <img alt="Home Assistant 2026.10+" src="https://img.shields.io/badge/Home%20Assistant-2026.10%2B-18BCF2?style=flat-square">
+  <a href="https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/actions/workflows/tests.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/tests.yml?style=flat-square&label=tests"></a>
+  <a href="LICENSE"><img alt="License: BSD-3-Clause" src="https://img.shields.io/badge/license-BSD--3--Clause-blue?style=flat-square"></a>
+</p>
 
-> **Not affiliated with or endorsed by Lovense (Hytto Ltd.) or We-Vibe (Wow Tech Group).** Controls genuine, purchased devices; protocol knowledge from the open Buttplug project.
-Built on the [Buttplug](https://buttplug.io) protocol work
-(BSD 3-Clause — see [NOTICE](NOTICE)).
+<p align="center">
+  English · <a href="README.ru.md">Русский</a> · <a href="SUPPORTED_DEVICES.md">Supported devices</a> · <a href="docs/advanced.md">Advanced guide</a>
+</p>
 
-## Features
+> 🔞 **Adults only.** This project is about sex toys. It is not affiliated
+> with or endorsed by Lovense (Hytto Ltd.) or We-Vibe (WOW Tech Group) and
+> controls devices you own.
 
-- **Discovery**: toys are found by BLE advertisement (name, manufacturer data
-  and GATT service UUIDs) and added in a few taps; identification happens via
-  the Lovense `DeviceType;` handshake (model + firmware auto-detected).
-- **Direct control**: sliders for vibration / rotation / air (constriction),
-  oscillation, stroker position — each with its own range and per-device
-  «Maximum level» option.
-- **Pattern library** shared by all toys: 4 generated patterns, a pack of 100
-  originals and your own — imported from funscript, Lovense patterns, CSV,
-  share codes, or typed as `5,10,0`. Pick one with the «Pattern» select or the
-  media library; one pattern plays on any toy (tracks for vibration, rotation,
-  air, oscillation, scaled to each toy).
-- **Pattern player** (`media_player`): play / pause / stop, volume as overall
-  power, intensity / tempo / smoothness, next/previous, shuffle, repeat
-  (one = loop, all = through the folder), progress bar.
-- **Music**: the toy plays any audio — from Music Assistant (the toy appears
-  there as a player), the media browser or a stream URL. Bass, mids, highs
-  and beats drive vibration, rotation, thrusting and air.
-- **Safety first**: a per-toy maximum level that every control obeys,
-  `vibrate_for` with automatic stop, outputs stopped when Home Assistant
-  shuts down, and nothing ever resumes on its own after a reconnect.
-- **Works while the toy is off**: entities are created from the stored model
-  and become available as soon as the toy is switched on; reconnects are
-  automatic.
-- **Multi-device, multi-proxy**: any number of toys; Home Assistant routes each
-  connection through the best adapter or proxy with a free slot.
-- **Optional Buttplug server** for games and video-sync players (off by
-  default, local network only, optional token).
+Lovense and We-Vibe toys talk Bluetooth Low Energy — the same radio Home
+Assistant already uses for thermometers and plant sensors. This integration
+connects to them directly, through your Home Assistant's Bluetooth adapter
+or an **ESPHome Bluetooth proxy** anywhere in the house, so a toy becomes a
+regular device: sliders, a media player, a battery sensor, automations.
+No Lovense Remote app, no account, nothing leaves your network.
 
-## Supported devices
+## ✨ What it can do
 
-Lovense (36 models: Nora, Max, Edge, Lush, Hush, Domi, Diamo, Ridge, Gush,
-Flexer and more) and WeVibe (16-bit, 8-bit and Chorus families) — the full
-table with per-device outputs is in
-[SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md).
+- 🔍 **Finds toys by itself** — switch a toy on and Home Assistant offers to
+  add it; model and firmware are detected automatically.
+- 🎚️ **Direct control** — vibration, rotation, air (constriction), thrusting
+  and stroker position, each with its own slider.
+- 📚 **A pattern library for every toy** — 4 generated patterns, a pack of
+  100 originals and your own. One pattern plays on any toy.
+- 🎨 **Pattern Studio** — a sidebar panel to draw, edit and record patterns
+  in real time, with live preview on the toy.
+- 🎵 **Music** — the toy plays along with any audio: Music Assistant,
+  internet radio, your own files. Bass, beats and melody drive different
+  motions.
+- 🧩 **Patterns fit your toy** — a pattern made for a rotating Nora also
+  plays on an air-pumping Max or a simple Lush, using whatever the toy has.
+- 📥 **Import from anywhere** — funscript, Lovense patterns, CSV, share
+  codes; export and share yours.
+- 🤖 **Automations** — start, stop and time anything with the usual Home
+  Assistant tools.
+- 🎮 **Games and video sync** — an optional Buttplug server, so apps made
+  for Intiface can use toys connected to Home Assistant.
+- 🛡️ **Safety built in** — a maximum level per toy that every control obeys,
+  automatic stop timers, nothing resumes on its own after a reconnect.
+- 📡 **Whole-house range** — any number of toys and Bluetooth proxies;
+  Home Assistant picks the best path automatically.
+- 🌍 **English and Russian**, following the Home Assistant theme.
 
-## Requirements
+<p align="center">
+  <img src="images/studio-editor-en.png" alt="Pattern Studio: a pattern with vibration and rotation tracks" width="900">
+</p>
 
-- Home Assistant 2026.10+ (Python 3.14).
-- A supported Lovense / We-Vibe device (tested with Lovense Nora and Max 2).
-- A Bluetooth radio visible to HA: a built-in adapter or an **ESPHome
-  Bluetooth Proxy** (recommended — place one near where the toy is used).
-- For ESPHome proxies, **active** mode is required (connections) and active
-  scanning helps Lovense advertisements arrive reliably:
+## 🚀 Quick start
 
-```yaml
-esp32_ble_tracker:
-  scan_parameters:
-    active: true
-bluetooth_proxy:
-  active: true
-```
+**You need**
 
-### Several Bluetooth proxies
+- Home Assistant **2026.10** or newer.
+- Bluetooth that Home Assistant can use: a built-in adapter, a USB dongle, or
+  (best) an [ESPHome Bluetooth proxy](https://esphome.io/components/bluetooth_proxy.html)
+  near where the toy is used. The proxy must allow connections
+  (`bluetooth_proxy: active: true`).
+- A [supported toy](SUPPORTED_DEVICES.md) — 59 Lovense and We-Vibe models.
 
-Works out of the box: every connection attempt goes through the adapter or
-proxy that hears the toy best **and** has a free connection slot.
+**Install**
 
-- A BLE connection cannot roam. Carry the toy to another room and the link
-  stays on the first proxy until it drops; the integration then reconnects
-  through the nearest one, typically within a few seconds.
-- Each connected toy keeps **one connection slot** busy (ESPHome proxies have
-  3 by default, `connection_slots` raises it). When every proxy near the toy is
-  full, a repair issue tells you so.
-- ESP32 boards share one 2.4 GHz radio between Wi-Fi and Bluetooth; an
-  Ethernet proxy (e.g. Olimex ESP32-POE) is the most robust choice.
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=FLab-Projects&repository=Lovense-WeVibe-Home-Assistant-integration&category=integration)
 
-## Installation
-
-### HACS / Marketplace (recommended)
-
-On Home Assistant 2026.11+ the built-in **Marketplace** (Settings →
-Marketplace) replaces HACS; both use the same catalog. To install:
-
-1. Add this repository as a custom repository (category **Integration**).
+1. Open HACS (on Home Assistant 2026.11+: *Settings → Marketplace*), add
+   this repository as a custom repository of type **Integration** — or use
+   the button above.
 2. Install **Lovense & WeVibe** and restart Home Assistant.
-3. Settings → Devices & Services → Add Integration → **Lovense & WeVibe**.
-4. Power the toy on — it is discovered automatically under Devices & Services.
 
-### Manual
+<details>
+<summary>Manual installation</summary>
 
-Copy `custom_components/lovense_wevibe/` into `<config>/custom_components/lovense_wevibe/`
-and restart Home Assistant.
+Download `lovense_wevibe.zip` from the
+[latest release](https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/releases/latest),
+unpack it into `config/custom_components/lovense_wevibe/` and restart Home
+Assistant.
 
-## Entities
+</details>
 
-| Platform | Entities |
-|---|---|
-| `number` | Vibration, Rotation, Air level, Oscillation (per output), Position / Position move time (strokers), Pattern intensity / tempo / smoothness, Music delay |
-| `select` | Pattern (choosing one plays it) |
-| `media_player` | Patterns and music (play/pause/stop, volume = power scale, shuffle/repeat, media library) |
-| `button` | Stop, Power off, Save pattern |
-| `sensor` | Battery (keeps the last value while the toy is off) |
-| `binary_sensor` | Connected |
-| `switch` | Adapt patterns to the toy; which outputs take part in patterns (toys with several output types) |
-| `text` | Pattern sequence (e.g. `5,0,10,0`) |
+**Add a toy**
 
-Model, model code and firmware are shown on the device page. Output sliders
-always start at 0 and return to 0 when the toy disconnects.
+1. Close the Lovense Remote / We-Vibe app on your phone — a toy talks to one
+   app at a time.
+2. Switch the toy on. Within a minute *Settings → Devices & Services* shows
+   it as **Discovered** — click *Add*.
+3. That's it. The toy's device page has everything; the **Pattern Studio**
+   appears in the sidebar.
 
-## Patterns
+[![Add the integration](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=lovense_wevibe)
 
-One library serves every toy, in three folders: **My patterns**,
-**Generated** (wave, pulse, ramp, random) and the **Pattern pack** (100
-originals). Built-in names follow the Home Assistant server language.
+The toy can stay switched off: its entities wait and come alive the moment it
+is turned on again.
 
-- **Play**: the «Pattern» select, the media library, or `play_pattern`.
-- **Shape it live**: intensity (gain), tempo (playback speed) and smoothness;
-  the toy's maximum level always applies on top.
-- **Make your own**: type levels into «Pattern sequence» and press
-  «Save pattern».
-- **Import**: device page → *Configure* → *Import a pattern* (upload a file or
-  paste a link), or the `import_pattern` action. Importing never starts
-  playback.
+## 🎛️ Everyday use
 
-Supported formats (detected automatically):
+### On a dashboard
 
-| Format | Notes |
-|---|---|
-| Funscript (`.funscript`) | intensity from stroke **speed** (vibrators) or **position** (strokers, pumps); `*.twist.funscript` becomes rotation |
-| Lovense Pattern | `V:1;F:v,r;S:100#20;10;5` (as one string, or JSON with `rule`/`strength`) |
-| Lovense PatternV2 | JSON with `actions: [{ts, pos}]` |
-| CSV | `time_ms,value` rows or one value per row (0-1, 0-20 or 0-100) |
-| Sequence | `5,10,0` — levels 0-20, 0.5 s per step at 100 % tempo |
-| Share code | `LWP1:…` from `export_pattern`, or the integration's JSON |
-
-Pattern format v2 keeps keyframe tracks (`vibrate`, `rotate`, `constrict`,
-`oscillate`, or per motor such as `vibrate:1`) with values 0-1 and step,
-linear or ease interpolation — see
-[pattern_model.py](custom_components/lovense_wevibe/pattern_model.py).
-
-## Pattern Studio
-
-A sidebar panel installed with the integration (each user can hide it in
-their profile). *Patterns* in the header opens the library; built-in
-patterns are read-only — *Duplicate* makes your own copy.
-
-- Each track is a lane: click to add a point, drag to move it, double-click
-  (or Delete) to remove it, arrow keys nudge the selected point; set a point's
-  exact time, value and transition (line, smooth, step) below the lanes.
-- Choose a toy in the header and press *Preview*: the pattern plays from the
-  editor with a moving cursor; edits reach the toy half a second later without
-  restarting. Preview stops 30 seconds after the last change, when you leave
-  the page, or with *Stop*. The toy's maximum level always applies.
-- *Record*: press and move on the pad — higher is stronger, left/right
-  turns rotation on toys that rotate. The toy follows your finger while you
-  record (switch it off with *Feel it on the toy*), and the recording runs
-  until you stop it, up to 2 hours. The result opens as a new pattern.
-- *Draw* mode: drag along a lane and the stroke replaces the points under it.
-- *Length* sets the pattern's duration in seconds: shorter cuts the end,
-  longer holds the last level; with *Stretch* every point is scaled instead.
-- *Import* takes a .funscript, .json, .csv or Lovense pattern file (or drop
-  the file anywhere on the panel); administrators can also paste a link.
-  *From audio* turns a music track's loudness into intensity — the audio is
-  analysed in the browser and never uploaded.
-- *Share* shows the share code (copy), the Lovense pattern text and
-  downloads as JSON or funscript.
-- Dialogs, colours and fonts follow the Home Assistant theme; no browser
-  pop-ups.
-
-## One pattern, any toy
-
-Patterns describe tracks (vibration, rotation, constriction, oscillation),
-not a particular toy, and every toy plays every pattern:
-
-- a track with a matching output plays as written (`vibrate` drives every
-  vibrator, `vibrate:1` only the second);
-- a track the toy has no output for moves to a free output of another kind —
-  a Nora pattern's rotation drives a Max's air pump, a Max pattern's
-  constriction turns a Nora's head, a second vibrator's track a rotation;
-- outputs still without a track follow the main one, so a plain vibration
-  pattern moves the whole toy. The air pump gets a two-second average
-  rather than every flicker; rotation's direction counts only on rotation.
-
-The studio shows under the toolbar how the pattern lands on the chosen toy.
-Turn the toy's *Adapt patterns* switch off to play tracks only on their own
-outputs (everything else stays still), or switch a single output off with
-its «… in patterns» switch.
-
-## Music
-
-The patterns player also plays sound — not aloud, on the toy. Give it any
-audio (an MP3/AAC/FLAC stream, internet radio, a file from *Media*) and every
-100 ms the sound is split into bass, mids and highs:
-
-| Track | From the music |
-|---|---|
-| Vibration | bass and mids, a kick on every beat |
-| Second vibrator | highs |
-| Rotation | mids; turns around every 16 beats |
-| Oscillation (thrusting) | bass with strong beat pulses |
-| Air | overall loudness over a couple of seconds |
-
-Each band follows its own automatic gain, so quiet and loud recordings use
-the whole range; *Pattern intensity*, *Pattern smoothness*, the maximum level
-and *Adapt patterns* apply as for patterns.
-
-**Music Assistant.** In MA: *Settings → Player providers → Add → Home
-Assistant media players* (needs the Home Assistant plugin provider), then
-tick the toy's *Patterns* player. The toy is now a player in MA: queue, radio,
-your streaming services. To hear the music at the same time, add the toy and
-your speakers to a *Universal group* in MA. MA cannot sync players of
-different kinds, and speakers buffer audio, so set the toy's **Music delay**
-(0–5 s, in the device's configuration) until the beats line up — start
-around 500 ms for most speakers and move in 100 ms steps.
-
-**Without MA**: open the toy's *Patterns* player → *Browse media* → *Media*,
-or call `media_player.play_media` with a stream URL:
+Every toy gets a media player called **Patterns**, a **Pattern** picker,
+sliders and a battery sensor. A simple card to start from (entity IDs follow
+your toy's name and language — pick them in the card editor):
 
 ```yaml
-action: media_player.play_media
-target:
-  entity_id: media_player.lovense_nora_patterns
-data:
-  media_content_type: music
-  media_content_id: https://example.com/radio.mp3
+type: vertical-stack
+cards:
+  - type: media-control
+    entity: media_player.lovense_nora_patterns
+  - type: entities
+    entities:
+      - select.lovense_nora_pattern
+      - number.lovense_nora_pattern_intensity
+      - number.lovense_nora_pattern_tempo
+      - number.lovense_nora_vibration
+      - number.lovense_nora_rotation
+      - sensor.lovense_nora_battery
+      - button.lovense_nora_stop
 ```
 
-Decoding uses Home Assistant's ffmpeg (part of every installation) at 8 kHz
-mono, a few percent of one CPU core on a Raspberry Pi; only `http(s)` URLs
-are accepted. Pause holds the stream; stop, a pattern, or the end of the
-stream switch the toy off.
+The media player does what you expect: play, pause, next/previous pattern,
+shuffle, repeat, and **volume = overall power**.
 
-## Actions
+### Patterns
 
-Toy actions target devices:
+Pick a pattern in the **Pattern** list, the media player's *Browse media* or
+with the `lovense_wevibe.play_pattern` action. Three sliders shape it while
+it plays:
 
-- `lovense_wevibe.play_pattern` — a library pattern (name or id), a share
-  code, a Lovense pattern or `5,10,0`; optional `intensity`, `tempo`,
-  `minutes` (automatic stop) and `loop: false` (play once).
-- `lovense_wevibe.vibrate_for` — vibrate at `level` for `minutes`, then stop.
-- `lovense_wevibe.stop` — stop every output and pattern.
+- **Pattern intensity** — how strong;
+- **Pattern tempo** — how fast (25–400 %);
+- **Pattern smoothness** — softens sudden jumps.
 
-Library actions:
+Your own patterns come from Pattern Studio, an import, or simply typing
+levels into **Pattern sequence** (`5,10,15,10`) and pressing **Save pattern**.
 
-- `lovense_wevibe.import_pattern` — from `url` or `content`; returns the new
-  pattern's id and name.
-- `lovense_wevibe.export_pattern` — `share_code`, `json`, `funscript` or
-  `lovense`; returns the content.
-- `lovense_wevibe.delete_pattern` — remove one of your patterns.
+### Pattern Studio
+
+A full editor in the sidebar, open to every user.
+
+- **Points** or **Draw** — click to add points, drag them, or just draw the
+  curve with a finger or mouse. Each track has its own colour.
+- **Record** — move a finger on the pad and the toy follows you; the
+  recording runs as long as you like (up to 2 hours). Left–right controls the
+  toy's second motion: rotation, air or thrusting.
+- **Preview** on any toy, with a moving cursor; edits reach the toy without
+  restarting.
+- **Length** in seconds, with optional stretching.
+- **Import** — drop a file on the panel; **From audio** turns a song's
+  loudness into a pattern right in the browser.
+- **Share** — a share code, Lovense pattern text, or JSON / funscript files.
+
+<p align="center">
+  <img src="images/studio-recorder-en.png" alt="Recording a pattern in real time" width="800">
+</p>
+
+### Music 🎵
+
+The **Patterns** player also takes audio — not to play it aloud, but to feel
+it. Bass and beats drive vibration and thrusting, melody turns rotation,
+overall loudness drives the air pump.
+
+- **With Music Assistant**: in MA open *Settings → Player providers → Add →
+  Home Assistant media players* and tick your toy's *Patterns* player. Now
+  the toy is a player in MA — your queue, radio and streaming services. Put
+  the toy and your speakers in a *Universal group* to hear and feel at once.
+- **Without MA**: *Browse media → Media* in the toy's player, or
+  `media_player.play_media` with a stream URL.
+- **Not in sync with the speakers?** Speakers buffer audio; raise the toy's
+  **Music delay** (device page → configuration) until the beats line up —
+  start around 500 ms.
+
+### Automations
+
+A few ideas — use the visual editor or YAML:
 
 ```yaml
-action: lovense_wevibe.play_pattern
-data:
-  device_id: 0123456789abcdef0123456789abcdef
-  pattern: Wave
-  intensity: 60
-  minutes: 20
+# A short buzz when someone rings the doorbell
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.doorbell
+    to: "on"
+actions:
+  - action: lovense_wevibe.vibrate_for
+    data:
+      device_id: YOUR_TOY_DEVICE_ID
+      level: 8
+      minutes: 0.1
 ```
-
-## Buttplug server (games, video sync)
-
-Buttplug clients — games with Buttplug support, script players — can control
-the toys connected to Home Assistant, exactly like Intiface Central:
-
-1. Settings → Devices & Services → Add Integration → **Lovense & WeVibe** →
-   *Enable the Buttplug server*.
-2. Point the client at `ws://<home-assistant-ip>:12345`.
-
-The server listens on **its own port**, never on Home Assistant's, so it is not
-reachable through Home Assistant Cloud or your reverse proxy. By default it
-accepts local-network clients only; the options can additionally require a
-secret token in the URL (the full URL is shown there). Every value obeys the
-toy's maximum level, and everything a client started is stopped when it
-disconnects. Buttplug itself has no authentication — keep it on a trusted
-network.
-
-## Performance
-
-Idle load is negligible: one battery read per minute per connected toy,
-which doubles as the keep-alive. Output changes are coalesced: a burst of
-values (a fast slider, a game sending 60 updates per second) is sent at most
-20 times per second, latest value wins, so a proxy queue never builds up.
-Generated patterns send only changed levels. The heavy part of a proxy is its
-own active scanning, not this integration.
-
-## Privacy
-
-Home Assistant records every state change and may expose new entities to
-voice assistants. To keep the toys out of history and the logbook, exclude
-their entities (the defaults start with the model name, e.g.
-`number.lovense_lush_vibration`, `media_player.wevibe_bloom_patterns`):
 
 ```yaml
-recorder:
-  exclude:
-    entity_globs:
-      - "*.lovense_*"
-      - "*.wevibe_*"
-logbook:
-  exclude:
-    entity_globs:
-      - "*.lovense_*"
-      - "*.wevibe_*"
+# Relax for 20 minutes at bedtime, then stop by itself
+triggers:
+  - trigger: time
+    at: "23:00:00"
+actions:
+  - action: lovense_wevibe.play_pattern
+    data:
+      device_id: YOUR_TOY_DEVICE_ID
+      pattern: generated:wave  # or the name of any pattern
+      intensity: 40
+      minutes: 20
 ```
 
-Adjust the globs if you renamed the devices. Also check *Settings → Voice
-assistants → Expose* and keep the toys out of areas and groups that broad
-automations target (e.g. "pause every media player"). In Music Assistant,
-add only the toys you want to see there — MA shows its players to everyone
-who uses it.
-
-## Screenshots
-
-**Controls** — sliders, per-output pattern toggles and the pattern player:
-
-![Controls](images/controls.png)
-
-**Sensors** — battery with charge history and the «Connected» binary sensor:
-
-![Sensors](images/sensors.png)
-
-**Diagnostics** — resolved model and firmware version:
-
-![Diagnostics](images/diagnostic.png)
-
-## Localization
-
-Configuration flow, options, services and entity names are localized:
-English and Russian (`translations/`). The language follows the
-user profile.
-
-## Development
-
-Tests run against a real Home Assistant (pytest-homeassistant-custom-component)
-with a simulated radio:
-
-```bash
-python3.14 -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt
-ruff check . && ruff format --check . && pytest
+```yaml
+# Stop everything when the front door opens
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.front_door
+    to: "on"
+actions:
+  - action: lovense_wevibe.stop
+    data:
+      device_id: YOUR_TOY_DEVICE_ID
 ```
 
-CI also runs hassfest and the HACS validation. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the architecture and how to add a brand.
+All actions and options: [advanced guide](docs/advanced.md#actions).
 
-## License & attribution
+### Games and video sync 🎮
 
-BSD 3-Clause. Protocol logic and device tables are derived from
-[Buttplug](https://buttplug.io) (© Nonpolynomial Labs, LLC, BSD 3-Clause) —
-see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Turn on the optional **Buttplug server** (*Add Integration → Lovense &
+WeVibe → Enable the Buttplug server*) and point games or script players that
+support Intiface at `ws://<home-assistant-ip>:12345`. It runs on its own
+port, local network only by default. Details:
+[advanced guide](docs/advanced.md#buttplug-server-games-video-sync).
 
-## Releasing via HACS
+## 🔒 Privacy and safety
 
-1. Update [CHANGELOG.md](CHANGELOG.md).
-2. Publish a GitHub release tagged `vX.Y.Z` — the
-   [release workflow](.github/workflows/release.yml) stamps the version into
-   the manifest, builds `lovense_wevibe.zip` and attaches it
-   (`zip_release: true`, `filename` in [hacs.json](hacs.json)).
+- **Everything is local.** No cloud, no account, no telemetry.
+- **Maximum level** per toy (*Configure* on the device) caps every slider,
+  pattern, music and game.
+- **Timers stop by themselves**, and after a lost connection nothing starts
+  again on its own.
+- **Discretion**: Home Assistant keeps a history of every change. A few lines
+  in `configuration.yaml` keep the toys out of history and the logbook, and
+  out of voice assistants — see the
+  [privacy checklist](docs/advanced.md#privacy-checklist).
+
+## ❓ Troubleshooting
+
+<details>
+<summary><b>The toy is not discovered</b></summary>
+
+- Close the Lovense Remote / We-Vibe app and turn the phone's Bluetooth off —
+  a connected toy stops advertising.
+- Switch the toy off and on; move it closer to an adapter or proxy.
+- ESPHome proxies need `bluetooth_proxy: active: true`; active scanning
+  (`esp32_ble_tracker: scan_parameters: active: true`) helps too.
+- Still nothing? *Add Integration → Lovense & WeVibe → Add a toy* lists every
+  supported toy Home Assistant can hear. Some We-Vibe models with generic
+  Bluetooth names (Sync, Wish, Nova…) are only added this way.
+
+</details>
+
+<details>
+<summary><b>It connects, then drops</b></summary>
+
+- Each connected toy uses one of a proxy's connection slots (3 by default);
+  a repair issue appears when they are all busy.
+- Distance and walls matter; an Ethernet-powered proxy is the most stable.
+- Moving between rooms: the link stays on the first proxy until it drops,
+  then reconnects through the nearest one within seconds.
+
+</details>
+
+<details>
+<summary><b>My toy only vibrates / is shown with a generic name</b></summary>
+
+Your model is probably new. It still works as a basic vibrator; the log says
+which model code it reported. Please
+[open a "New device" issue](https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/issues/new?template=new_device.yml)
+with the device's diagnostics — adding a model is usually a one-line change.
+
+</details>
+
+<details>
+<summary><b>Music Assistant does not list the toy</b></summary>
+
+Add MA's *Home Assistant* plugin provider first, then the *Home Assistant
+media players* player provider, and tick the toy's *Patterns* player in its
+settings.
+
+</details>
+
+<details>
+<summary><b>Pattern Studio is not in the sidebar</b></summary>
+
+Reload the browser page after installing or updating. If it is still
+missing, check that it is not hidden in your profile's sidebar settings.
+
+</details>
+
+When reporting a bug, attach the device's diagnostics (*device page → ⋮ →
+Download diagnostics*) — addresses are redacted.
+
+## 📱 Supported devices
+
+**Lovense** — 36 models including Lush, Hush, Nora, Max, Edge, Domi, Ferri,
+Gush, Ridge, Gravity, Solace and the Sex Machine. **We-Vibe** — 23 models
+including Sync, Chorus, Nova, Melt, Moxie, Wand and Bond. Full list with what
+each toy can do: [SUPPORTED_DEVICES.md](SUPPORTED_DEVICES.md). Tested on real
+hardware: Lovense Nora and Max 2 — tell us about yours!
+
+## 🤝 Contributing
+
+Have a toy that is missing or misbehaves? Want to translate the integration
+or improve patterns? Everything you need — including a step-by-step
+**[Add your toy](CONTRIBUTING.md#add-your-toy)** guide — is in
+[CONTRIBUTING.md](CONTRIBUTING.md). Bug reports and ideas are welcome in the
+[issues](https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/issues).
+
+## 📄 License and credits
+
+BSD 3-Clause. Protocol logic and device tables come from the open
+[Buttplug](https://buttplug.io) project (© Nonpolynomial Labs, LLC,
+BSD 3-Clause) — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Lovense and
+We-Vibe are trademarks of their owners; this is an independent community
+project.

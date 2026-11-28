@@ -348,6 +348,15 @@ class Toy:
                 if model_key is not None:
                     self.firmware = firmware
                     if not catalog.is_known_model(self.brand, model_key):
+                        _LOGGER.warning(
+                            "%s reports the unknown model code %r (firmware %s); it works as "
+                            "the brand default. Please open an issue so it can be added: "
+                            "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-"
+                            "integration/issues/new?template=new_device.yml",
+                            self.address,
+                            model_key,
+                            firmware,
+                        )
                         model_key = None
                     if self.on_identified is not None:
                         self.on_identified(model_key, firmware)

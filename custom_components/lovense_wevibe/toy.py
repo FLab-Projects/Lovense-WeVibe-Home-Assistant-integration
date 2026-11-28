@@ -68,6 +68,17 @@ SLOW_OUTPUT_INTERVAL = {"constrict": 1.5}
 POSITION_TYPE = "hw_position_with_duration"
 
 
+def parse_motion(reply: str) -> list[int] | None:
+    """``GEF008312ED00`` -> [0x00EF, 0x1283, 0x00ED] (three little-endian words)."""
+    body = reply[1:].rstrip(";")
+    if len(body) < 12:
+        return None
+    try:
+        return [int(body[i + 2 : i + 4] + body[i : i + 2], 16) for i in (0, 4, 8)]
+    except ValueError:
+        return None
+
+
 class ToyNotConnectedError(Exception):
     """A command needs a live connection."""
 
@@ -535,6 +546,34 @@ class Toy:
             await asyncio.sleep(MOVEMENT_TICK)
 
     # -- output control ------------------------------------------------------------
+
+    async def async_probe_motion(self, seconds: float) -> dict[str, Any]:
+        """Ask a Lovense toy for its motion stream for a while (experimental).
+
+        Max and Nora are documented to stream accelerometer readings after
+        ``StartMove:1;`` as ``G`` + three little-endian 16-bit hex words; this
+        reports what the toy really sends, to learn which toys have a sensor.
+        """
+        link = self.require_link()
+        replies: list[str] = []
+        link.listener = replies.append
+        try:
+            await link.async_write(b"StartMove:1;")
+            await asyncio.sleep(seconds)
+            await link.async_write(b"StopMove:1;")
+            await asyncio.sleep(0.3)
+        finally:
+            link.listener = None
+        motion = [reply for reply in replies if reply.startswith("G")]
+        return {
+            "model": self.model_name,
+            "seconds": seconds,
+            "replies": len(replies),
+            "motion_readings": len(motion),
+            "readings_per_second": round(len(motion) / seconds, 1),
+            "samples": [{"raw": raw, "xyz": parse_motion(raw)} for raw in motion[:5]],
+            "other_replies": sorted({reply for reply in replies if not reply.startswith("G")})[:10],
+        }
 
     def require_link(self) -> ToyLink:
         if not self.connected or self._link is None:

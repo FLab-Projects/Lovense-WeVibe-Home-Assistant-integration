@@ -134,6 +134,11 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
     def media_duration(self) -> float | None:
         return self.player.view.duration_s
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        ends = self.player.view.timer_ends
+        return {"sleep_timer_ends": ends.isoformat() if ends else None}
+
     # -- controls ---------------------------------------------------------------
 
     async def async_media_play(self) -> None:

@@ -23,7 +23,10 @@ from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.lovense_wevibe import toy as toy_module
+from custom_components.lovense_wevibe import (
+    pattern_player as pattern_player_module,
+    toy as toy_module,
+)
 from custom_components.lovense_wevibe.const import (
     CONF_ADV_NAME,
     CONF_BRAND,
@@ -116,6 +119,7 @@ class ToyProfile:
     battery: int = 85
     replies: bool = True
     fail_connect: Exception | None = None
+    motion: bool = False  # streams accelerometer readings after StartMove:1;
 
 
 class FakeClient:
@@ -146,6 +150,11 @@ class FakeClient:
             raise BleakError("not connected")
         self.writes.append(bytes(data))
         self.write_flags.append(response)
+        if data == b"StartMove:1;" and self.profile.motion and self._notify is not None:
+            loop = asyncio.get_running_loop()
+            for step in range(3):
+                packet = f"G{step:02X}008312ED00;".encode()
+                loop.call_later(0.05 * (step + 1), self._notify, None, bytearray(packet))
         reply = self._reply(bytes(data))
         if reply is not None and self._notify is not None and self.profile.replies:
             notify = self._notify
@@ -324,6 +333,8 @@ def linear_outputs(monkeypatch: pytest.MonkeyPatch) -> None:
     The curve itself is tested in test_toy.py (test_perceptual_output_curve).
     """
     monkeypatch.setattr(toy_module, "DEFAULT_START_LEVEL", 0.0)
+    # the sleep timer's fade-out runs in real time
+    monkeypatch.setattr(pattern_player_module, "FADE_OUT_S", 0.3)
 
 
 async def wait_for(predicate: Callable[[], bool], timeout: float = 2.0) -> None:

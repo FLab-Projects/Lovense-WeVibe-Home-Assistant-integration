@@ -1,6 +1,30 @@
 # Changelog
 
-## 0.11.0
+## 0.12.0
+
+- **Dashboard card** `custom:lovense-toy-card`: the studio's Simple or
+  Patterns screen for one toy, with connection, battery and a stop button;
+  in the card picker with a visual editor. The pencil in its library opens
+  the pattern in Pattern Studio.
+- **Sleep timer**: `lovense_wevibe.sleep_timer` and a dropdown under the
+  player (and in Simple mode) stop everything a toy plays after 15 minutes
+  to 2 hours; patterns, music and follow mode fade out over a few seconds.
+  The timer survives moving a slider; the player shows it as
+  `sleep_timer_ends`. Every automatic stop (`minutes`) fades out the same way.
+- **PIN lock for Pattern Studio**: an administrator sets a 4–8 digit PIN
+  (padlock in the header); the studio asks for it when opened and after a
+  while without touches. Stop all stays usable on the lock screen. Stored as
+  a salted PBKDF2 hash; wrong PINs are slowed down.
+- **Gentle start**: `play_pattern` takes `fade_in` — minutes to rise from a
+  whisper to the intensity. A slider touched meanwhile wins.
+- **Blueprints**: *Wake-up alarm* (rises to full strength at the alarm
+  time, then stops by itself), *Battery low* (a reminder to charge, any
+  notification), *Voice commands* (Assist phrases in English and Russian:
+  level, pattern, stronger/weaker, next, pause, stop, stop in N minutes).
+- **Motion sensors, experimental**: `lovense_wevibe.probe_motion` asks a
+  Lovense toy for its accelerometer stream for a few seconds and reports
+  what came back — the first step toward toy-to-toy control.
+
 
 - **Pattern Studio in three modes**, chosen at the top (at the bottom on a
   phone) and remembered:

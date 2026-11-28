@@ -12,13 +12,18 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.lovense_wevibe import toy as toy_module
 from custom_components.lovense_wevibe.const import CONF_MODEL_KEY, DOMAIN
+from custom_components.lovense_wevibe.toy import parse_motion
 
 from .conftest import (
     EDGE,
@@ -243,3 +248,23 @@ async def test_air_pump_gets_time(hass: HomeAssistant, radio: FakeRadio) -> None
         assert b"Air:Level:2;" not in client.writes
         toy.async_apply_output("constrict", 1, 0)
         await wait_for(lambda: client.writes[-1] == b"Air:Level:0;", timeout=0.2)
+
+
+async def test_probe_motion(hass: HomeAssistant, radio: FakeRadio) -> None:
+    profile = replace(LUSH, motion=True)
+    await setup_toy(hass, radio, profile)
+    device = next(iter(dr.async_get(hass).devices))
+    result = await hass.services.async_call(
+        DOMAIN,
+        "probe_motion",
+        {"device_id": device.id, "seconds": 2},
+        blocking=True,
+        return_response=True,
+    )
+    (report,) = result["toys"].values()
+    assert report["motion_readings"] == 3
+    assert report["samples"][0] == {"raw": "G00008312ED00", "xyz": [0, 0x1283, 0xED]}
+    client = radio.client(LOVENSE_ADDRESS)
+    assert b"StartMove:1;" in client.writes
+    assert b"StopMove:1;" in client.writes
+    assert parse_motion("GEF008312ED00;") == [0x00EF, 0x1283, 0x00ED]

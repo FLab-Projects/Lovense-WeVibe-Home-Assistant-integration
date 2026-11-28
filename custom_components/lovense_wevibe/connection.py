@@ -112,6 +112,8 @@ class ToyLink:
         self._write_lock = asyncio.Lock()
         self._request_lock = asyncio.Lock()
         self._waiter: tuple[Callable[[str], bool], asyncio.Future[str]] | None = None
+        #: gets replies no request asked for (sensor streams); None ignores them
+        self.listener: Callable[[str], None] | None = None
 
     async def async_start_notify(self) -> None:
         if self._rx is not None:
@@ -127,6 +129,8 @@ class ToyLink:
             waiter = self._waiter
             if waiter is not None and not waiter[1].done() and waiter[0](reply):
                 waiter[1].set_result(reply)
+            elif self.listener is not None:
+                self.listener(reply)
             else:
                 _LOGGER.debug("unsolicited reply ignored: %r", reply)
 

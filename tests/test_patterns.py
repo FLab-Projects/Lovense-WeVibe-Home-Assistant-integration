@@ -351,8 +351,8 @@ async def test_play_pattern_action(hass: HomeAssistant, radio: FakeRadio) -> Non
     assert entry.runtime_data.player.intensity == 50
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=1, seconds=1))
     await hass.async_block_till_done()
-    assert not entry.runtime_data.player.playing
-    assert client.writes[-1] == b"Vibrate:0;"
+    await wait_for(lambda: not entry.runtime_data.player.playing)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
 
     # inline patterns work too, and unknown references are rejected
     await hass.services.async_call(
@@ -506,6 +506,15 @@ async def test_panel_registered_and_served(
     assert response.status == 200
     assert "lovense-pattern-studio" in await response.text()
 
+    # the dashboard card loads on every dashboard
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    (card,) = [url for url in hass.data[DATA_EXTRA_MODULE_URL].urls if "toy-card" in url]
+    assert card.startswith(f"/{DOMAIN}_static/lovense-toy-card.js?v=")
+    response = await client.get(card)
+    assert response.status == 200
+    assert "lovense-toy-card" in await response.text()
+
 
 async def test_studio_api_for_regular_users(
     hass: HomeAssistant, radio: FakeRadio, hass_ws_client, hass_read_only_access_token
@@ -645,3 +654,117 @@ async def test_toy_entities_by_role(hass: HomeAssistant, radio: FakeRadio, hass_
     )
     player = hass.config_entries.async_loaded_entries(DOMAIN)[0].runtime_data.player
     assert player.output_gain["rotate"] == 0.5
+
+
+async def test_sleep_timer(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    client = radio.client(LOVENSE_ADDRESS)
+    player.async_play_sequence([10])
+    await wait_for(lambda: b"Vibrate:10;" in client.writes)
+    await hass.services.async_call(
+        DOMAIN, "sleep_timer", {"device_id": _device_id(hass), "minutes": 30}, blocking=True
+    )
+    assert player.timer_ends is not None
+    await hass.async_block_till_done()
+    state = next(
+        s for s in hass.states.async_all("media_player") if s.attributes.get("sleep_timer_ends")
+    )
+    assert dt_util.parse_datetime(state.attributes["sleep_timer_ends"]) == player.timer_ends
+
+    # 0 cancels
+    await hass.services.async_call(
+        DOMAIN, "sleep_timer", {"device_id": _device_id(hass), "minutes": 0}, blocking=True
+    )
+    assert player.timer_ends is None
+
+    # it fades the pattern out, then stops everything
+    player.async_set_sleep_timer(1)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=1, seconds=1))
+    await hass.async_block_till_done()
+    await wait_for(lambda: 0 < player.fade < 1)
+    await wait_for(lambda: not player.playing)
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+    assert player.fade == 1.0
+    assert player.timer_ends is None
+
+
+async def test_sleep_timer_survives_manual_control(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    client = radio.client(LOVENSE_ADDRESS)
+    player.async_play_sequence([10])
+    player.async_set_sleep_timer(5)
+    # a slider stops the pattern, not the timer
+    player.async_stop_patterns()
+    assert player.timer_ends is not None
+    entry.runtime_data.toy.async_set_level("vibrate", 0, 7)
+    await wait_for(lambda: b"Vibrate:7;" in client.writes)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=5, seconds=1))
+    await hass.async_block_till_done()
+    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+
+
+async def test_studio_pin_lock(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client, hass_read_only_access_token
+) -> None:
+    await setup_toy(hass, radio)
+    admin = await hass_ws_client(hass)
+    user = await hass_ws_client(hass, hass_read_only_access_token)
+
+    async def ask(client, **message):
+        await client.send_json_auto_id(message)
+        return await client.receive_json()
+
+    status = await ask(user, type=f"{DOMAIN}/studio/lock")
+    assert status["result"] == {"enabled": False, "lock_minutes": 5, "length": 0}
+    # no PIN: anything unlocks
+    assert (await ask(user, type=f"{DOMAIN}/studio/unlock", pin=""))["result"]["ok"]
+
+    # only an admin sets it, and only 4-8 digits
+    assert not (await ask(user, type=f"{DOMAIN}/studio/set_pin", pin="1234"))["success"]
+    assert not (await ask(admin, type=f"{DOMAIN}/studio/set_pin", pin="12a4"))["success"]
+    result = await ask(admin, type=f"{DOMAIN}/studio/set_pin", pin="2468", lock_minutes=10)
+    assert result["result"] == {"enabled": True, "lock_minutes": 10, "length": 4}
+
+    assert (await ask(user, type=f"{DOMAIN}/studio/unlock", pin="2468"))["result"]["ok"]
+    for _ in range(4):
+        answer = (await ask(user, type=f"{DOMAIN}/studio/unlock", pin="0000"))["result"]
+        assert answer == {"ok": False, "wait": 0}
+    # the fifth miss starts the waiting, and while waiting even the right PIN is refused
+    assert (await ask(user, type=f"{DOMAIN}/studio/unlock", pin="0000"))["result"]["wait"] == 30
+    answer = (await ask(user, type=f"{DOMAIN}/studio/unlock", pin="2468"))["result"]
+    assert not answer["ok"]
+    assert answer["wait"] > 0
+
+    # minutes alone keep the PIN
+    result = await ask(admin, type=f"{DOMAIN}/studio/set_pin", lock_minutes=3)
+    assert result["result"] == {"enabled": True, "lock_minutes": 3, "length": 4}
+
+    # removing the PIN opens it again
+    await ask(admin, type=f"{DOMAIN}/studio/set_pin", pin=None)
+    assert (await ask(user, type=f"{DOMAIN}/studio/unlock", pin="9999"))["result"]["ok"]
+
+
+async def test_play_pattern_fade_in(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    await hass.services.async_call(
+        DOMAIN,
+        "play_pattern",
+        {"device_id": _device_id(hass), "pattern": "10", "intensity": 80, "fade_in": 0.02},
+        blocking=True,
+    )
+    # starts as a whisper, ends at the intensity asked for
+    assert player.intensity == 5
+    await wait_for(lambda: player.intensity == 80)
+    # a hand on the slider stops the ramp
+    await hass.services.async_call(
+        DOMAIN,
+        "play_pattern",
+        {"device_id": _device_id(hass), "pattern": "10", "intensity": 80, "fade_in": 1},
+        blocking=True,
+    )
+    player.async_set_intensity(40)
+    await asyncio.sleep(1.2)
+    assert player.intensity == 40

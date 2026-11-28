@@ -142,6 +142,7 @@ custom_components/lovense_wevibe/
 ├── pattern_pack.py     the pattern pack: 100 recipes composed into sessions on first play
 ├── channels.py         pattern tracks → toy outputs (adaptation, pure logic)
 ├── music.py            music: ffmpeg → bass/mids/highs → tracks (the analyser is pure logic)
+├── studio_lock.py      the studio's PIN (salted hash in .storage)
 ├── pattern_player.py   playback: 100 ms tick, intensity/tempo/smoothness, queue, live, music, follow, groups
 ├── websocket.py        WebSocket commands for the library and Pattern Studio
 ├── panel.py            registers the Pattern Studio panel and serves frontend/
@@ -149,6 +150,8 @@ custom_components/lovense_wevibe/
 │   ├── pattern-studio.js   panel shell: toy, status, modes; the editor (one chart), preview, import, sharing
 │   ├── studio-control.js   Simple and Patterns modes (driven by the toy's entities)
 │   ├── studio-select.js    dropdowns in the studio's style (no native <select>)
+│   ├── studio-lock.js      the PIN lock screen (studio_lock.py keeps the PIN)
+│   ├── lovense-toy-card.js the dashboard card (reuses studio-control.js)
 │   ├── studio-model.js     pattern math (mirrors pattern_model.py in the browser)
 │   ├── studio-strings.js   RU/EN strings
 │   ├── studio-dialogs.js   in-panel dialogs instead of confirm/alert

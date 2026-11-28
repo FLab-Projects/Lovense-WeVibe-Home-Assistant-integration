@@ -25,6 +25,7 @@ from .library import LibraryFullError, get_library
 from .pattern_model import Pattern, PatternError, valid_track_name
 from .runtime import ToyRuntime, runtime_for_device
 from .services import EXPORT_FORMATS, async_fetch, export
+from .studio_lock import get_studio_lock, valid_pin
 from .toy import ToyNotConnectedError
 
 MAX_PREVIEW_MINUTES = 0.5
@@ -47,6 +48,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_live,
         ws_plan,
         ws_toy,
+        ws_lock_status,
+        ws_unlock,
+        ws_set_pin,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -403,3 +407,54 @@ def ws_toy(
         for kind, index, low, high in runtime.player.pattern_outputs()
     ]
     connection.send_result(msg["id"], {"entities": entities, "outputs": outputs})
+
+
+# -- PIN lock of the panel (studio_lock.py) ----------------------------------------------
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/studio/lock"})
+@websocket_api.async_response
+async def ws_lock_status(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Whether the studio has a PIN, and after how long it locks itself."""
+    connection.send_result(msg["id"], await get_studio_lock(hass).async_status())
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/studio/unlock", vol.Required("pin"): str}
+)
+@websocket_api.async_response
+async def ws_unlock(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Check a PIN; after a few misses the answer is to wait."""
+    ok, wait = await get_studio_lock(hass).async_check(msg["pin"])
+    connection.send_result(msg["id"], {"ok": ok, "wait": round(wait)})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/studio/set_pin",
+        # a string sets the PIN, None removes it, no key keeps it (minutes only)
+        vol.Optional("pin"): vol.Any(None, str),
+        vol.Optional("lock_minutes", default=5): vol.All(int, vol.Range(min=1, max=240)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_set_pin(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Set or remove the studio's PIN (admin only)."""
+    lock = get_studio_lock(hass)
+    if "pin" not in msg:
+        await lock.async_set_minutes(msg["lock_minutes"])
+        connection.send_result(msg["id"], await lock.async_status())
+        return
+    pin = msg["pin"]
+    if pin is not None and not valid_pin(pin):
+        connection.send_error(msg["id"], websocket_api.ERR_INVALID_FORMAT, "4 to 8 digits")
+        return
+    await lock.async_set(pin, msg["lock_minutes"])
+    connection.send_result(msg["id"], await get_studio_lock(hass).async_status())

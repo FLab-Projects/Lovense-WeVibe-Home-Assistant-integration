@@ -2,6 +2,10 @@
 pytest-homeassistant-custom-component
 # the frontend integration (the Pattern Studio panel depends on it)
 home-assistant-frontend
+# conversation (the voice-commands blueprint test)
+hassil
+home-assistant-intents
+gazetteer-matcher
 # ffmpeg integration (music mode)
 ha-ffmpeg
 # Bluetooth stack used by the bluetooth integration in tests

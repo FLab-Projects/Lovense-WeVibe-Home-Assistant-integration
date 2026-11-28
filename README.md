@@ -53,8 +53,13 @@ No Lovense Remote app, no account, nothing leaves your network.
   plays on an air-pumping Max or a simple Lush, using whatever the toy has.
 - 📥 **Import from anywhere** — funscript, Lovense patterns, CSV, share
   codes; export and share yours.
-- 🤖 **Automations and blueprints** — start, stop and time anything; five
-  ready-made blueprints import in one click.
+- 🤖 **Automations and blueprints** — start, stop and time anything; eight
+  ready-made blueprints import in one click: a wake-up alarm, a low-battery
+  reminder, voice commands and more.
+- 🎙️ **Voice commands** — "vibration 40 percent", "stronger", "stop the
+  toy in 20 minutes" through Assist, fully local if your voice pipeline is.
+- ⏱️ **Sleep timer and PIN lock** — everything fades out at the time you
+  choose; a PIN keeps the studio closed on a shared tablet.
 - 💞 **Play together** — group toys like speakers: one pattern or song, every
   toy in step, each with its own strength.
 - 📈 **Follow anything** — a heart-rate sensor, a slider or a lamp's
@@ -140,9 +145,23 @@ the **connection** state:
 
 ### On a dashboard
 
-Every toy gets a media player called **Patterns**, a **Pattern** picker,
-sliders and a battery sensor. A simple card to start from (entity IDs follow
-your toy's name and language — pick them in the card editor):
+The integration brings its own card — the studio's **Simple** or
+**Patterns** screen for one toy, with its connection, battery and a stop
+button. Add it from the card picker (*Lovense & WeVibe toy*) or in YAML:
+
+```yaml
+type: custom:lovense-toy-card
+device_id: YOUR_TOY_DEVICE_ID   # optional: the first toy otherwise
+mode: simple                    # or: patterns
+```
+
+<p align="center">
+  <img src="images/card-en.png" alt="The toy card in Simple and Patterns mode" width="760">
+</p>
+
+Prefer the standard cards? Every toy has a media player called
+**Patterns**, a **Pattern** picker, sliders and a battery sensor (entity IDs
+follow your toy's name and language — pick them in the card editor):
 
 ```yaml
 type: vertical-stack
@@ -199,6 +218,11 @@ how strongly (e.g. vibration 100 %, air 60 %). Below is the whole library
 with search and folders: tap to play, the pencil opens a pattern in the
 editor.
 
+The **sleep timer** (under the player, and in Simple mode) stops everything
+the toy plays after 15 minutes to 2 hours: patterns and music fade out over
+a few seconds instead of cutting off. Moving a slider meanwhile does not
+cancel it.
+
 <p align="center">
   <img src="images/studio-simple-en.png" alt="Simple mode: a card per channel" width="900">
 </p>
@@ -233,6 +257,17 @@ thumbs, and the full-screen button hides the browser — like a music app.
 
 <p align="center">
   <img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Simple, Patterns and recording" width="900">
+</p>
+
+**PIN lock** — for a tablet the whole household uses. An administrator sets
+a 4–8 digit PIN with the padlock in the header; then the studio asks for it
+when opened and after some minutes without touches, like a phone. **Stop
+all** works on the lock screen too. It is a curtain, not a safe: anyone who
+can use Home Assistant still reaches the toy's entities and the dashboard
+card, so use Home Assistant's own users and dashboards for real limits.
+
+<p align="center">
+  <img src="images/studio-lock-en.png" alt="The PIN lock screen" width="700">
 </p>
 
 ### Sharing patterns 🔗
@@ -324,6 +359,28 @@ Ready-made automations — press *Import*, fill in the form:
 | **Follow a sensor while a switch is on** | Heart rate, noise, a dashboard slider drive the toy live | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Ffollow_while_on.yaml) |
 | **Play along with a media player** | A pattern while the TV plays, stop on pause | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fplay_with_media.yaml) |
 | **Emergency stop** | Any button, remote, door or person stops every toy at once | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Femergency_stop.yaml) |
+| **Wake-up alarm** | A pattern starts as a whisper before the alarm time, reaches full strength at it, stops by itself | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fwake_up_alarm.yaml) |
+| **Battery low** | A reminder to charge — a notification in Home Assistant or on your phone | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Flow_battery.yaml) |
+| **Voice commands** | Control a toy through Assist (see below) | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fvoice_commands.yaml) |
+
+### Voice commands 🎙️
+
+The *Voice commands* blueprint teaches Assist a few phrases for one toy, in
+English and Russian. Everything runs on your Home Assistant: with a local
+voice pipeline (Whisper + Piper, or typing in the Assist dialog) nothing
+leaves the house.
+
+| Say | It does |
+|---|---|
+| *vibration 40 percent* | Vibration at 40 % (0 stops), with an automatic stop |
+| *play the pattern Ocean 03* | Plays a pattern by name |
+| *stronger* / *weaker* | Overall power ± 15 % |
+| *next pattern*, *pause the toy*, *resume the toy* | The player |
+| *stop the toy* | Stops it |
+| *stop the toy in 20 minutes* | The sleep timer |
+
+Every list of phrases is editable in the blueprint form — add your own
+words, `[optional]` parts and `(a|b)` alternatives.
 
 ### Automations
 

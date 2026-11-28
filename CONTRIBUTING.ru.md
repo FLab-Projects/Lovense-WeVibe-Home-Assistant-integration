@@ -143,6 +143,7 @@ custom_components/lovense_wevibe/
 ├── pattern_pack.py     набор паттернов: 100 рецептов, сессии сочиняются при первом запуске
 ├── channels.py         дорожки паттерна → выходы игрушки (адаптация, чистая логика)
 ├── music.py            музыка: ffmpeg → басы/середина/верха → дорожки (анализатор — чистая логика)
+├── studio_lock.py      PIN студии (хэш с солью в .storage)
 ├── pattern_player.py   воспроизведение: тик 100 мс, интенсивность/темп/плавность, очередь, live, музыка, «следовать», группы
 ├── websocket.py        WebSocket-команды библиотеки и Pattern Studio
 ├── panel.py            регистрация панели Pattern Studio и раздача frontend/
@@ -150,6 +151,8 @@ custom_components/lovense_wevibe/
 │   ├── pattern-studio.js   оболочка: игрушка, статус, режимы; редактор (один график), проверка, импорт, обмен
 │   ├── studio-control.js   режимы «Просто» и «Паттерны» (через сущности игрушки)
 │   ├── studio-select.js    выпадающие списки в стиле студии (без системного <select>)
+│   ├── studio-lock.js      экран блокировки PIN (PIN хранит studio_lock.py)
+│   ├── lovense-toy-card.js карточка для дашборда (на основе studio-control.js)
 │   ├── studio-model.js     математика паттерна (как pattern_model.py, для браузера)
 │   ├── studio-strings.js   строки RU/EN
 │   ├── studio-dialogs.js   свои диалоги вместо confirm/alert

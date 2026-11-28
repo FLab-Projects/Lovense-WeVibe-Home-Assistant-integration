@@ -4,7 +4,8 @@
 // every dashboard. Which entity plays which role comes from the
 // lovense_wevibe/toy WebSocket command.
 
-import { CATEGORY_COLORS, escapeHtml, kindOf, sample, trackColor } from "./studio-model.js";
+import { CATEGORY_COLORS, DOMAIN, escapeHtml, kindOf, sample, trackColor } from "./studio-model.js";
+import { createSelect } from "./studio-select.js";
 
 const ICONS = {
   play: "M8,5.14V19.14L19,12.14L8,5.14Z",
@@ -16,6 +17,7 @@ const ICONS = {
   repeat: "M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
   repeat_one: "M13,15V9H12L10,10V11H11.5V15M17,17H7V14L3,18L7,22V19H19V13H17M7,7H17V10L21,6L17,2V5H5V11H7V7Z",
   stop: "M18,18H6V6H18V18Z",
+  timer: "M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z",
   edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
 };
 
@@ -44,6 +46,13 @@ export const CONTROL_STYLE = `
 .hero-text .name { font-size: 22px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick { display: flex; flex-wrap: wrap; gap: 8px; }
 .quick button { border-radius: 999px; padding: 0 16px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); }
+/* sleep timer */
+.timer { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary-text-color); font-size: 13px; }
+.timer .sel-button { border-radius: 999px; height: 32px; background: transparent; }
+.timer.armed { color: var(--primary-text-color); }
+.timer.armed .sel-button { border-color: var(--accent-a); background: color-mix(in srgb, var(--accent-a) 12%, transparent); }
+.timer .left { font-variant-numeric: tabular-nums; }
+.now-foot { display: flex; justify-content: center; }
 /* channel cards */
 .chan { display: grid; gap: 12px; }
 .chan-head { display: flex; align-items: center; gap: 10px; }
@@ -106,7 +115,7 @@ export const CONTROL_STYLE = `
 .chan-line { grid-template-columns: auto 110px minmax(0, 1fr) 52px; }
 @media (max-width: 640px) {
   .ctl .card { padding: 16px; border-radius: 20px; }
-  .slider-line { grid-template-columns: 96px minmax(0, 1fr) 44px; gap: 10px; }
+  .slider-line { grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 10px; }
   .chan-line { grid-template-columns: auto minmax(0, 1fr) 44px; }
   .chan-line .chan-name { display: none; }
   .hero { flex-wrap: wrap; gap: 14px; }
@@ -209,6 +218,7 @@ export class ToyControl {
       return;
     }
     container.innerHTML = mode === "simple" ? this.simpleHtml() : this.patternsHtml();
+    this.mountTimer(container.querySelector(".timer-slot"));
     this.bind(container);
     this.update();
     if (mode === "patterns") this.tick();
@@ -244,6 +254,7 @@ export class ToyControl {
         <div class="hero-text">
           <div class="name">${escapeHtml(this.toy.name)}</div>
           <div class="sub">${escapeHtml(t("simple_hint"))}</div>
+          <div class="timer-slot" style="margin-top:8px"></div>
         </div>
         <div class="quick live">
           ${["off", "soft", "medium", "strong"].map((q) => `<button class="small" data-quick="${q}">${escapeHtml(t(`quick_${q}`))}</button>`).join("")}
@@ -299,6 +310,7 @@ export class ToyControl {
             <button data-media="next" title="${escapeHtml(t("next"))}">${icon("next", 30)}</button>
             <button data-media="repeat" title="${escapeHtml(t("repeat"))}">${icon("repeat")}</button>
           </div>
+          <div class="now-foot timer-slot"></div>
         </div>
         <div class="card live" style="display:grid;gap:14px;align-content:start">
           ${settings}
@@ -413,6 +425,51 @@ export class ToyControl {
         this.call("media_player", "play_media", { entity_id: player, media_content_id: el.dataset.play, media_content_type: "music" });
       }
     });
+  }
+
+  /** Sleep timer: a dropdown of durations; once armed its button counts down. */
+  mountTimer(slot) {
+    if (!slot || !this.ent("pattern_player")) return;
+    const t = this.t;
+    const wrap = document.createElement("span");
+    wrap.className = "timer live";
+    wrap.title = t("timer_hint");
+    this.timerSelect = createSelect({
+      className: "small",
+      ariaLabel: t("sleep_timer"),
+      options: [0, 15, 30, 45, 60, 90, 120].map((n) => ({ value: n, label: n ? t("timer_minutes", { n }) : t("timer_off") })),
+      value: null,
+      onChange: (minutes) => {
+        this.call(DOMAIN, "sleep_timer", { device_id: this.toy.device_id, minutes });
+        this.timerSelect.value = null;
+        this.updateTimer();
+      },
+    });
+    wrap.append(this.timerSelect);
+    slot.append(wrap);
+    this.timerWrap = wrap;
+    this.updateTimer();
+    clearInterval(this.timerClock);
+    this.timerClock = setInterval(() => this.updateTimer(), 1000);
+  }
+
+  updateTimer() {
+    if (!this.timerWrap?.isConnected) {
+      clearInterval(this.timerClock);
+      return;
+    }
+    const ends = this.st(this.ent("pattern_player"))?.attributes?.sleep_timer_ends;
+    const remaining = ends ? (new Date(ends).getTime() - Date.now()) / 1000 : 0;
+    const armed = remaining > 0;
+    this.timerWrap.classList.toggle("armed", armed);
+    const text = armed ? this.t("timer_left", { time: fmt(remaining) }) : this.t("sleep_timer");
+    const label = this.timerSelect.querySelector(".sel-label");
+    const html = `${icon("timer", 16)}<span class="left">${escapeHtml(text)}</span>`;
+    if (label.dataset.timer !== html || !label.querySelector(".left")) {
+      label.innerHTML = html;
+      label.dataset.timer = html;
+      label.dataset.html = "";
+    }
   }
 
   paintSlider(input) {
@@ -591,6 +648,7 @@ export class ToyControl {
 
   destroy() {
     cancelAnimationFrame(this.raf);
+    clearInterval(this.timerClock);
     this.container = null;
   }
 }

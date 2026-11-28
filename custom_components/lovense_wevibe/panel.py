@@ -2,7 +2,8 @@
 
 The panel is a plain web component (frontend/pattern-studio.js, no build
 step) that talks to the WebSocket commands in websocket.py. It is visible to
-every user; each user can hide it from the sidebar in their profile.
+every user; each user can hide it from the sidebar in their profile. The
+same files provide a dashboard card, custom:lovense-toy-card.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import hashlib
 from pathlib import Path
 
 from homeassistant.components import panel_custom
+from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
 
@@ -21,6 +23,7 @@ STATIC_URL = f"/{DOMAIN}_static"
 PANEL_URL_PATH = "pattern-studio"
 WEBCOMPONENT = "lovense-pattern-studio"
 MODULE = "pattern-studio.js"
+CARD_MODULE = "lovense-toy-card.js"
 
 
 def _frontend_hash() -> str:
@@ -49,3 +52,5 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         require_admin=False,
         config={"domain": DOMAIN},
     )
+    # the dashboard card (custom:lovense-toy-card) on every dashboard
+    add_extra_js_url(hass, f"{STATIC_URL}/{CARD_MODULE}?v={version}")

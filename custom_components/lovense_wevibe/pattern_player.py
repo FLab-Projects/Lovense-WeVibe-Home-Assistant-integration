@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 import logging
 import random
 from typing import Any, Literal
@@ -37,6 +38,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.util import dt as dt_util
 
 from . import pattern_codec
 from .channels import ChannelPlan, channel_value, plan_channels
@@ -49,6 +51,10 @@ from .toy import Toy
 _LOGGER = logging.getLogger(__name__)
 
 TICK = 0.1
+#: the sleep timer fades out over this many seconds before stopping
+FADE_OUT_S = 8.0
+#: a fade-in starts at this intensity (%)
+FADE_IN_START = 5.0
 #: outputs a pattern can drive
 PATTERN_OUTPUT_TYPES = ("vibrate", "rotate", "constrict", "oscillate")
 #: step of the typed sequence ("5,10,0") at 100 % tempo
@@ -114,6 +120,13 @@ class PatternPlayer:
         self._smoothed: dict[tuple[str, int], float] = {}
         self._task: asyncio.Task[None] | None = None
         self._timer_unsub: CALLBACK_TYPE | None = None
+        #: when the automatic stop (sleep timer, ``minutes``) fires, or None
+        self.timer_ends: datetime | None = None
+        #: 1.0 while playing; falls to 0 during the sleep timer's fade-out
+        self.fade = 1.0
+        self._fade_task: asyncio.Task[None] | None = None
+        #: a gentle start (play_pattern fade_in): raises the intensity step by step
+        self._ramp_task: asyncio.Task[None] | None = None
         self._live_unsub: CALLBACK_TYPE | None = None
         self._plan_key: tuple[Any, ...] | None = None
         self._plan: ChannelPlan | None = None
@@ -155,6 +168,7 @@ class PatternPlayer:
         self.async_unjoin()
         self._cancel_task()
         self._cancel_timer()
+        self._cancel_ramp()
         self._cancel_live()
 
     # -- capabilities -------------------------------------------------------------
@@ -258,8 +272,7 @@ class PatternPlayer:
         self._once = once
         self._smoothed.clear()
         if minutes:
-            self._cancel_timer()
-            self._timer_unsub = async_call_later(self.hass, minutes * 60.0, self._async_time_up)
+            self._arm_timer(minutes)
         if self._task is None or self._task.done():
             # not eager: a very short pattern may switch patterns on its first
             # tick, which must not re-enter here before _task is assigned
@@ -382,8 +395,7 @@ class PatternPlayer:
         self.paused = False
         self._smoothed.clear()
         if minutes:
-            self._cancel_timer()
-            self._timer_unsub = async_call_later(self.hass, minutes * 60.0, self._async_time_up)
+            self._arm_timer(minutes)
         self._apply_follow(state)
         self._reset_position()
         self._changed()
@@ -479,8 +491,11 @@ class PatternPlayer:
 
     @callback
     def async_stop_patterns(self) -> None:
-        """Stop playback and switch off what the pattern drove."""
-        self._cancel_timer()
+        """Stop playback and switch off what the pattern drove.
+
+        A running timer stays armed: it stops whatever plays when it fires.
+        """
+        self._cancel_ramp()
         if not self.playing:
             return
         self._cancel_task()
@@ -492,6 +507,7 @@ class PatternPlayer:
     async def async_stop(self) -> None:
         """Stop playback, timers and every output."""
         self._cancel_timer()
+        self._cancel_ramp()
         self._cancel_live()
         self._cancel_task()
         self.playing = False
@@ -574,8 +590,37 @@ class PatternPlayer:
 
     @callback
     def async_set_intensity(self, value: float) -> None:
+        self._cancel_ramp()  # a hand on the slider wins over a fade-in
         self.intensity = max(0.0, min(100.0, float(value)))
         self._changed()
+
+    @callback
+    def async_fade_in(self, target: float, seconds: float) -> None:
+        """Raise the intensity from a whisper to ``target`` over ``seconds``."""
+        self._cancel_ramp()
+        target = max(0.0, min(100.0, float(target)))
+        start = min(FADE_IN_START, target)
+        self.intensity = start
+        self._changed()
+        self._ramp_task = self.hass.async_create_background_task(
+            self._async_ramp(start, target, seconds), f"{DOMAIN} fade-in"
+        )
+
+    async def _async_ramp(self, start: float, target: float, seconds: float) -> None:
+        steps = max(1, round(seconds))
+        for step in range(1, steps + 1):
+            await asyncio.sleep(seconds / steps)
+            self.intensity = start + (target - start) * step / steps
+            # the entity follows in whole percents, not every second
+            if step % 5 == 0 or step == steps:
+                self._changed()
+        self._ramp_task = None
+
+    @callback
+    def _cancel_ramp(self) -> None:
+        if self._ramp_task is not None:
+            self._ramp_task.cancel()
+            self._ramp_task = None
 
     @callback
     def async_set_tempo(self, value: float) -> None:
@@ -642,18 +687,56 @@ class PatternPlayer:
         if vibrator is None:
             return
         self.toy.async_set_level("vibrate", vibrator, level)
+        self._arm_timer(minutes)
+
+    @callback
+    def async_set_sleep_timer(self, minutes: float) -> None:
+        """Stop everything in N minutes, fading out gently; 0 cancels the timer."""
+        if minutes > 0:
+            self._arm_timer(minutes)
+        else:
+            self._cancel_timer()
+        self._changed()
+
+    @property
+    def _fade_factor(self) -> float:
+        """The fade-out of this player, or of the leader driving it."""
+        return self.fade * (self.leader.fade if self.leader is not None else 1.0)
+
+    @callback
+    def _arm_timer(self, minutes: float) -> None:
+        self._cancel_timer()
+        self.timer_ends = dt_util.utcnow() + timedelta(minutes=minutes)
         self._timer_unsub = async_call_later(self.hass, minutes * 60.0, self._async_time_up)
 
     @callback
     def _async_time_up(self, _now: Any) -> None:
         self._timer_unsub = None
-        self.hass.async_create_task(self.async_stop(), f"{DOMAIN} timer stop")
+        self.timer_ends = None
+        self._fade_task = self.hass.async_create_background_task(
+            self._async_fade_out(), f"{DOMAIN} timer fade-out"
+        )
+
+    async def _async_fade_out(self) -> None:
+        """Patterns, music and follow mode fade out over a few seconds, then stop."""
+        if self.playing and not self.paused:
+            steps = max(1, round(FADE_OUT_S / TICK))
+            for step in range(1, steps + 1):
+                self.fade = 1.0 - step / steps
+                await asyncio.sleep(TICK)
+        self._fade_task = None
+        await self.async_stop()
 
     @callback
     def _cancel_timer(self) -> None:
         if self._timer_unsub is not None:
             self._timer_unsub()
             self._timer_unsub = None
+        if self._fade_task is not None and asyncio.current_task() is not self._fade_task:
+            self._fade_task.cancel()
+            self._fade_task = None
+        self.timer_ends = None
+        self.fade = 1.0
 
     @callback
     def _cancel_task(self) -> None:
@@ -673,6 +756,7 @@ class PatternPlayer:
     def _async_on_link_lost(self) -> None:
         self._cancel_task()
         self._cancel_timer()
+        self._cancel_ramp()
         self._cancel_live()
         self.playing = False
         self.paused = False
@@ -724,7 +808,7 @@ class PatternPlayer:
         """
         for member in self.members:
             member._apply_values(values, intensity=intensity, smooth=smooth)
-        gain = self.intensity / 100.0 if intensity else 1.0
+        gain = (self.intensity / 100.0 if intensity else 1.0) * self._fade_factor
         plan = self.channel_plan(values)
         ranges = {(kind, index): (low, high) for kind, index, low, high in self.pattern_outputs()}
         alpha = 1.0 - 0.9 * self.smoothness / 100.0 if smooth else 1.0
@@ -745,7 +829,7 @@ class PatternPlayer:
     def _apply_frame(self, pattern: Pattern, time_ms: float) -> None:
         for member in self.members:
             member._apply_frame(pattern, time_ms)
-        gain = self.intensity / 100.0
+        gain = self.intensity / 100.0 * self._fade_factor
         alpha = 1.0 - 0.9 * self.smoothness / 100.0
         plan = self.channel_plan(pattern.tracks)
         ranges = {(kind, index): (low, high) for kind, index, low, high in self.pattern_outputs()}

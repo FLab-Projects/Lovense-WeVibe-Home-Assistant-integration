@@ -222,6 +222,7 @@
     "bluetooth_adapters",
     "ffmpeg",
     "file_upload",
+    "frontend",
     "http",
     "media_source",
     "panel_custom"
@@ -231,5 +232,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/issues",
   "requirements": [],
-  "version": "0.11.0"
+  "version": "0.12.0"
 }

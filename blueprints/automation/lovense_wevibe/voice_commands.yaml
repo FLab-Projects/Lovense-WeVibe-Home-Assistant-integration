@@ -1,0 +1,218 @@
+blueprint:
+  name: Toy voice commands
+  description: >-
+    Control a toy by voice or text through Assist — works with a fully local
+    voice pipeline. Say the words in any of the lists (both English and
+    Russian are set up; edit them freely: [optional] words and (a|b)
+    alternatives work). {level} and {minutes} take a number, {pattern} a
+    pattern's name. Part of the Lovense & WeVibe integration.
+  domain: automation
+  author: FLab-Projects
+  source_url: https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/blob/main/blueprints/automation/lovense_wevibe/voice_commands.yaml
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    toy:
+      name: Toy
+      selector:
+        device:
+          integration: lovense_wevibe
+    safety_minutes:
+      name: Stop by itself after
+      description: A level or pattern started by voice stops after this long.
+      default: 30
+      selector:
+        number:
+          min: 1
+          max: 240
+          step: 1
+          unit_of_measurement: min
+    step:
+      name: Stronger / weaker step
+      default: 15
+      selector:
+        number:
+          min: 5
+          max: 50
+          step: 5
+          unit_of_measurement: "%"
+    level_sentences:
+      name: Set the vibration ({level} in percent)
+      default:
+        - "vibration [at] {level} [percent|%]"
+        - "вибрация [на] {level} [процент|процента|процентов|%]"
+      selector:
+        text:
+          multiple: true
+    pattern_sentences:
+      name: Play a pattern ({pattern})
+      default:
+        - "play [the] pattern {pattern}"
+        - "(включи|поставь) паттерн {pattern}"
+      selector:
+        text:
+          multiple: true
+    stronger_sentences:
+      name: Stronger
+      default:
+        - "stronger"
+        - "[ещё|еще] сильнее"
+      selector:
+        text:
+          multiple: true
+    weaker_sentences:
+      name: Weaker
+      default:
+        - "(weaker|gentler|softer)"
+        - "[ещё|еще] (слабее|мягче|нежнее)"
+      selector:
+        text:
+          multiple: true
+    next_sentences:
+      name: Next pattern
+      default:
+        - "next pattern"
+        - "следующий паттерн"
+      selector:
+        text:
+          multiple: true
+    pause_sentences:
+      name: Pause
+      default:
+        - "pause [the] toy"
+        - "(игрушку на паузу|пауза игрушки|поставь игрушку на паузу)"
+      selector:
+        text:
+          multiple: true
+    resume_sentences:
+      name: Go on
+      default:
+        - "(resume|continue) [the] toy"
+        - "(продолжи|продолжай) [игрушку]"
+      selector:
+        text:
+          multiple: true
+    stop_sentences:
+      name: Stop
+      default:
+        - "stop [the] toy"
+        - "(стоп|выключи|останови) игрушку"
+        - "стоп игрушка"
+      selector:
+        text:
+          multiple: true
+    timer_sentences:
+      name: Stop in N minutes ({minutes})
+      default:
+        - "stop [the] toy in {minutes} minute[s]"
+        - "(выключи|останови) игрушку через {minutes} (минуту|минуты|минут)"
+      selector:
+        text:
+          multiple: true
+
+mode: queued
+
+triggers:
+  - { trigger: conversation, command: !input level_sentences, id: level }
+  - { trigger: conversation, command: !input pattern_sentences, id: pattern }
+  - { trigger: conversation, command: !input stronger_sentences, id: stronger }
+  - { trigger: conversation, command: !input weaker_sentences, id: weaker }
+  - { trigger: conversation, command: !input next_sentences, id: next }
+  - { trigger: conversation, command: !input pause_sentences, id: pause }
+  - { trigger: conversation, command: !input resume_sentences, id: resume }
+  - { trigger: conversation, command: !input stop_sentences, id: stop }
+  - { trigger: conversation, command: !input timer_sentences, id: timer }
+
+variables:
+  toy: !input toy
+  safety_minutes: !input safety_minutes
+  step: !input step
+  # the toy's Patterns player: one per toy, whatever its name or language
+  player: >-
+    {{ device_entities(toy) | select('match', 'media_player[.]') | first | default('') }}
+  volume: "{{ state_attr(player, 'volume_level') | float(1) }}"
+  # numbers may come as digits or (rarely) words: digits only here
+  number: >-
+    {% set raw = trigger.slots.level | default(trigger.slots.minutes | default('')) %}
+    {{ raw | regex_replace('[^0-9]', '') | int(-1) }}
+  russian: "{{ trigger.sentence is search('[а-яё]', ignorecase=True) }}"
+
+actions:
+  - choose:
+      - conditions: "{{ trigger.id == 'level' }}"
+        sequence:
+          - if: "{{ number < 0 or number > 100 }}"
+            then:
+              - set_conversation_response: >-
+                  {{ 'Не понял уровень.' if russian else "I didn't catch the level." }}
+              - stop: unclear level
+          - if: "{{ number == 0 }}"
+            then:
+              - action: lovense_wevibe.stop
+                data: { device_id: "{{ toy }}" }
+            else:
+              - action: lovense_wevibe.vibrate_for
+                data:
+                  device_id: "{{ toy }}"
+                  level: "{{ (number / 5) | round(0) | int }}"
+                  minutes: "{{ safety_minutes }}"
+          - set_conversation_response: >-
+              {{ ('Вибрация ' if russian else 'Vibration ') ~ number ~ ' %' }}
+      - conditions: "{{ trigger.id == 'pattern' }}"
+        sequence:
+          - action: lovense_wevibe.play_pattern
+            continue_on_error: true
+            data:
+              device_id: "{{ toy }}"
+              pattern: "{{ trigger.slots.pattern }}"
+              minutes: "{{ safety_minutes }}"
+          - set_conversation_response: >-
+              {% if is_state(player, 'playing') %}
+                {{ ('Играет ' if russian else 'Playing ') ~ state_attr(player, 'media_title') }}
+              {% else %}
+                {{ ('Не нашёл паттерн ' if russian else "Can't find the pattern ") ~ trigger.slots.pattern }}
+              {% endif %}
+      - conditions: "{{ trigger.id in ['stronger', 'weaker'] }}"
+        sequence:
+          - action: media_player.volume_set
+            target: { entity_id: "{{ player }}" }
+            data:
+              volume_level: >-
+                {% set delta = (step / 100) * (1 if trigger.id == 'stronger' else -1) %}
+                {{ [[volume + delta, 0.05] | max, 1] | min | round(2) }}
+          - set_conversation_response: >-
+              {% if trigger.id == 'stronger' %}{{ 'Сильнее' if russian else 'Stronger' }}
+              {% else %}{{ 'Мягче' if russian else 'Softer' }}{% endif %}
+      - conditions: "{{ trigger.id == 'next' }}"
+        sequence:
+          - action: media_player.media_next_track
+            target: { entity_id: "{{ player }}" }
+          - set_conversation_response: "{{ 'Следующий' if russian else 'Next' }}"
+      - conditions: "{{ trigger.id == 'pause' }}"
+        sequence:
+          - action: media_player.media_pause
+            target: { entity_id: "{{ player }}" }
+          - set_conversation_response: "{{ 'Пауза' if russian else 'Paused' }}"
+      - conditions: "{{ trigger.id == 'resume' }}"
+        sequence:
+          - action: media_player.media_play
+            target: { entity_id: "{{ player }}" }
+          - set_conversation_response: "{{ 'Продолжаю' if russian else 'Going on' }}"
+      - conditions: "{{ trigger.id == 'stop' }}"
+        sequence:
+          - action: lovense_wevibe.stop
+            data: { device_id: "{{ toy }}" }
+          - set_conversation_response: "{{ 'Остановлено' if russian else 'Stopped' }}"
+      - conditions: "{{ trigger.id == 'timer' }}"
+        sequence:
+          - if: "{{ number < 1 }}"
+            then:
+              - set_conversation_response: >-
+                  {{ 'Не понял, через сколько минут.' if russian else "I didn't catch the minutes." }}
+              - stop: unclear minutes
+          - action: lovense_wevibe.sleep_timer
+            data:
+              device_id: "{{ toy }}"
+              minutes: "{{ number }}"
+          - set_conversation_response: >-
+              {{ ('Выключу через ' ~ number ~ ' мин') if russian else ('Stopping in ' ~ number ~ ' min') }}

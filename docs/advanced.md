@@ -42,9 +42,11 @@ Toy actions target devices (`device_id`, one or several):
 
 | Action | What it does |
 |---|---|
-| `lovense_wevibe.play_pattern` | Play a library pattern (name or id), a share code, a Lovense pattern or `5,10,0`. Optional `intensity`, `tempo`, `minutes` (automatic stop), `loop: false` (play once) |
+| `lovense_wevibe.play_pattern` | Play a library pattern (name or id), a share code, a Lovense pattern or `5,10,0`. Optional `intensity`, `tempo`, `minutes` (automatic stop), `loop: false` (play once), `fade_in` (minutes to rise from a whisper to the intensity) |
 | `lovense_wevibe.vibrate_for` | Vibrate at `level` (0–20) for `minutes`, then stop |
 | `lovense_wevibe.stop` | Stop every output, pattern and music |
+| `lovense_wevibe.sleep_timer` | Stop everything in `minutes`, fading patterns and music out (0 cancels); the player shows it as the `sleep_timer_ends` attribute |
+| `lovense_wevibe.probe_motion` | Experimental, Lovense only: listen to the toy's motion sensor for `seconds` and return what it sent (see [motion sensors](#motion-sensors-experimental)) |
 | `lovense_wevibe.follow` | Let an entity drive the toy live: `entity_id`, optional `attribute`, `min` / `max` (default: the entity's own min/max, else 0–100), `output` (vibrate, rotate, constrict, oscillate), `minutes` |
 
 Emergency stop, no target: `lovense_wevibe.stop_all` stops every toy,
@@ -146,6 +148,16 @@ Tracks are output kinds — `vibrate`, `rotate` (−1…1, sign = direction),
 `ease`. Up to 2 hours and 20 000 keyframes. A share code is the same JSON,
 zlib-compressed and base64url-encoded after `LWP1:`. Source:
 [pattern_model.py](../custom_components/lovense_wevibe/pattern_model.py).
+
+### Motion sensors (experimental)
+
+Lovense's own app can let one toy drive another — move a Max and a Nora
+answers. The protocol documented by the Buttplug project describes a motion
+stream for Max and Nora: after `StartMove:1;` the toy sends accelerometer
+readings (`G` and three 16-bit numbers) until `StopMove:1;`. Which toys and
+firmwares really do that is not known yet — `probe_motion` finds out: run
+it in *Developer tools → Actions*, move the toy, and look at
+`motion_readings`. Reports with the model are welcome in the issues.
 
 ## How strong is strong
 

@@ -305,6 +305,10 @@
         "loop": {
           "name": "Loop",
           "description": "Turn off to play the pattern only once."
+        },
+        "fade_in": {
+          "name": "Fade in",
+          "description": "Minutes to rise from a whisper to the intensity (a gentle start, e.g. for an alarm)."
         }
       }
     },
@@ -393,6 +397,34 @@
         "minutes": {
           "name": "Minutes",
           "description": "Stop automatically after this many minutes."
+        }
+      }
+    },
+    "sleep_timer": {
+      "name": "Sleep timer",
+      "description": "Stops everything the toy plays in N minutes, fading patterns and music out gently. 0 cancels the timer.",
+      "fields": {
+        "device_id": {
+          "name": "Toys",
+          "description": "Toys to control."
+        },
+        "minutes": {
+          "name": "Minutes",
+          "description": "In how many minutes to stop; 0 cancels."
+        }
+      }
+    },
+    "probe_motion": {
+      "name": "Test the motion sensor (experimental)",
+      "description": "Asks a Lovense toy for its motion data for a few seconds and shows what came back. Move the toy while it runs. For finding out which toys can drive others with their movement.",
+      "fields": {
+        "device_id": {
+          "name": "Toys",
+          "description": "Lovense toys to test."
+        },
+        "seconds": {
+          "name": "Seconds",
+          "description": "How long to listen."
         }
       }
     }

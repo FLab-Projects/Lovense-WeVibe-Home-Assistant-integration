@@ -1,0 +1,62 @@
+blueprint:
+  name: Toy battery low
+  description: >-
+    A reminder to charge: when a toy's battery drops below the level you
+    choose, run your notification (a phone notification, a message, a light).
+    The toy and its battery are in the variables {{ toy }} and {{ battery }}.
+    Part of the Lovense & WeVibe integration.
+  domain: automation
+  author: FLab-Projects
+  source_url: https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/blob/main/blueprints/automation/lovense_wevibe/low_battery.yaml
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    batteries:
+      name: Batteries
+      description: The toys' battery sensors.
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - integration: lovense_wevibe
+              domain: sensor
+              device_class: battery
+    threshold:
+      name: Below
+      default: 20
+      selector:
+        number:
+          min: 5
+          max: 90
+          step: 5
+          unit_of_measurement: "%"
+    notify:
+      name: Then
+      description: >-
+        What to do. By default a notification in Home Assistant; pick your
+        phone's notify action instead, with the message
+        "{{ toy }}: {{ battery }} %".
+      default:
+        - action: persistent_notification.create
+          data:
+            notification_id: lovense_wevibe_battery
+            title: "🔋 {{ toy }}"
+            message: "{{ toy }}: {{ battery }} %"
+      selector:
+        action: {}
+
+mode: queued
+
+triggers:
+  - trigger: numeric_state
+    entity_id: !input batteries
+    below: !input threshold
+
+variables:
+  toy: >-
+    {{ device_attr(device_id(trigger.entity_id), 'name_by_user')
+       or device_attr(device_id(trigger.entity_id), 'name')
+       or trigger.to_state.name }}
+  battery: "{{ trigger.to_state.state | int(0) }}"
+
+actions: !input notify

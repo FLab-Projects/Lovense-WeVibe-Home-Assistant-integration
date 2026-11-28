@@ -38,6 +38,8 @@ SERVICE_EXPORT_PATTERN = "export_pattern"
 SERVICE_DELETE_PATTERN = "delete_pattern"
 SERVICE_STOP_ALL = "stop_all"
 SERVICE_FOLLOW = "follow"
+SERVICE_SLEEP_TIMER = "sleep_timer"
+SERVICE_PROBE_MOTION = "probe_motion"
 
 ATTR_LEVEL = "level"
 ATTR_MINUTES = "minutes"
@@ -56,6 +58,7 @@ ATTR_ATTRIBUTE = "attribute"
 ATTR_MIN = "min"
 ATTR_MAX = "max"
 ATTR_OUTPUT = "output"
+ATTR_FADE_IN = "fade_in"
 
 FETCH_TIMEOUT = 15
 EXPORT_FORMATS = ("share_code", "json", "funscript", "lovense")
@@ -78,6 +81,7 @@ PLAY_PATTERN_SCHEMA = vol.Schema(
         vol.Optional(ATTR_TEMPO): vol.All(vol.Coerce(float), vol.Range(min=25, max=400)),
         vol.Optional(ATTR_MINUTES): vol.All(vol.Coerce(float), vol.Range(min=0.1, max=720)),
         vol.Optional(ATTR_LOOP): cv.boolean,
+        vol.Optional(ATTR_FADE_IN): vol.All(vol.Coerce(float), vol.Range(min=0, max=120)),
     }
 )
 IMPORT_PATTERN_SCHEMA = vol.Schema(
@@ -100,6 +104,18 @@ EXPORT_PATTERN_SCHEMA = vol.Schema(
 )
 DELETE_PATTERN_SCHEMA = vol.Schema({vol.Required(ATTR_PATTERN): cv.string})
 STOP_ALL_SCHEMA = vol.Schema({})
+PROBE_MOTION_SCHEMA = vol.Schema(
+    {
+        **_DEVICES,
+        vol.Optional("seconds", default=10): vol.All(vol.Coerce(float), vol.Range(min=2, max=30)),
+    }
+)
+SLEEP_TIMER_SCHEMA = vol.Schema(
+    {
+        **_DEVICES,
+        vol.Required(ATTR_MINUTES): vol.All(vol.Coerce(float), vol.Range(min=0, max=720)),
+    }
+)
 FOLLOW_SCHEMA = vol.Schema(
     {
         **_DEVICES,
@@ -192,6 +208,23 @@ def async_setup_services(hass: HomeAssistant) -> None:
         for runtime in _runtimes(hass, call):
             await runtime.player.async_stop()
 
+    async def _probe_motion(call: ServiceCall) -> ServiceResponse:
+        results = {}
+        for runtime in _runtimes(hass, call):
+            toy = runtime.toy
+            if toy.brand != "lovense":
+                results[toy.address] = {"model": toy.model_name, "error": "Lovense toys only"}
+                continue
+            try:
+                results[toy.address] = await toy.async_probe_motion(call.data["seconds"])
+            except ToyNotConnectedError as err:
+                raise not_connected_error(err) from err
+        return {"toys": results}
+
+    async def _sleep_timer(call: ServiceCall) -> None:
+        for runtime in _runtimes(hass, call):
+            runtime.player.async_set_sleep_timer(call.data[ATTR_MINUTES])
+
     async def _vibrate_for(call: ServiceCall) -> None:
         for runtime in _runtimes(hass, call):
             try:
@@ -214,6 +247,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 player.async_play(target, minutes=call.data.get(ATTR_MINUTES), once=loop is False)
             except ToyNotConnectedError as err:
                 raise not_connected_error(err) from err
+            if fade_in := call.data.get(ATTR_FADE_IN):
+                # from a whisper up to the intensity (given, or the toy's own)
+                player.async_fade_in(player.intensity, fade_in * 60.0)
 
     async def _import_pattern(call: ServiceCall) -> ServiceResponse:
         filename = call.data.get(ATTR_FILENAME)
@@ -297,3 +333,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
     register(DOMAIN, SERVICE_DELETE_PATTERN, _delete_pattern, schema=DELETE_PATTERN_SCHEMA)
     register(DOMAIN, SERVICE_STOP_ALL, _stop_all, schema=STOP_ALL_SCHEMA)
     register(DOMAIN, SERVICE_FOLLOW, _follow, schema=FOLLOW_SCHEMA)
+    register(DOMAIN, SERVICE_SLEEP_TIMER, _sleep_timer, schema=SLEEP_TIMER_SCHEMA)
+    register(
+        DOMAIN,
+        SERVICE_PROBE_MOTION,
+        _probe_motion,
+        schema=PROBE_MOTION_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )

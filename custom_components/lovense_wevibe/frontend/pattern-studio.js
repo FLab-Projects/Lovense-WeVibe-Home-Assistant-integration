@@ -35,6 +35,7 @@ import { DIALOG_STYLE, confirmDialog, openDialog, toast } from "./studio-dialogs
 import { RECORDER_STYLE, Recorder } from "./studio-recorder.js";
 import { SELECT_STYLE, createSelect } from "./studio-select.js";
 import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
+import { LOCK_STYLE, StudioLock, lockIcon } from "./studio-lock.js";
 
 const GRID_MS = 50;
 const CHART_PAD = 12;
@@ -197,6 +198,7 @@ ${DIALOG_STYLE}
 ${RECORDER_STYLE}
 ${SELECT_STYLE}
 ${CONTROL_STYLE}
+${LOCK_STYLE}
 `;
 
 function readMode() {
@@ -245,6 +247,20 @@ class LovensePatternStudio extends HTMLElement {
     this._onResize = () => this._renderChart();
     this._onFullscreen = () => this._renderFullscreen();
     this._onPaste = (event) => this._handlePaste(event);
+    this._lock = new StudioLock({
+      host: this,
+      t: this._t,
+      ws: (type, data) => this._ws(type, data),
+      onStop: () => this._stopAll(),
+      onLocked: (locked) => {
+        if (!locked) return;
+        // nothing keeps running behind the curtain
+        this._recorder?.close();
+        if (this._preview) this._stopPreview();
+        this._setDrawer(false);
+        this.shadowRoot.querySelectorAll(".dialog-backdrop, .sel-pop").forEach((node) => node.remove());
+      },
+    });
   }
 
   // -- Home Assistant panel API ---------------------------------------------------
@@ -285,6 +301,7 @@ class LovensePatternStudio extends HTMLElement {
     window.addEventListener("resize", this._onResize);
     document.addEventListener("fullscreenchange", this._onFullscreen);
     window.addEventListener("paste", this._onPaste);
+    this._lock.check();
   }
 
   disconnectedCallback() {
@@ -337,8 +354,18 @@ class LovensePatternStudio extends HTMLElement {
   // -- startup ---------------------------------------------------------------------
 
   async _start() {
+    this.classList.add("locked"); // nothing shows until the PIN question is answered
     this._renderShell();
+    await this._lock.load();
+    if (!this._lock.locked) this.classList.remove("locked");
+    this._renderLockButton();
     await Promise.all([this._loadLibrary(), this._loadToys()]);
+    // the dashboard card's pencil: /pattern-studio?edit=<pattern id>
+    const edit = new URLSearchParams(location.search).get("edit");
+    if (edit) {
+      history.replaceState(history.state, "", location.pathname);
+      this._editFromPlayer(edit);
+    }
   }
 
   async _loadLibrary() {
@@ -394,6 +421,7 @@ class LovensePatternStudio extends HTMLElement {
         <span class="title">Pattern Studio</span>
         <span class="toy-slot"></span>
         <span class="status"></span>
+        <button class="icon-button lock-button" hidden></button>
         <button class="icon-button fullscreen" title="${escapeHtml(t("fullscreen"))}" aria-label="${escapeHtml(t("fullscreen"))}"></button>
         <button class="panic small" title="${escapeHtml(t("stop_all_hint"))}">■<span class="label"> ${escapeHtml(t("stop_all"))}</span></button>
       </div>
@@ -454,6 +482,7 @@ class LovensePatternStudio extends HTMLElement {
     });
     root.querySelector(".panic").addEventListener("click", () => this._stopAll());
     root.querySelector(".fullscreen").addEventListener("click", () => this._toggleFullscreen());
+    root.querySelector(".lock-button").addEventListener("click", () => (this._isAdmin ? this._pinDialog() : this._lock.lock()));
     root.querySelector(".modes").addEventListener("click", (event) => {
       const button = event.target.closest("[data-view]");
       if (button) this._setView(button.dataset.view);
@@ -586,6 +615,69 @@ class LovensePatternStudio extends HTMLElement {
     box.innerHTML = `<span class="led"></span><span class="status-text">${escapeHtml(this._t(connected ? "connected" : "disconnected"))}</span>${
       hasBattery ? `<span class="battery"><span class="battery-icon"><i style="width:${clamp(battery, 0, 100) * 0.13}px"></i></span>${Math.round(battery)}%</span>` : ""
     }`;
+  }
+
+  _renderLockButton() {
+    const button = this.shadowRoot.querySelector(".lock-button");
+    if (!button) return;
+    const enabled = this._lock.status.enabled;
+    const label = this._t(this._isAdmin ? "pin_settings" : "lock_now");
+    button.hidden = !enabled && !this._isAdmin;
+    button.innerHTML = lockIcon(20);
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.style.opacity = enabled ? "1" : ".6";
+  }
+
+  /** Admin: set, change or remove the PIN; lock right away. */
+  async _pinDialog() {
+    const t = this._t;
+    const status = this._lock.status;
+    const content = `
+      <p class="hint" style="margin-top:0;line-height:1.5">${escapeHtml(t("pin_hint"))}</p>
+      <label class="field">${escapeHtml(t("pin_new"))}</label>
+      <input class="pin-1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8">
+      <label class="field">${escapeHtml(t("pin_repeat"))}</label>
+      <input class="pin-2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8">
+      <label class="field">${escapeHtml(t("pin_auto"))}</label>
+      <input class="pin-minutes" type="number" min="1" max="240" step="1" value="${status.lock_minutes || 5}">`;
+    const actions = [];
+    if (status.enabled) actions.push({ id: "remove", label: t("pin_remove") });
+    actions.push({ id: "cancel", label: t("cancel") });
+    if (status.enabled) actions.push({ id: "lock", label: t("lock_now") });
+    actions.push({ id: "save", label: t("pin_save"), kind: "primary" });
+    const { action } = await openDialog(this.shadowRoot, {
+      title: t("pin_title"),
+      content,
+      actions,
+      validate: async (dialog, chosen) => {
+        if (chosen === "lock") return "";
+        const minutes = clamp(Math.round(Number(dialog.querySelector(".pin-minutes").value) || 5), 1, 240);
+        try {
+          if (chosen === "remove") {
+            await this._lock.setStatus(await this._ws("studio/set_pin", { pin: null, lock_minutes: minutes }));
+            this._toast(t("pin_removed"));
+            return "";
+          }
+          const pin = dialog.querySelector(".pin-1").value.trim();
+          const again = dialog.querySelector(".pin-2").value.trim();
+          if (!pin && !again && status.enabled) {
+            // only the minutes changed: no "pin" keeps the PIN
+            await this._lock.setStatus(await this._ws("studio/set_pin", { lock_minutes: minutes }));
+            return "";
+          }
+          if (!/^\d{4,8}$/.test(pin)) return t("pin_bad");
+          if (pin !== again) return t("pin_mismatch");
+          await this._lock.setStatus(await this._ws("studio/set_pin", { pin, lock_minutes: minutes }));
+          this._toast(t("pin_saved"));
+        } catch (err) {
+          return err?.message || t("error");
+        }
+        return "";
+      },
+    });
+    this._renderLockButton();
+    if (action === "lock") this._lock.lock();
   }
 
   _toggleFullscreen() {

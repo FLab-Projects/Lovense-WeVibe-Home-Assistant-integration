@@ -1,0 +1,105 @@
+blueprint:
+  name: Toy wake-up alarm
+  description: >-
+    Wake up gently: a pattern starts as a whisper some minutes before the
+    alarm time, rises to full strength right at it, keeps going a little
+    while and stops by itself. Part of the Lovense & WeVibe integration.
+  domain: automation
+  author: FLab-Projects
+  source_url: https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration/blob/main/blueprints/automation/lovense_wevibe/wake_up_alarm.yaml
+  homeassistant:
+    min_version: "2026.10.0"
+  input:
+    wake_time:
+      name: Alarm time
+      description: The moment it reaches full strength.
+      selector:
+        time: {}
+    weekdays:
+      name: On these days
+      default: [mon, tue, wed, thu, fri]
+      selector:
+        select:
+          multiple: true
+          options:
+            - { label: Monday, value: mon }
+            - { label: Tuesday, value: tue }
+            - { label: Wednesday, value: wed }
+            - { label: Thursday, value: thu }
+            - { label: Friday, value: fri }
+            - { label: Saturday, value: sat }
+            - { label: Sunday, value: sun }
+    toys:
+      name: Toys
+      selector:
+        device:
+          integration: lovense_wevibe
+          multiple: true
+    pattern:
+      name: Pattern
+      description: A pattern's name or id (generated:wave, generated:pulse, …).
+      default: generated:wave
+      selector:
+        text: {}
+    ramp_minutes:
+      name: Rise over
+      description: How long before the alarm time it starts, barely felt.
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: min
+    intensity:
+      name: Full strength
+      default: 70
+      selector:
+        number:
+          min: 5
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+    hold_minutes:
+      name: Then keep going for
+      description: After the alarm time; then it stops by itself.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          step: 1
+          unit_of_measurement: min
+
+mode: single
+
+trigger_variables:
+  wake: !input wake_time
+  ramp: !input ramp_minutes
+
+triggers:
+  # true once a minute: when "now" reaches the alarm time minus the rise
+  - trigger: template
+    value_template: >-
+      {{ now().strftime('%H:%M')
+         == (today_at(wake) - timedelta(minutes=ramp | int)).strftime('%H:%M') }}
+
+variables:
+  weekdays: !input weekdays
+  ramp_minutes: !input ramp_minutes
+  hold_minutes: !input hold_minutes
+
+conditions:
+  # the day of the alarm itself (the rise may start the evening before)
+  - condition: template
+    value_template: >-
+      {{ (now() + timedelta(minutes=ramp_minutes | int)).strftime('%a') | lower in weekdays }}
+
+actions:
+  - action: lovense_wevibe.play_pattern
+    data:
+      device_id: !input toys
+      pattern: !input pattern
+      intensity: !input intensity
+      fade_in: "{{ ramp_minutes }}"
+      minutes: "{{ ramp_minutes + hold_minutes }}"

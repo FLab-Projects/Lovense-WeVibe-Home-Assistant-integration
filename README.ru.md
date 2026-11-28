@@ -56,8 +56,14 @@ Assistant или **Bluetooth-прокси на ESPHome** в любой комн�
   у игрушки есть.
 - 📥 **Импорт откуда угодно** — funscript, паттерны Lovense, CSV, коды
   обмена; свои паттерны можно экспортировать и делиться ими.
-- 🤖 **Автоматизации и blueprints** — запуск, остановка и таймеры; пять
-  готовых blueprints импортируются в один клик.
+- 🤖 **Автоматизации и blueprints** — запуск, остановка и таймеры; восемь
+  готовых blueprints импортируются в один клик: будильник, напоминание о
+  заряде, голосовые команды и другие.
+- 🎙️ **Голосовые команды** — «вибрация на 40 процентов», «сильнее»,
+  «выключи игрушку через 20 минут» через Assist; полностью локально, если
+  ваш голосовой конвейер локальный.
+- ⏱️ **Таймер сна и PIN** — всё плавно затихает к выбранному времени; PIN
+  закрывает студию на общем планшете.
 - 💞 **Вместе** — игрушки объединяются в группу, как колонки: один паттерн
   или песня, все в такт, у каждой своя сила.
 - 📈 **Следовать за чем угодно** — датчик пульса, ползунок или яркость
@@ -145,9 +151,24 @@ Assistant.
 
 ### На дашборде
 
-У каждой игрушки есть медиаплеер **«Паттерны»**, список **«Паттерн»**,
-ползунки и датчик батареи. Простая карточка для начала (ID сущностей
-зависят от имени игрушки и языка — выберите их в редакторе карточки):
+У интеграции есть своя карточка — экран **«Просто»** или **«Паттерны»**
+из студии для одной игрушки, с подключением, зарядом и кнопкой стопа.
+Добавьте её из списка карточек (*Lovense & WeVibe toy*) или в YAML:
+
+```yaml
+type: custom:lovense-toy-card
+device_id: ID_УСТРОЙСТВА_ИГРУШКИ   # необязательно: иначе первая игрушка
+mode: simple                       # или: patterns
+```
+
+<p align="center">
+  <img src="images/card-ru.png" alt="Карточка игрушки в режимах «Просто» и «Паттерны»" width="760">
+</p>
+
+Больше нравятся стандартные карточки? У каждой игрушки есть медиаплеер
+**«Паттерны»**, список **«Паттерн»**, ползунки и датчик батареи (ID
+сущностей зависят от имени игрушки и языка — выберите их в редакторе
+карточки):
 
 ```yaml
 type: vertical-stack
@@ -205,6 +226,11 @@ cards:
 библиотека с поиском и папками: нажатие запускает паттерн, карандаш
 открывает его в редакторе.
 
+**Таймер сна** (под плеером и в режиме «Просто») останавливает всё, что
+играет игрушка, через 15 минут — 2 часа: паттерны и музыка затихают за
+несколько секунд, а не обрываются. Если тем временем подвинуть ползунок,
+таймер не сбрасывается.
+
 <p align="center">
   <img src="images/studio-simple-ru.png" alt="Режим «Просто»: карточка на каждый канал" width="900">
 </p>
@@ -240,6 +266,18 @@ cards:
 
 <p align="center">
   <img src="images/studio-mobile-ru.png" alt="Pattern Studio на телефоне: «Просто», «Паттерны» и запись" width="900">
+</p>
+
+**PIN** — для планшета, которым пользуется вся семья. Администратор задаёт
+PIN из 4–8 цифр замком в шапке; дальше студия спрашивает его при открытии
+и после нескольких минут без касаний, как телефон. **«Стоп всё»** работает
+и на экране блокировки. Это шторка, а не сейф: кто может пользоваться Home
+Assistant, доберётся до сущностей игрушки и карточки на дашборде, поэтому
+для настоящих ограничений используйте пользователей и дашборды самого Home
+Assistant.
+
+<p align="center">
+  <img src="images/studio-lock-ru.png" alt="Экран блокировки с PIN" width="700">
 </p>
 
 ### Обмен паттернами 🔗
@@ -333,6 +371,28 @@ tap_action:
 | **Следовать за датчиком, пока включён переключатель** | Пульс, шум, ползунок на дашборде управляют игрушкой вживую | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Ffollow_while_on.yaml) |
 | **Играть вместе с медиаплеером** | Паттерн, пока играет ТВ, стоп на паузе | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fplay_with_media.yaml) |
 | **Экстренная остановка** | Любая кнопка, пульт, дверь или человек сразу останавливают все игрушки | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Femergency_stop.yaml) |
+| **Будильник** | Паттерн начинается едва ощутимо до времени будильника, к нему выходит на полную силу, затем останавливается сам | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fwake_up_alarm.yaml) |
+| **Заряд на исходе** | Напоминание зарядить — уведомление в Home Assistant или на телефон | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Flow_battery.yaml) |
+| **Голосовые команды** | Управление игрушкой через Assist (см. ниже) | [![Import](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FFLab-Projects%2FLovense-WeVibe-Home-Assistant-integration%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Flovense_wevibe%2Fvoice_commands.yaml) |
+
+### Голосовые команды 🎙️
+
+Blueprint *Voice commands* учит Assist нескольким фразам для одной
+игрушки, по-русски и по-английски. Всё работает на вашем Home Assistant:
+с локальным голосовым конвейером (Whisper + Piper или просто текст в окне
+Assist) ничего не уходит из дома.
+
+| Скажите | Что будет |
+|---|---|
+| *вибрация на 40 процентов* | Вибрация 40 % (0 — стоп), с автоматической остановкой |
+| *включи паттерн Океан 03* | Паттерн по названию |
+| *сильнее* / *слабее* | Общая мощность ± 15 % |
+| *следующий паттерн*, *поставь игрушку на паузу*, *продолжи* | Плеер |
+| *выключи игрушку* | Стоп |
+| *выключи игрушку через 20 минут* | Таймер сна |
+
+Все списки фраз меняются в форме blueprint — добавляйте свои слова,
+`[необязательные]` части и варианты `(а|б)`.
 
 ### Свои автоматизации
 

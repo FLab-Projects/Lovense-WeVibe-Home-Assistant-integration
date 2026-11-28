@@ -65,6 +65,7 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
         | MediaPlayerEntityFeature.REPEAT_SET
         | MediaPlayerEntityFeature.BROWSE_MEDIA
         | MediaPlayerEntityFeature.GROUPING
+        | MediaPlayerEntityFeature.CLEAR_PLAYLIST
     )
 
     def __init__(self, runtime: ToyRuntime) -> None:
@@ -137,7 +138,13 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         ends = self.player.view.timer_ends
-        return {"sleep_timer_ends": ends.isoformat() if ends else None}
+        view = self.player.view
+        return {
+            "sleep_timer_ends": ends.isoformat() if ends else None,
+            # a playlist or the favourites being played (next/previous follow it)
+            "queue_name": view.queue_name,
+            "queue": view.queue,
+        }
 
     # -- controls ---------------------------------------------------------------
 
@@ -149,6 +156,10 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
 
     async def async_media_stop(self) -> None:
         await self.player.view.async_stop()
+
+    async def async_clear_playlist(self) -> None:
+        """Stop and forget the current pattern or playlist."""
+        await self.player.view.async_clear()
 
     async def async_set_volume_level(self, volume: float) -> None:
         self.toy.async_set_power_scale(volume)

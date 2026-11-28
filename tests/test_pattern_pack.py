@@ -42,3 +42,27 @@ def test_every_session_uses_every_output(recipe: dict) -> None:
 def test_composing_is_deterministic() -> None:
     first, second = compose(RECIPES[42], "a"), compose(RECIPES[42], "a")
     assert first.to_dict() == second.to_dict()
+
+
+def test_shipped_previews_are_current() -> None:
+    """The shipped thumbnails match pattern_pack.py (else: tools/generate_pack_previews.py)."""
+    import json
+
+    from custom_components.lovense_wevibe.library import PACK_PREVIEWS
+
+    shipped = json.loads(PACK_PREVIEWS.read_text())
+    assert set(shipped) == {str(r["number"]) for r in RECIPES}
+    for recipe in RECIPES[::33]:
+        assert compose(recipe, "x").preview() == shipped[str(recipe["number"])], (
+            "run tools/generate_pack_previews.py"
+        )
+
+
+def test_preview_shape() -> None:
+    from custom_components.lovense_wevibe.pattern_model import PREVIEW_POINTS, from_levels
+
+    preview = from_levels([0, 20, 0], 500).preview()
+    (line,) = preview.values()
+    assert len(line) == PREVIEW_POINTS
+    assert line[0] == "0"
+    assert "v" in line  # full strength somewhere

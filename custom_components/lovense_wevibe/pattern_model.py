@@ -38,6 +38,10 @@ SIGNED_TRACKS = frozenset({"rotate"})
 MAX_DURATION_MS = 2 * 60 * 60 * 1000  # two hours
 MAX_KEYFRAMES = 20_000
 MAX_NAME_LENGTH = 60
+#: thumbnails (Pattern.preview): characters per track, 32 levels each
+PREVIEW_POINTS = 48
+PREVIEW_ALPHABET = "0123456789abcdefghijklmnopqrstuv"
+_PREVIEW_SUBSAMPLES = 8
 
 
 class PatternError(ValueError):
@@ -129,6 +133,30 @@ class Pattern:
         if (times := self._times.get(track)) is None:
             times = self._times[track] = [frame.time_ms for frame in frames]
         return sample(frames, time_ms, times)
+
+    def preview(self, points: int = PREVIEW_POINTS) -> dict[str, str]:
+        """A thumbnail of each track: one character per window (see PREVIEW_ALPHABET).
+
+        Each character is the window's strongest value (signed tracks keep the
+        sign), so fast rhythms show as an envelope rather than as noise.
+        """
+        duration = self.duration_ms
+        out = {}
+        for track in sorted(self.tracks):
+            signed = track.split(":")[0] in SIGNED_TRACKS
+            chars = []
+            for window in range(points):
+                start = duration * window / points
+                values = [
+                    self.value_at(track, start + duration * sub / (points * _PREVIEW_SUBSAMPLES))
+                    or 0.0
+                    for sub in range(_PREVIEW_SUBSAMPLES)
+                ]
+                value = max(values, key=abs)
+                level = (value + 1) / 2 if signed else max(0.0, value)
+                chars.append(PREVIEW_ALPHABET[round(min(1.0, max(0.0, level)) * 31)])
+            out[track] = "".join(chars)
+        return out
 
     # -- serialization -------------------------------------------------------------
 

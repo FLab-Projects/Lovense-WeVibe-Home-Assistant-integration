@@ -12,11 +12,13 @@ import { CATEGORY_COLORS, DOMAIN, escapeHtml } from "./studio-model.js";
 import { translator } from "./studio-strings.js";
 import { SELECT_STYLE } from "./studio-select.js";
 import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
+import { DIALOG_STYLE, toast } from "./studio-dialogs.js";
+import { applyTheme } from "./studio-theme.js";
 
 const CARD = "lovense-toy-card";
 
 const STYLE = `
-:host { display: block; --ease: cubic-bezier(.2, .8, .2, 1); --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --radius-small: 12px; --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
+:host { display: block; --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --radius-small: 12px; --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
 * { box-sizing: border-box; }
 ha-card { overflow: hidden; }
 .head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 0; }
@@ -40,7 +42,9 @@ button:active:not(:disabled) { transform: scale(.96); }
 @keyframes flow { to { stroke-dashoffset: -490; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 ${SELECT_STYLE}
+${DIALOG_STYLE}
 ${CONTROL_STYLE}
+:host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 /* inside a card the studio's cards become plain sections (after CONTROL_STYLE: these win) */
 .ctl { gap: 0; }
 .ctl .card { border: none; box-shadow: none; padding: 14px 0; background: transparent; border-radius: 0; animation: none; }
@@ -53,7 +57,9 @@ ${CONTROL_STYLE}
 .ctl .quick button { padding: 0 4px; }
 .ctl .orb { width: 60px; height: 60px; }
 .ctl .orb .orb-value { font-size: 16px; }
-.ctl-grid { grid-template-columns: 1fr; gap: 0; }
+.ctl-grid, .ctl-grid.two { grid-template-columns: 1fr; gap: 0; }
+.ctl .libcard { min-height: 0; }
+.now-clear { top: 22px; right: 8px; }
 .chan { gap: 6px; }
 .slider-line { grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 10px; }
 .slider-line > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -62,7 +68,7 @@ ${CONTROL_STYLE}
 .now-art { height: 90px; }
 .transport { gap: 8px; }
 .lib { max-height: 260px; }
-.lib-row .edit { opacity: 1; }
+.lib-row .hover-only { opacity: 1; }
 `;
 
 class LovenseToyCard extends HTMLElement {
@@ -72,6 +78,8 @@ class LovenseToyCard extends HTMLElement {
     this._t = translator(() => this._hass);
     this._library = [];
     this._control = null;
+    // the colours chosen in Pattern Studio (this browser), applied once connected
+    this._onTheme = () => applyTheme(this);
   }
 
   static getStubConfig() {
@@ -157,7 +165,8 @@ class LovenseToyCard extends HTMLElement {
       t: this._t,
       ws: (type, data) => this._ws(type, data),
       hass: () => this._hass,
-      toast: () => {},
+      toast: (message) => toast(this, message),
+      dialogRoot: () => this.shadowRoot,
       fail: (err) => this._fail(err),
       library: () => this._library,
       // the card has no editor: the pencil opens the pattern in Pattern Studio
@@ -198,9 +207,12 @@ class LovenseToyCard extends HTMLElement {
 
   disconnectedCallback() {
     this._control?.destroy();
+    window.removeEventListener("lovense-theme-changed", this._onTheme);
   }
 
   connectedCallback() {
+    window.addEventListener("lovense-theme-changed", this._onTheme);
+    applyTheme(this);
     // back on the dashboard: draw again (destroy() stopped the animations)
     if (this._hass && this._control && this._toy) {
       const body = this.shadowRoot.querySelector(".body");

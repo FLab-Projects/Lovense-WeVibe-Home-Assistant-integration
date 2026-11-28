@@ -768,3 +768,81 @@ async def test_play_pattern_fade_in(hass: HomeAssistant, radio: FakeRadio) -> No
     player.async_set_intensity(40)
     await asyncio.sleep(1.2)
     assert player.intensity == 40
+
+
+async def test_favorites_playlists_and_queue(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client, hass_read_only_access_token
+) -> None:
+    entry = await setup_toy(hass, radio)
+    player = entry.runtime_data.player
+    mine = await hass_ws_client(hass)
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+
+    async def ask(client, **message):
+        await client.send_json_auto_id(message)
+        return await client.receive_json()
+
+    assert (await ask(mine, type=f"{DOMAIN}/user/get"))["result"] == {
+        "favorites": [],
+        "playlists": [],
+    }
+    result = await ask(mine, type=f"{DOMAIN}/user/favorite", pattern_id="pack:003", favorite=True)
+    await ask(mine, type=f"{DOMAIN}/user/favorite", pattern_id="pack:010", favorite=True)
+    result = await ask(mine, type=f"{DOMAIN}/user/get")
+    assert result["result"]["favorites"] == ["pack:010", "pack:003"]
+    # every user has their own
+    assert (await ask(other, type=f"{DOMAIN}/user/get"))["result"]["favorites"] == []
+    assert not (await ask(mine, type=f"{DOMAIN}/user/favorite", pattern_id="nope", favorite=True))[
+        "success"
+    ]
+
+    saved = await ask(
+        mine,
+        type=f"{DOMAIN}/user/playlist_save",
+        name="Evening",
+        items=["generated:wave", "generated:pulse", "generated:wave", "gone"],
+    )
+    playlist_id = saved["result"]["playlist_id"]
+    (playlist,) = saved["result"]["playlists"]
+    assert playlist == {
+        "id": playlist_id,
+        "name": "Evening",
+        "items": ["generated:wave", "generated:pulse"],
+    }
+
+    # a playlist plays in turn, next follows it, the player names it
+    await ask(
+        mine,
+        type=f"{DOMAIN}/patterns/play_queue",
+        device_id=_device_id(hass),
+        ids=playlist["items"],
+        name="Evening",
+    )
+    assert player.item.id == "generated:wave"
+    player.async_skip(1)
+    assert player.item.id == "generated:pulse"
+    player.async_skip(1)
+    assert player.item.id == "generated:wave"
+    await hass.async_block_till_done()
+    state = next(iter(hass.states.async_all("media_player")))
+    assert state.attributes["queue_name"] == "Evening"
+
+    # something from outside the playlist ends it; clearing forgets everything
+    player.async_play(player.library.get("generated:ramp"))
+    assert player.queue is None
+    await hass.services.async_call(
+        "media_player", "clear_playlist", {"entity_id": state.entity_id}, blocking=True
+    )
+    assert player.item is None
+    assert not player.playing
+
+    renamed = await ask(
+        mine,
+        type=f"{DOMAIN}/user/playlist_save",
+        playlist_id=playlist_id,
+        name="Night",
+        items=["generated:pulse"],
+    )
+    assert renamed["result"]["playlists"][0]["name"] == "Night"
+    deleted = await ask(mine, type=f"{DOMAIN}/user/playlist_delete", playlist_id=playlist_id)
+    assert deleted["result"]["playlists"] == []

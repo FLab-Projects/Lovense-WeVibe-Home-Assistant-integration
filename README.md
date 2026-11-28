@@ -209,14 +209,22 @@ rotation, a Max vibration and air, a Lapis three motors. Three modes:
 
 **Simple** — one card per channel: a slider for its power, a switch to turn
 it on and off, and *Off / Soft / Medium / Strong* for all at once. The orb
-breathes with the strongest channel.
+breathes with the strongest channel — and it is made of jelly: drag it up
+or down to set every channel at once, tap it and it wobbles.
 
 **Patterns** — the player: what is playing with its curve and progress,
-previous / play-pause / next, shuffle and repeat, intensity, tempo,
-smoothness and volume. **Channels** choose which motions play patterns and
-how strongly (e.g. vibration 100 %, air 60 %). Below is the whole library
-with search and folders: tap to play, the pencil opens a pattern in the
-editor.
+previous / play-pause / next, shuffle and repeat; the ✕ clears it. Beside
+it, the library in three tabs:
+
+- **Favourites** — every pattern with a ♥, yours alone (each Home Assistant
+  user has their own). *Play all* plays them in turn.
+- **Playlists** — your own lists: make one, add patterns with the list-plus
+  button on any row, play it; next / previous follow the playlist.
+- **All** — the whole library with thumbnails, search and folders; the
+  pencil opens a pattern in the editor.
+
+Below: intensity, tempo, smoothness and volume, and **Channels** — which
+motions play patterns and how strongly (e.g. vibration 100 %, air 60 %).
 
 The **sleep timer** (under the player, and in Simple mode) stops everything
 the toy plays after 15 minutes to 2 hours: patterns and music fade out over
@@ -227,7 +235,13 @@ cancel it.
   <img src="images/studio-simple-en.png" alt="Simple mode: a card per channel" width="900">
 </p>
 
-**Create** — the editor and recorder:
+**Create** — opens on a page of big tiles (*Draw*, *Record*, *Import*,
+*From audio*) above the whole library as cards with thumbnails, so a
+pattern is easy to recognise before opening it. Then the editor:
+
+<p align="center">
+  <img src="images/studio-picker-en.png" alt="Create mode: tiles to start and the library as cards" width="900">
+</p>
 
 - **One chart, every track** — all the pattern's tracks lie on one grid in
   their own colours. The bright one is being edited; tap another curve (or
@@ -258,6 +272,12 @@ thumbs, and the full-screen button hides the browser — like a music app.
 <p align="center">
   <img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Simple, Patterns and recording" width="900">
 </p>
+
+**Look and feel** — the palette button in the header: eight colour themes
+or two colours of your own, haptic ticks on phones that can (sliders,
+switches, hearts), and a calm mode with fewer animations. Saved in the
+browser, so everyone keeps their own. On a phone, swipe left or right to
+change modes.
 
 **PIN lock** — for a tablet the whole household uses. An administrator sets
 a 4–8 digit PIN with the padlock in the header; then the studio asks for it

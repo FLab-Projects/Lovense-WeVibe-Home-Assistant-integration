@@ -27,6 +27,7 @@ from .runtime import ToyRuntime, runtime_for_device
 from .services import EXPORT_FORMATS, async_fetch, export
 from .studio_lock import get_studio_lock, valid_pin
 from .toy import ToyNotConnectedError
+from .user_data import get_user_data
 
 MAX_PREVIEW_MINUTES = 0.5
 
@@ -51,6 +52,11 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_lock_status,
         ws_unlock,
         ws_set_pin,
+        ws_user_get,
+        ws_user_favorite,
+        ws_user_playlist_save,
+        ws_user_playlist_delete,
+        ws_play_queue,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -458,3 +464,98 @@ async def ws_set_pin(
         return
     await lock.async_set(pin, msg["lock_minutes"])
     connection.send_result(msg["id"], await get_studio_lock(hass).async_status())
+
+
+# -- favourites and playlists, per Home Assistant user (user_data.py) ---------------------
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/user/get"})
+@websocket_api.async_response
+async def ws_user_get(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The current user's favourites and playlists."""
+    connection.send_result(msg["id"], await get_user_data(hass).async_get(connection.user.id))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/user/favorite",
+        vol.Required("pattern_id"): str,
+        vol.Required("favorite"): bool,
+    }
+)
+@websocket_api.async_response
+async def ws_user_favorite(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Add a pattern to the user's favourites or take it away."""
+    if get_library(hass).get(msg["pattern_id"]) is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such pattern")
+        return
+    data = get_user_data(hass)
+    await data.async_set_favorite(connection.user.id, msg["pattern_id"], msg["favorite"])
+    connection.send_result(msg["id"], await data.async_get(connection.user.id))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/user/playlist_save",
+        vol.Optional("playlist_id"): str,
+        vol.Required("name"): vol.All(str, vol.Length(min=1, max=60)),
+        vol.Required("items"): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_user_playlist_save(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Create a playlist (no id) or replace one's name and items."""
+    data = get_user_data(hass)
+    try:
+        playlist_id = await data.async_save_playlist(
+            connection.user.id, msg.get("playlist_id"), msg["name"].strip(), msg["items"]
+        )
+    except ValueError as err:
+        connection.send_error(msg["id"], "too_many", str(err))
+        return
+    result = await data.async_get(connection.user.id)
+    connection.send_result(msg["id"], {**result, "playlist_id": playlist_id})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/user/playlist_delete", vol.Required("playlist_id"): str}
+)
+@websocket_api.async_response
+async def ws_user_playlist_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    data = get_user_data(hass)
+    await data.async_delete_playlist(connection.user.id, msg["playlist_id"])
+    connection.send_result(msg["id"], await data.async_get(connection.user.id))
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/patterns/play_queue",
+        vol.Required("device_id"): str,
+        vol.Required("ids"): [str],
+        vol.Optional("start_id"): str,
+        vol.Optional("name"): str,
+    }
+)
+@callback
+def ws_play_queue(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Play a playlist (or the favourites): next/previous go through it."""
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
+        return
+    try:
+        runtime.player.view.async_play_queue(msg["ids"], msg.get("start_id"), msg.get("name"))
+    except ToyNotConnectedError:
+        connection.send_error(msg["id"], "not_connected", "the toy is not connected")
+        return
+    connection.send_result(msg["id"])

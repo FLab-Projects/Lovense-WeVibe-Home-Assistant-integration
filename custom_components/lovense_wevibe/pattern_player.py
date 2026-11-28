@@ -111,6 +111,10 @@ class PatternPlayer:
         #: what is playing (an ad-hoc pattern has no library item)
         self.pattern: Pattern | None = None
         self.item: LibraryItem | None = None
+        #: a playlist or favourites being played: next/previous go through
+        #: these ids instead of the item's category
+        self.queue: list[str] | None = None
+        self.queue_name: str | None = None
         self.playing = False
         self.paused = False
         self.position_ms = 0.0
@@ -259,6 +263,10 @@ class PatternPlayer:
             self.music.stop()
             self.music = None
         self._stop_follow()
+        if self.queue is not None and (
+            not isinstance(target, LibraryItem) or target.id not in self.queue
+        ):
+            self.queue = self.queue_name = None  # something outside the playlist
         if isinstance(target, LibraryItem):
             self.item, pattern = target, target.pattern
         else:
@@ -550,7 +558,34 @@ class PatternPlayer:
             index = -1 if direction > 0 else 0
         self.async_play(queue[(index + direction) % len(queue)])
 
+    @callback
+    def async_play_queue(
+        self, ids: list[str], start_id: str | None = None, name: str | None = None
+    ) -> None:
+        """Play a list of library items (a playlist, the favourites) in turn."""
+        items = [item for i in ids if (item := self.library.get(i)) is not None]
+        if not items:
+            return
+        self.queue = [item.id for item in items]
+        self.queue_name = name
+        start = self.library.get(start_id) if start_id else None
+        if start is None or start.id not in self.queue:
+            start = random.choice(items) if self.shuffle else items[0]
+        self.async_play(start)
+
+    async def async_clear(self) -> None:
+        """Stop and forget what was playing: the player starts empty."""
+        await self.async_stop()
+        self.item = None
+        self.pattern = None
+        self.queue = self.queue_name = None
+        self._changed()
+
     def _queue(self) -> list[LibraryItem]:
+        if self.queue:
+            items = [item for i in self.queue if (item := self.library.get(i)) is not None]
+            if items:
+                return items
         category = self.item.category if self.item else CATEGORY_USER
         return self.library.items(category) or self.library.items(CATEGORY_GENERATED)
 

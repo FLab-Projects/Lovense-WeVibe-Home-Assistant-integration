@@ -1,6 +1,29 @@
 # Changelog
 
-## 0.12.0
+## 0.13.0
+
+- **Favourites and playlists**, per Home Assistant user: a ♥ on any pattern,
+  your own playlists; both play in turn (next / previous follow them) and
+  the player shows which one is playing (`queue_name`). WebSocket
+  `user/*` and `patterns/play_queue`.
+- **Patterns mode rearranged**: the library sits beside the player in three
+  tabs (Favourites, Playlists, All) with thumbnails; intensity, tempo,
+  smoothness, volume and the channels share one card below. A ✕ clears the
+  player (`media_player.clear_playlist`).
+- **Create mode starts on a page**: big tiles (draw, record, import, from
+  audio) and the whole library as cards with thumbnails, instead of the
+  side drawer.
+- **Thumbnails**: every pattern has one (`preview` in the library list); the
+  pack's are shipped (`pattern_pack_previews.json`,
+  `tools/generate_pack_previews.py`), so nothing is composed to show them.
+- **A jelly orb**: drag it to set every channel at once; it stretches,
+  wobbles and settles with a spring (animated only while it moves).
+- **Look and feel**: eight colour themes or your own two colours, haptic
+  ticks on phones, a calm mode; saved per browser and shared with the card.
+  Springier switches, sliders and buttons; swipe between modes on a phone.
+- The idle wave in the player loops without a seam; the playhead glides
+  instead of stepping.
+
 
 - **Dashboard card** `custom:lovense-toy-card`: the studio's Simple or
   Patterns screen for one toy, with connection, battery and a stop button;

@@ -1,11 +1,14 @@
 // The studio's control screen: "Simple" (each channel by hand) and "Patterns"
-// (a player with the library). It reads the toy's entities from hass.states
-// and changes them with the usual entity actions, so it always agrees with
-// every dashboard. Which entity plays which role comes from the
-// lovense_wevibe/toy WebSocket command.
+// (a player with favourites, playlists and the library). It reads the toy's
+// entities from hass.states and changes them with the usual entity actions,
+// so it always agrees with every dashboard. Which entity plays which role
+// comes from the lovense_wevibe/toy WebSocket command; favourites and
+// playlists are per Home Assistant user (lovense_wevibe/user/*).
 
 import { CATEGORY_COLORS, DOMAIN, escapeHtml, kindOf, sample, trackColor } from "./studio-model.js";
 import { createSelect } from "./studio-select.js";
+import { confirmDialog, openDialog } from "./studio-dialogs.js";
+import { haptic, previewSvg } from "./studio-theme.js";
 
 const ICONS = {
   play: "M8,5.14V19.14L19,12.14L8,5.14Z",
@@ -19,6 +22,15 @@ const ICONS = {
   stop: "M18,18H6V6H18V18Z",
   timer: "M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z",
   edit: "M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z",
+  heart: "M12,21.35L10.55,20.03C5.4,15.36 2,12.27 2,8.5C2,5.41 4.42,3 7.5,3C9.24,3 10.91,3.81 12,5.08C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.41 22,8.5C22,12.27 18.6,15.36 13.45,20.03L12,21.35Z",
+  heart_outline:
+    "M12.1,18.55L12,18.65L11.89,18.55C7.14,14.24 4,11.39 4,8.5C4,6.5 5.5,5 7.5,5C9.04,5 10.54,6 11.07,7.36H12.93C13.46,6 14.96,5 16.5,5C18.5,5 20,6.5 20,8.5C20,11.39 16.86,14.24 12.1,18.55M16.5,3C14.76,3 13.09,3.81 12,5.08C10.91,3.81 9.24,3 7.5,3C4.42,3 2,5.41 2,8.5C2,12.27 5.4,15.36 10.55,20.03L12,21.35L13.45,20.03C18.6,15.36 22,12.27 22,8.5C22,5.41 19.58,3 16.5,3Z",
+  playlist_add: "M14,10H3V12H14V10M14,6H3V8H14V6M18,14V10H16V14H12V16H16V20H18V16H22V14H18M3,16H10V14H3V16Z",
+  close: "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
+  back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
+  playlist: "M15,6H3V8H15V6M15,10H3V12H15V10M3,16H11V14H3V16M17,6V14.18C16.69,14.07 16.35,14 16,14A3,3 0 0,0 13,17A3,3 0 0,0 16,20A3,3 0 0,0 19,17V8H22V6H17Z",
+  delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
+  rename: "M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z",
 };
 
 export function icon(name, size = 24) {
@@ -31,16 +43,19 @@ export const CONTROL_STYLE = `
 .ctl h3 { margin: 0 0 4px; font-size: 16px; font-weight: 500; }
 .ctl .sub { color: var(--secondary-text-color); font-size: 13px; }
 .ctl-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.ctl-grid.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
 .ctl.offline .live { opacity: .45; pointer-events: none; filter: saturate(.4); transition: opacity .3s, filter .3s; }
 .offline-note { display: none; padding: 14px 18px; border-radius: 18px; background: color-mix(in srgb, var(--accent-a) 12%, var(--card-background-color)); }
 .ctl.offline .offline-note { display: block; animation: pop .3s var(--ease); }
-/* hero with the breathing orb */
+/* hero with the jelly orb */
 .hero { display: flex; align-items: center; gap: 20px; background: linear-gradient(135deg, color-mix(in srgb, var(--accent-a) 22%, var(--card-background-color)), color-mix(in srgb, var(--accent-b) 18%, var(--card-background-color))); }
-.orb { --level: 0; position: relative; width: 92px; height: 92px; flex: none; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8, transparent 45%), linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 0 calc(12px + 36px * var(--level)) color-mix(in srgb, var(--accent-b) 60%, transparent); transform: scale(calc(.88 + .12 * var(--level))); transition: transform .4s var(--ease), box-shadow .4s; }
+.orb-wrap { flex: none; touch-action: none; cursor: grab; will-change: transform; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+.orb-wrap.held { cursor: grabbing; }
+.orb { --level: 0; position: relative; width: 92px; height: 92px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff8, transparent 45%), linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 0 calc(12px + 36px * var(--level)) color-mix(in srgb, var(--accent-b) 60%, transparent), inset 0 -8px 18px color-mix(in srgb, var(--accent-b) 50%, transparent); transform: scale(calc(.88 + .12 * var(--level))); transition: transform .4s var(--ease), box-shadow .4s; }
 .orb::before, .orb::after { content: ""; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--accent-a) 55%, transparent); opacity: 0; }
 .orb.on::before { animation: ring calc(2.6s - 1.6s * var(--level)) ease-out infinite; }
 .orb.on::after { animation: ring calc(2.6s - 1.6s * var(--level)) ease-out infinite; animation-delay: calc(1.3s - .8s * var(--level)); }
-.orb .orb-value { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: white; font-size: 22px; font-weight: 600; text-shadow: 0 1px 6px rgba(0, 0, 0, .25); }
+.orb .orb-value { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: white; font-size: 22px; font-weight: 600; text-shadow: 0 1px 6px rgba(0, 0, 0, .25); pointer-events: none; }
 @keyframes ring { from { opacity: .8; transform: scale(1); } to { opacity: 0; transform: scale(1.45); } }
 .hero-text { flex: 1; min-width: 0; }
 .hero-text .name { font-size: 22px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -63,56 +78,96 @@ export const CONTROL_STYLE = `
 .rng { --c: var(--primary-color); --track: linear-gradient(90deg, var(--c) var(--fill, 0%), var(--secondary-background-color) var(--fill, 0%)); -webkit-appearance: none; appearance: none; width: 100%; height: 30px; padding: 0; margin: 0; border: none; background: transparent; cursor: pointer; box-shadow: none; }
 .rng:focus { box-shadow: none; }
 .rng::-webkit-slider-runnable-track { height: 12px; border-radius: 999px; background: var(--track); }
-.rng::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -8px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 5px color-mix(in srgb, var(--c) 30%, transparent); transition: transform .15s var(--ease), box-shadow .15s; }
-.rng:active::-webkit-slider-thumb, .rng:focus-visible::-webkit-slider-thumb { transform: scale(1.12); box-shadow: 0 2px 10px rgba(0, 0, 0, .35), 0 0 0 8px color-mix(in srgb, var(--c) 28%, transparent); }
+.rng::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: -8px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 5px color-mix(in srgb, var(--c) 30%, transparent); transition: transform .3s var(--spring), box-shadow .2s; }
+.rng:active::-webkit-slider-thumb, .rng:focus-visible::-webkit-slider-thumb { transform: scale(1.18); box-shadow: 0 3px 12px rgba(0, 0, 0, .35), 0 0 0 9px color-mix(in srgb, var(--c) 26%, transparent); }
 .rng::-moz-range-track { height: 12px; border-radius: 999px; background: var(--track); }
-.rng::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 5px color-mix(in srgb, var(--c) 30%, transparent); }
-.slider-line { display: grid; grid-template-columns: 110px minmax(0, 1fr) 52px; align-items: center; gap: 12px; }
+.rng::-moz-range-thumb { width: 28px; height: 28px; border-radius: 50%; background: #fff; border: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .3), 0 0 0 5px color-mix(in srgb, var(--c) 30%, transparent); transition: transform .3s var(--spring); }
+.rng:active::-moz-range-thumb { transform: scale(1.18); }
+.slider-line { display: grid; grid-template-columns: 120px minmax(0, 1fr) 52px; align-items: center; gap: 12px; }
+.slider-line > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .slider-line .value { text-align: right; font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
+.slider-line .value.bump { animation: bump .35s var(--spring); }
+@keyframes bump { 40% { transform: scale(1.18); color: var(--primary-text-color); } }
+.settings { display: grid; gap: 14px; align-content: start; }
+.settings .divider { height: 1px; margin: 8px 0 2px; background: var(--divider-color); border: none; }
+.settings .channels { display: grid; gap: 18px; }
 /* toggles */
 .tog { --c: var(--primary-color); position: relative; width: 52px; height: 30px; padding: 0; border-radius: 999px; border: none; background: var(--secondary-background-color); box-shadow: inset 0 0 0 1px var(--divider-color); transition: background-color .25s; flex: none; }
-.tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); transition: transform .25s var(--ease); }
+.tog::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .3); transition: transform .4s var(--spring), width .2s; }
+.tog:active::after { width: 30px; }
 .tog[aria-checked="true"] { background: var(--c); box-shadow: none; }
 .tog[aria-checked="true"]::after { transform: translateX(22px); }
+.tog[aria-checked="true"]:active::after { transform: translateX(16px); }
 .tog:hover:not(:disabled) { background: color-mix(in srgb, var(--c) 30%, var(--secondary-background-color)); }
 .tog[aria-checked="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--c) 85%, black); }
 /* now playing */
-.now { display: grid; gap: 14px; overflow: hidden; }
+.now { position: relative; display: grid; gap: 14px; overflow: hidden; align-content: start; }
 .now-art { position: relative; height: 120px; border-radius: 18px; background: var(--secondary-background-color); overflow: hidden; }
 .now-art svg { width: 100%; height: 100%; display: block; }
 .now-art .playhead { stroke: #fff; stroke-width: 2; filter: drop-shadow(0 0 6px rgba(255, 255, 255, .8)); }
 .now-art .art-curve { fill: none; stroke-width: 2.2; stroke-linecap: round; opacity: .9; }
-.now-art .idle-wave { fill: none; stroke: color-mix(in srgb, var(--accent-a) 40%, transparent); stroke-width: 3; stroke-dasharray: 60 300; animation: flow 4s linear infinite; }
+/* one dash per wave period (dash + gap = 360): the loop has no seam */
+.now-art .idle-wave { fill: none; stroke: color-mix(in srgb, var(--accent-a) 45%, transparent); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 70 290; animation: idle-flow 3.6s linear infinite; }
+.now-art .idle-wave.back { stroke: color-mix(in srgb, var(--accent-b) 25%, transparent); stroke-width: 2; stroke-dasharray: none; animation: none; }
+@keyframes idle-flow { to { stroke-dashoffset: -360; } }
+.now-clear { position: absolute; top: 28px; right: 28px; z-index: 1; width: 34px; height: 34px; padding: 0; border: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--card-background-color) 80%, transparent); color: var(--secondary-text-color); backdrop-filter: blur(4px); opacity: 0; transform: scale(.8); transition: opacity .2s, transform .3s var(--spring); pointer-events: none; }
+.now.has-media .now-clear { opacity: 1; transform: none; pointer-events: auto; }
 .now-title { font-size: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-name { display: inline-flex; align-items: center; gap: 4px; color: var(--accent-a); }
+.queue-name:empty { display: none; }
 .progress { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 10px; font-size: 12px; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
 .progress .bar { height: 6px; border-radius: 999px; background: var(--secondary-background-color); overflow: hidden; }
-.progress .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); transition: width .25s linear; }
+.progress .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); }
 .transport { display: flex; align-items: center; justify-content: center; gap: 14px; }
-.transport button { width: 48px; height: 48px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--primary-text-color); }
+.transport button { width: 48px; height: 48px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--primary-text-color); transition: transform .35s var(--spring), background-color .2s; }
+.transport button:active:not(:disabled) { transform: scale(.86); }
 .transport button.toggled { color: var(--primary-color); background: color-mix(in srgb, var(--primary-color) 12%, transparent); }
 .transport button.big { width: 68px; height: 68px; color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 6px 20px color-mix(in srgb, var(--accent-b) 45%, transparent); }
 .transport button.big:hover:not(:disabled) { filter: brightness(1.08); background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); }
-/* library list */
-.lib-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 10px 0; }
-.lib-tools .search { flex: 1; min-width: 160px; margin: 0; }
+/* library: favourites, playlists, everything */
+.libcard { display: flex; flex-direction: column; min-height: 0; }
+/* side by side the library takes the player's height and scrolls inside */
+@media (min-width: 901px) { .ctl-grid.two .libcard { contain: size; min-height: 420px; } .ctl-grid.two .lib { max-height: none; } }
+.lib-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--secondary-background-color); margin-bottom: 10px; }
+.lib-tabs button { flex: 1; height: 34px; border: none; border-radius: 999px; background: transparent; color: var(--secondary-text-color); display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color .25s, color .25s, transform .3s var(--spring); }
+.lib-tabs button.on { background: var(--card-background-color); color: var(--primary-text-color); box-shadow: 0 1px 4px rgba(0, 0, 0, .15); font-weight: 500; }
+.lib-tabs .count { font-size: 11px; color: var(--secondary-text-color); }
+.lib-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; }
+.lib-tools .search { flex: 1; min-width: 140px; margin: 0; }
+.lib-tools .grow { flex: 1; }
+.lib-tools button { border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; }
+.lib-tools .title { flex: 1; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.chips button { border-radius: 999px; height: 32px; }
+.chips button { border-radius: 999px; height: 30px; padding: 0 10px; font-size: 13px; }
 .chips button.on { background: var(--primary-color); color: var(--text-primary-color, white); border-color: var(--primary-color); }
-.lib { display: grid; gap: 4px; max-height: 420px; overflow-y: auto; scrollbar-width: thin; padding-right: 4px; }
-.lib-row { display: flex; align-items: center; gap: 12px; padding: 6px 12px; min-height: 44px; border-radius: 14px; cursor: pointer; transition: background-color .15s, transform .15s; }
+.lib { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; align-content: start; flex: 1; min-height: 120px; max-height: 380px; overflow-y: auto; scrollbar-width: thin; padding-right: 2px; }
+.lib-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px 4px 10px; min-height: 46px; border-radius: 14px; cursor: pointer; transition: background-color .15s, transform .25s var(--spring); }
 .lib-row:hover { background: var(--secondary-background-color); }
-.lib-row:active { transform: scale(.99); }
+.lib-row:active { transform: scale(.98); }
 .lib-row.current { background: color-mix(in srgb, var(--row-color) 16%, transparent); }
+.lib-row .thumb { flex: none; border-radius: 6px; background: color-mix(in srgb, var(--row-color) 8%, transparent); }
 .lib-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-row .len { color: var(--secondary-text-color); font-size: 12px; font-variant-numeric: tabular-nums; }
-.lib-row .edit { width: 32px; height: 32px; padding: 0; border-radius: 50%; border: none; background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--secondary-text-color); opacity: 0; }
-.lib-row:hover .edit, .lib-row .edit:focus-visible { opacity: 1; }
-.eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 14px; }
+.row-btn { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 50%; border: none; background: transparent; display: inline-flex; align-items: center; justify-content: center; color: var(--secondary-text-color); transition: transform .35s var(--spring), color .2s; }
+.row-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-text-color) 8%, transparent); }
+.row-btn.fav { color: #E0457B; }
+.row-btn.pop { animation: heart .45s var(--spring); }
+@keyframes heart { 30% { transform: scale(1.35); } 60% { transform: scale(.9); } }
+.lib-row .hover-only { opacity: 0; }
+.lib-row:hover .hover-only, .lib-row .hover-only:focus-visible { opacity: 1; }
+.lib-empty { padding: 28px 12px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
+.lib-empty .big-heart { color: color-mix(in srgb, #E0457B 60%, transparent); }
+.eq { display: inline-flex; align-items: flex-end; gap: 2px; width: 14px; height: 14px; flex: none; }
 .eq i { width: 3px; background: var(--row-color); border-radius: 2px; animation: eq 1s ease-in-out infinite; }
 .eq i:nth-child(2) { animation-delay: -.3s; } .eq i:nth-child(3) { animation-delay: -.6s; }
 .paused .eq i { animation-play-state: paused; }
 @keyframes eq { 0%, 100% { height: 25%; } 50% { height: 100%; } }
+.pl-row .pl-icon { flex: none; width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); }
+.pl-row .sub { font-size: 12px; }
 .chan-line { grid-template-columns: auto 110px minmax(0, 1fr) 52px; }
+.add-list { display: grid; gap: 6px; margin-top: 4px; }
+.add-list button { display: flex; align-items: center; gap: 10px; justify-content: flex-start; height: 44px; border-radius: 14px; text-align: left; }
+@media (max-width: 900px) { .ctl-grid.two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) {
   .ctl .card { padding: 16px; border-radius: 20px; }
   .slider-line { grid-template-columns: 112px minmax(0, 1fr) 44px; gap: 10px; }
@@ -126,8 +181,12 @@ export const CONTROL_STYLE = `
   .quick { display: grid; grid-template-columns: repeat(4, 1fr); flex-basis: 100%; margin-top: 0; }
   .quick button { padding: 0 6px; }
   .lib { max-height: none; }
-  .lib-row .edit { opacity: 1; }
+  .lib-row .hover-only { opacity: 1; }
+  .lib-row { gap: 6px; padding-left: 6px; }
+  .lib-row .thumb { width: 40px; }
+  .row-btn { width: 30px; }
   .now-art { height: 96px; }
+  .now-clear { top: 24px; right: 24px; }
 }
 `;
 
@@ -137,8 +196,100 @@ const fmt = (seconds) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+/**
+ * A blob of jelly: drag it and it stretches, let go and it wobbles back.
+ * A damped spring runs on requestAnimationFrame only while it moves, so an
+ * idle orb costs nothing (and every frame is a single CSS transform).
+ */
+class Jelly {
+  constructor(element, { onStart, onDrag, onEnd } = {}) {
+    this.el = element;
+    this.o = { onStart, onDrag, onEnd };
+    this.s = { x: 1, y: 1, t: 0 }; // scaleX, scaleY, translateY
+    this.v = { x: 0, y: 0, t: 0 };
+    this.goal = { x: 1, y: 1, t: 0 };
+    this.raf = null;
+    this.drag = null;
+    element.addEventListener("pointerdown", (event) => this.down(event));
+    element.addEventListener("pointermove", (event) => this.move(event));
+    element.addEventListener("pointerup", (event) => this.up(event));
+    element.addEventListener("pointercancel", (event) => this.up(event));
+  }
+
+  down(event) {
+    event.preventDefault();
+    this.el.setPointerCapture(event.pointerId);
+    this.el.classList.add("held");
+    this.drag = { id: event.pointerId, y: event.clientY, moved: false };
+    // squish a little under the finger
+    this.goal = { x: 1.08, y: 0.9, t: 0 };
+    this.o.onStart?.();
+    this.kick();
+  }
+
+  move(event) {
+    if (!this.drag || event.pointerId !== this.drag.id) return;
+    const dy = event.clientY - this.drag.y;
+    if (Math.abs(dy) > 4) this.drag.moved = true;
+    // up: taller and thinner; down: flatter and wider (volume roughly kept)
+    const stretch = Math.max(-0.32, Math.min(0.32, -dy / 140));
+    this.goal = { x: 1 - stretch * 0.45, y: 1 + stretch * 0.6, t: Math.max(-22, Math.min(22, dy * 0.25)) };
+    this.o.onDrag?.(dy);
+    this.kick();
+  }
+
+  up(event) {
+    if (!this.drag || event.pointerId !== this.drag.id) return;
+    const tapped = !this.drag.moved;
+    this.drag = null;
+    this.el.classList.remove("held");
+    this.goal = { x: 1, y: 1, t: 0 };
+    // a tap is a poke: a bounce sideways
+    if (tapped) {
+      this.v.x += 3.2;
+      this.v.y -= 3.2;
+    }
+    this.o.onEnd?.(tapped);
+    this.kick();
+  }
+
+  kick() {
+    if (this.raf) return;
+    let last = performance.now();
+    const step = (now) => {
+      const dt = Math.min(0.032, (now - last) / 1000);
+      last = now;
+      const stiffness = 260;
+      const damping = this.drag ? 22 : 9; // softer wobble when let go
+      let busy = false;
+      for (const key of ["x", "y", "t"]) {
+        const force = (this.goal[key] - this.s[key]) * stiffness - this.v[key] * damping;
+        this.v[key] += force * dt;
+        this.s[key] += this.v[key] * dt;
+        const scale = key === "t" ? 0.05 : 0.0006;
+        if (Math.abs(this.v[key]) > scale * 10 || Math.abs(this.goal[key] - this.s[key]) > scale) busy = true;
+      }
+      this.el.style.transform = `translateY(${this.s.t.toFixed(2)}px) scale(${this.s.x.toFixed(4)}, ${this.s.y.toFixed(4)})`;
+      if (busy || this.drag) {
+        this.raf = requestAnimationFrame(step);
+      } else {
+        this.s = { ...this.goal };
+        this.v = { x: 0, y: 0, t: 0 };
+        this.el.style.transform = "";
+        this.raf = null;
+      }
+    };
+    this.raf = requestAnimationFrame(step);
+  }
+
+  destroy() {
+    cancelAnimationFrame(this.raf);
+    this.raf = null;
+  }
+}
+
 export class ToyControl {
-  constructor({ t, ws, hass, toast, fail, library, onEdit }) {
+  constructor({ t, ws, hass, toast, fail, library, onEdit, dialogRoot }) {
     this.t = t;
     this.ws = ws;
     this.hass = hass; // () => hass
@@ -146,6 +297,7 @@ export class ToyControl {
     this.fail = fail;
     this.library = library; // () => [summaries]
     this.onEdit = onEdit;
+    this.dialogRoot = dialogRoot; // () => shadow root for dialogs
     this.toy = null;
     this.map = null;
     this.mode = null;
@@ -155,7 +307,11 @@ export class ToyControl {
     this.throttle = {};
     this.filter = "all";
     this.search = "";
+    this.tab = "favorites";
+    this.openPlaylist = null;
+    this.user = { favorites: [], playlists: [] };
     this.art = { id: null, pattern: null };
+    this.head = null;
     this.raf = null;
   }
 
@@ -170,6 +326,16 @@ export class ToyControl {
     } catch (err) {
       this.fail(err);
     }
+  }
+
+  async loadUser() {
+    try {
+      this.user = await this.ws("user/get");
+    } catch (err) {
+      console.warn("Pattern Studio: favourites", err);
+    }
+    // start on everything when there are no favourites yet
+    if (this.tab === "favorites" && !this.user.favorites.length && !this.tabChosen) this.tab = "all";
   }
 
   st(id) {
@@ -207,21 +373,36 @@ export class ToyControl {
     return output.index ? `${output.kind}:${output.index}` : output.kind;
   }
 
+  item(id) {
+    return this.library().find((entry) => entry.id === id);
+  }
+
   // -- rendering --------------------------------------------------------------------
 
-  render(container, mode) {
+  async render(container, mode) {
     this.container = container;
     this.mode = mode;
     cancelAnimationFrame(this.raf);
+    this.jelly?.destroy();
     if (!this.toy || !this.map) {
       container.innerHTML = `<div class="ctl"><div class="card"><div class="sub">${escapeHtml(this.t(this.toy ? "connecting_hint" : "no_toys_hint"))}</div></div></div>`;
       return;
     }
+    if (mode === "patterns" && !this.userLoaded) {
+      this.userLoaded = true;
+      await this.loadUser();
+      if (this.container !== container || this.mode !== mode) return;
+    }
     container.innerHTML = mode === "simple" ? this.simpleHtml() : this.patternsHtml();
     this.mountTimer(container.querySelector(".timer-slot"));
     this.bind(container);
+    if (mode === "simple") this.mountJelly(container.querySelector(".orb-wrap"));
+    this.head = null;
     this.update();
-    if (mode === "patterns") this.tick();
+    if (mode === "patterns") {
+      this.renderLibrary();
+      this.tick();
+    }
   }
 
   slider(entity, { color, label, signed = false, unit = "%" } = {}) {
@@ -250,10 +431,10 @@ export class ToyControl {
       .join("");
     return `<div class="ctl">
       <div class="card hero">
-        <div class="orb"><span class="orb-value"></span></div>
+        <div class="orb-wrap live" title="${escapeHtml(t("orb_hint"))}"><div class="orb"><span class="orb-value"></span></div></div>
         <div class="hero-text">
           <div class="name">${escapeHtml(this.toy.name)}</div>
-          <div class="sub">${escapeHtml(t("simple_hint"))}</div>
+          <div class="sub">${escapeHtml(t("orb_hint"))}</div>
           <div class="timer-slot" style="margin-top:8px"></div>
         </div>
         <div class="quick live">
@@ -280,9 +461,9 @@ export class ToyControl {
           `<div class="slider-line"><span>${escapeHtml(t(label))}</span>${this.slider(this.ent(role), { label: t(label) })}<span class="value" data-value="${escapeHtml(this.ent(role))}"></span></div>`
       )
       .join("");
-    const channelCards = kinds.length
-      ? `<div class="card live"><h3>${escapeHtml(t("channels"))}</h3><div class="sub" style="margin-bottom:12px">${escapeHtml(t("channels_hint"))}</div>
-        ${kinds
+    const channels = kinds.length
+      ? `<hr class="divider"><div><h3>${escapeHtml(t("channels"))}</h3><div class="sub">${escapeHtml(t("channels_hint"))}</div></div>
+        <div class="channels">${kinds
           .map((output) => {
             const color = trackColor(output.kind);
             return `<div class="slider-line chan-line">
@@ -293,15 +474,13 @@ export class ToyControl {
           })
           .join("")}</div>`
       : "";
-    const chips = ["all", "user", "generated", "pack"]
-      .map((c) => `<button class="small ${this.filter === c ? "on" : ""}" data-filter="${c}">${escapeHtml(t(c === "all" ? "all" : `category_${c}`))}</button>`)
-      .join("");
     return `<div class="ctl">
       <div class="offline-note">${escapeHtml(t("connecting_hint"))}</div>
-      <div class="ctl-grid">
+      <div class="ctl-grid two">
         <div class="card now live">
+          <button class="now-clear" data-media="clear" title="${escapeHtml(t("clear_player"))}" aria-label="${escapeHtml(t("clear_player"))}">${icon("close", 18)}</button>
           <div class="now-art"><svg viewBox="0 0 600 120" preserveAspectRatio="none"></svg></div>
-          <div><div class="sub" data-now-label>${escapeHtml(t("now_playing"))}</div><div class="now-title" data-title></div></div>
+          <div><div class="sub"><span data-now-label>${escapeHtml(t("now_playing"))}</span> <span class="queue-name"></span></div><div class="now-title" data-title></div></div>
           <div class="progress"><span data-pos>0:00</span><div class="bar"><i></i></div><span data-dur>–:––</span></div>
           <div class="transport">
             <button data-media="shuffle" title="${escapeHtml(t("shuffle"))}">${icon("shuffle")}</button>
@@ -312,42 +491,342 @@ export class ToyControl {
           </div>
           <div class="now-foot timer-slot"></div>
         </div>
-        <div class="card live" style="display:grid;gap:14px;align-content:start">
-          ${settings}
-          ${player ? `<div class="slider-line"><span>${escapeHtml(t("volume"))}</span><input class="rng" type="range" data-volume="${escapeHtml(player)}" min="0" max="100" step="1" aria-label="${escapeHtml(t("volume"))}"><span class="value" data-volume-value></span></div>` : ""}
+        <div class="card libcard">
+          <div class="lib-tabs" role="tablist"></div>
+          <div class="lib-tools"></div>
+          <div class="lib"></div>
         </div>
       </div>
-      ${channelCards}
-      <div class="card">
-        <h3>${escapeHtml(t("library"))}</h3>
-        <div class="lib-tools"><input class="search lib-search" type="search" placeholder="${escapeHtml(t("search"))}" value="${escapeHtml(this.search)}"><div class="chips">${chips}</div></div>
-        <div class="lib"></div>
+      <div class="card live settings">
+        ${settings}
+        ${player ? `<div class="slider-line"><span>${escapeHtml(t("volume"))}</span><input class="rng" type="range" data-volume="${escapeHtml(player)}" min="0" max="100" step="1" aria-label="${escapeHtml(t("volume"))}"><span class="value" data-volume-value></span></div>` : ""}
+        ${channels}
       </div>
     </div>`;
   }
 
-  renderLibrary() {
-    const list = this.container?.querySelector(".lib");
-    if (!list) return;
+  // -- library: favourites, playlists, everything ------------------------------------
+
+  rowHtml(item, { context = "all", index = 0 } = {}) {
     const playing = this.st(this.ent("pattern_player"));
-    const current = playing?.attributes?.media_content_id;
-    this.libraryKey = `${current}|${playing?.state}`;
-    const query = this.search.toLowerCase();
-    const items = this.library().filter(
-      (item) => (this.filter === "all" || item.category === this.filter) && (!query || item.name.toLowerCase().includes(query))
-    );
-    list.innerHTML = items
-      .map((item) => {
-        const color = CATEGORY_COLORS[item.category] || CATEGORY_COLORS.pack;
-        const isCurrent = item.id === current;
-        return `<div class="lib-row ${isCurrent ? "current" : ""} ${playing?.state === "paused" ? "paused" : ""}" data-play="${escapeHtml(item.id)}" style="--row-color:${color}">
-          ${isCurrent ? `<span class="eq"><i></i><i></i><i></i></span>` : `<span class="dot" style="background:${color}"></span>`}
-          <span class="name">${escapeHtml(item.name)}</span>
-          <span class="len">${fmt((item.duration_ms || 0) / 1000)}</span>
-          <button class="edit" data-edit="${escapeHtml(item.id)}" title="${escapeHtml(this.t("edit"))}">${icon("edit", 18)}</button>
-        </div>`;
-      })
+    const current = item.id === playing?.attributes?.media_content_id;
+    const color = CATEGORY_COLORS[item.category] || CATEGORY_COLORS.pack;
+    const favorite = this.user.favorites.includes(item.id);
+    const t = this.t;
+    return `<div class="lib-row ${current ? "current" : ""} ${playing?.state === "paused" ? "paused" : ""}" data-play="${escapeHtml(item.id)}" data-context="${context}" style="--row-color:${color}">
+      ${current ? `<span class="eq"><i></i><i></i><i></i></span>` : ""}
+      ${previewSvg(item.preview, { width: 56, height: 26, colors: trackColor })}
+      <span class="name">${escapeHtml(item.name)}</span>
+      <span class="len">${fmt((item.duration_ms || 0) / 1000)}</span>
+      <button class="row-btn ${favorite ? "fav" : ""}" data-fav="${escapeHtml(item.id)}" title="${escapeHtml(t(favorite ? "unfavorite" : "favorite"))}" aria-pressed="${favorite}">${icon(favorite ? "heart" : "heart_outline", 20)}</button>
+      ${
+        context === "playlist"
+          ? `<button class="row-btn" data-unlist="${index}" title="${escapeHtml(t("playlist_remove"))}">${icon("close", 18)}</button>`
+          : `<button class="row-btn hover-only" data-add="${escapeHtml(item.id)}" title="${escapeHtml(t("playlist_add"))}">${icon("playlist_add", 20)}</button>`
+      }
+      <button class="row-btn hover-only" data-edit="${escapeHtml(item.id)}" title="${escapeHtml(t("edit"))}">${icon("edit", 18)}</button>
+    </div>`;
+  }
+
+  renderLibrary() {
+    const root = this.container;
+    const list = root?.querySelector(".lib");
+    if (!list) return;
+    const t = this.t;
+    const playing = this.st(this.ent("pattern_player"));
+    this.libraryKey = `${playing?.attributes?.media_content_id}|${playing?.state}`;
+    const favorites = this.user.favorites.map((id) => this.item(id)).filter(Boolean);
+    root.querySelector(".lib-tabs").innerHTML = [
+      ["favorites", `${icon("heart", 16)}${escapeHtml(t("favorites"))}${favorites.length ? ` <span class="count">${favorites.length}</span>` : ""}`],
+      ["playlists", `${icon("playlist", 16)}${escapeHtml(t("playlists"))}`],
+      ["all", escapeHtml(t("all_patterns"))],
+    ]
+      .map(([tab, html]) => `<button role="tab" data-tab="${tab}" class="${this.tab === tab ? "on" : ""}" aria-selected="${this.tab === tab}">${html}</button>`)
       .join("");
+    const tools = root.querySelector(".lib-tools");
+    if (this.tab === "favorites") {
+      tools.innerHTML = favorites.length
+        ? `<span class="grow"></span><button class="small" data-play-all="favorites">${icon("play", 16)}${escapeHtml(t("play_all"))}</button>`
+        : "";
+      list.innerHTML = favorites.length
+        ? favorites.map((item) => this.rowHtml(item, { context: "favorites" })).join("")
+        : `<div class="lib-empty"><div class="big-heart">${icon("heart", 36)}</div>${escapeHtml(t("favorites_empty"))}</div>`;
+    } else if (this.tab === "playlists") {
+      const playlist = this.user.playlists.find((p) => p.id === this.openPlaylist);
+      if (playlist) {
+        const items = playlist.items.map((id) => this.item(id)).filter(Boolean);
+        tools.innerHTML = `<button class="row-btn" data-close-playlist title="${escapeHtml(t("back"))}">${icon("back", 20)}</button>
+          <span class="title">${escapeHtml(playlist.name)}</span>
+          <button class="row-btn" data-rename="${escapeHtml(playlist.id)}" title="${escapeHtml(t("playlist_rename"))}">${icon("rename", 18)}</button>
+          <button class="row-btn" data-drop="${escapeHtml(playlist.id)}" title="${escapeHtml(t("playlist_delete"))}">${icon("delete", 18)}</button>
+          ${items.length ? `<button class="small" data-play-all="${escapeHtml(playlist.id)}">${icon("play", 16)}${escapeHtml(t("play_all"))}</button>` : ""}`;
+        list.innerHTML = items.length
+          ? items.map((item, index) => this.rowHtml(item, { context: "playlist", index })).join("")
+          : `<div class="lib-empty">${escapeHtml(t("playlist_empty"))}</div>`;
+      } else {
+        tools.innerHTML = `<span class="grow"></span><button class="small" data-new-playlist>+ ${escapeHtml(t("playlist_new"))}</button>`;
+        list.innerHTML = this.user.playlists.length
+          ? this.user.playlists
+              .map(
+                (p) => `<div class="lib-row pl-row" data-open-playlist="${escapeHtml(p.id)}" style="--row-color:var(--accent-a)">
+                  <span class="pl-icon">${icon("playlist", 20)}</span>
+                  <span class="name">${escapeHtml(p.name)}<div class="sub">${escapeHtml(t("playlist_count", { n: p.items.length }))}</div></span>
+                  ${p.items.length ? `<button class="row-btn" data-play-all="${escapeHtml(p.id)}" title="${escapeHtml(t("play_all"))}">${icon("play", 22)}</button>` : ""}
+                </div>`
+              )
+              .join("")
+          : `<div class="lib-empty">${escapeHtml(t("playlists_empty"))}</div>`;
+      }
+    } else {
+      if (!tools.querySelector(".lib-search")) {
+        const chips = ["all", "user", "generated", "pack"]
+          .map((c) => `<button class="small ${this.filter === c ? "on" : ""}" data-filter="${c}">${escapeHtml(t(c === "all" ? "all" : `category_${c}`))}</button>`)
+          .join("");
+        tools.innerHTML = `<input class="search lib-search" type="search" placeholder="${escapeHtml(t("search"))}" value="${escapeHtml(this.search)}"><div class="chips">${chips}</div>`;
+      }
+      const query = this.search.toLowerCase();
+      const items = this.library().filter(
+        (item) => (this.filter === "all" || item.category === this.filter) && (!query || item.name.toLowerCase().includes(query))
+      );
+      list.innerHTML = items.map((item) => this.rowHtml(item)).join("");
+    }
+  }
+
+  async setFavorite(id, favorite) {
+    // show it at once; the server answer confirms
+    this.user.favorites = favorite ? [id, ...this.user.favorites.filter((x) => x !== id)] : this.user.favorites.filter((x) => x !== id);
+    this.renderLibrary();
+    try {
+      this.user = await this.ws("user/favorite", { pattern_id: id, favorite });
+    } catch (err) {
+      this.fail(err);
+    }
+  }
+
+  async savePlaylist(playlist) {
+    try {
+      const result = await this.ws("user/playlist_save", {
+        ...(playlist.id ? { playlist_id: playlist.id } : {}),
+        name: playlist.name,
+        items: playlist.items,
+      });
+      this.user = { favorites: result.favorites, playlists: result.playlists };
+      return result.playlist_id;
+    } catch (err) {
+      this.fail(err);
+      return null;
+    }
+  }
+
+  async askName(title, value = "") {
+    const t = this.t;
+    let name = "";
+    const { action } = await openDialog(this.dialogRoot(), {
+      title,
+      content: `<input class="pl-name" maxlength="60" value="${escapeHtml(value)}" placeholder="${escapeHtml(t("playlist_name"))}">`,
+      actions: [
+        { id: "cancel", label: t("cancel") },
+        { id: "ok", label: t("save"), kind: "primary" },
+      ],
+      onOpen: (dialog, close) => {
+        dialog.querySelector(".pl-name").addEventListener("keydown", (event) => {
+          if (event.key === "Enter") dialog.querySelector('[data-action="ok"]').click();
+        });
+      },
+      validate: (dialog) => {
+        name = dialog.querySelector(".pl-name").value.trim();
+        return name ? "" : t("playlist_name");
+      },
+    });
+    return action === "ok" ? name : null;
+  }
+
+  async addToPlaylist(id) {
+    const t = this.t;
+    const item = this.item(id);
+    const lists = this.user.playlists;
+    const { action } = await openDialog(this.dialogRoot(), {
+      title: t("playlist_add_title", { name: item?.name || "" }),
+      content: `<div class="add-list">${lists
+        .map(
+          (p) =>
+            `<button data-choose="${escapeHtml(p.id)}" ${p.items.includes(id) ? "disabled" : ""}>${icon("playlist", 20)}<span>${escapeHtml(p.name)}</span><span class="sub" style="margin-left:auto">${escapeHtml(t("playlist_count", { n: p.items.length }))}</span></button>`
+        )
+        .join("")}<button data-choose="new">+ ${escapeHtml(t("playlist_new"))}</button></div>`,
+      actions: [{ id: "cancel", label: t("cancel") }],
+      onOpen: (dialog, close) => {
+        dialog.querySelector(".add-list").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-choose]");
+          if (button) close(button.dataset.choose);
+        });
+      },
+    });
+    if (!action || action === "cancel") return;
+    if (action === "new") {
+      const name = await this.askName(t("playlist_new"));
+      if (!name) return;
+      await this.savePlaylist({ name, items: [id] });
+    } else {
+      const playlist = lists.find((p) => p.id === action);
+      if (!playlist) return;
+      await this.savePlaylist({ ...playlist, items: [...playlist.items, id] });
+    }
+    haptic();
+    this.toast(t("playlist_added"));
+    this.renderLibrary();
+  }
+
+  playQueue(ids, startId, name) {
+    if (!ids.length) return;
+    haptic();
+    this.ws("patterns/play_queue", {
+      device_id: this.toy.device_id,
+      ids,
+      ...(startId ? { start_id: startId } : {}),
+      ...(name ? { name } : {}),
+    }).catch((err) => this.fail(err));
+  }
+
+  async libraryClick(event, el, player) {
+    const t = this.t;
+    if (el.dataset.tab) {
+      this.tab = el.dataset.tab;
+      this.tabChosen = true;
+      this.openPlaylist = null;
+      haptic(5);
+      this.container.querySelector(".lib-tools").innerHTML = "";
+      this.renderLibrary();
+    } else if (el.dataset.fav) {
+      event.stopPropagation();
+      const favorite = !this.user.favorites.includes(el.dataset.fav);
+      haptic(favorite ? [6, 40, 10] : 6);
+      await this.setFavorite(el.dataset.fav, favorite);
+      this.container.querySelector(`[data-fav="${CSS.escape(el.dataset.fav)}"]`)?.classList.add("pop");
+    } else if (el.dataset.add) {
+      event.stopPropagation();
+      await this.addToPlaylist(el.dataset.add);
+    } else if (el.dataset.edit) {
+      event.stopPropagation();
+      this.onEdit?.(el.dataset.edit);
+    } else if (el.dataset.unlist) {
+      event.stopPropagation();
+      const playlist = this.user.playlists.find((p) => p.id === this.openPlaylist);
+      if (!playlist) return;
+      const items = playlist.items.filter((id) => this.item(id));
+      items.splice(Number(el.dataset.unlist), 1);
+      await this.savePlaylist({ ...playlist, items });
+      this.renderLibrary();
+    } else if (el.dataset.playAll) {
+      event.stopPropagation();
+      if (el.dataset.playAll === "favorites") this.playQueue(this.user.favorites, null, t("favorites"));
+      else {
+        const playlist = this.user.playlists.find((p) => p.id === el.dataset.playAll);
+        if (playlist) this.playQueue(playlist.items, null, playlist.name);
+      }
+    } else if (el.dataset.newPlaylist !== undefined) {
+      const name = await this.askName(t("playlist_new"));
+      if (!name) return;
+      this.openPlaylist = await this.savePlaylist({ name, items: [] });
+      this.renderLibrary();
+    } else if (el.dataset.openPlaylist) {
+      this.openPlaylist = el.dataset.openPlaylist;
+      this.renderLibrary();
+    } else if (el.dataset.closePlaylist !== undefined) {
+      this.openPlaylist = null;
+      this.renderLibrary();
+    } else if (el.dataset.rename) {
+      const playlist = this.user.playlists.find((p) => p.id === el.dataset.rename);
+      const name = playlist && (await this.askName(t("playlist_rename"), playlist.name));
+      if (!name) return;
+      await this.savePlaylist({ ...playlist, name });
+      this.renderLibrary();
+    } else if (el.dataset.drop) {
+      const playlist = this.user.playlists.find((p) => p.id === el.dataset.drop);
+      if (!playlist) return;
+      const ok = await confirmDialog(this.dialogRoot(), {
+        title: t("playlist_delete_title", { name: playlist.name }),
+        text: t("playlist_delete_text"),
+        confirm: t("delete"),
+        cancel: t("cancel"),
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        this.user = await this.ws("user/playlist_delete", { playlist_id: playlist.id });
+      } catch (err) {
+        this.fail(err);
+      }
+      this.openPlaylist = null;
+      this.renderLibrary();
+    } else if (el.dataset.play && player) {
+      haptic();
+      const context = el.dataset.context;
+      if (context === "favorites") this.playQueue(this.user.favorites, el.dataset.play, t("favorites"));
+      else if (context === "playlist") {
+        const playlist = this.user.playlists.find((p) => p.id === this.openPlaylist);
+        if (playlist) this.playQueue(playlist.items, el.dataset.play, playlist.name);
+      } else this.call("media_player", "play_media", { entity_id: player, media_content_id: el.dataset.play, media_content_type: "music" });
+    } else if (el.dataset.filter) {
+      this.filter = el.dataset.filter;
+      this.container.querySelectorAll("[data-filter]").forEach((b) => b.classList.toggle("on", b === el));
+      this.renderLibrary();
+    }
+  }
+
+  // -- interaction ------------------------------------------------------------------
+
+  /** The orb: drag up or down to set every channel at once. */
+  mountJelly(wrap) {
+    if (!wrap) return;
+    const levels = () => (this.map.outputs || []).filter((o) => o.level);
+    let start = 0;
+    let lastTick = -1;
+    this.jelly = new Jelly(wrap, {
+      onStart: () => {
+        start = this.currentShare();
+        haptic(6);
+      },
+      onDrag: (dy) => {
+        const share = Math.max(0, Math.min(1, start - dy / 160));
+        this.masterShare = share;
+        const tick = Math.round(share * 10);
+        if (tick !== lastTick) {
+          lastTick = tick;
+          haptic(4);
+        }
+        wrap.querySelector(".orb-value").textContent = `${Math.round(share * 100)}%`;
+        for (const output of levels()) {
+          this.dragging.add(output.level);
+          this.setNumber(output.level, this.levelFor(output, share));
+        }
+      },
+      onEnd: (tapped) => {
+        if (!tapped && this.masterShare !== undefined) {
+          for (const output of levels()) this.setNumber(output.level, this.levelFor(output, this.masterShare), true);
+        }
+        this.masterShare = undefined;
+        setTimeout(() => levels().forEach((o) => this.dragging.delete(o.level)), 400);
+      },
+    });
+  }
+
+  /** A share (0..1) as this output's level; rotation keeps its direction. */
+  levelFor(output, share) {
+    const state = this.st(output.level);
+    const max = Number(state?.attributes?.max ?? output.range[1]);
+    const sign = output.range[0] < 0 && Number(state?.state) < 0 ? -1 : 1;
+    return sign * Math.round(max * share);
+  }
+
+  currentShare() {
+    const shares = (this.map.outputs || [])
+      .filter((o) => o.level)
+      .map((o) => {
+        const state = this.st(o.level);
+        const max = Number(state?.attributes?.max) || 1;
+        return Math.abs(Number(state?.state) || 0) / max;
+      });
+    return shares.length ? Math.max(...shares) : 0;
   }
 
   bind(container) {
@@ -355,11 +834,11 @@ export class ToyControl {
       const target = event.target;
       if (target.dataset.entity) {
         this.dragging.add(target.dataset.entity);
-        this.paintSlider(target);
+        this.paintSlider(target, true);
         this.setNumber(target.dataset.entity, target.value);
       } else if (target.dataset.volume) {
         this.dragging.add("volume");
-        this.paintSlider(target);
+        this.paintSlider(target, true);
       } else if (target.classList.contains("lib-search")) {
         this.search = target.value;
         this.renderLibrary();
@@ -379,10 +858,15 @@ export class ToyControl {
       const el = event.target.closest("button, .lib-row");
       if (!el) return;
       const player = this.ent("pattern_player");
+      if (el.closest(".libcard")) {
+        this.libraryClick(event, el, player);
+        return;
+      }
       if (el.dataset.toggleLevel) {
         const entity = el.dataset.toggleLevel;
         const state = this.st(entity);
         const value = Number(state?.state) || 0;
+        haptic(value ? 6 : [6, 30, 6]);
         if (value) {
           this.lastOn[entity] = value;
           this.call("number", "set_value", { entity_id: entity, value: 0 });
@@ -392,20 +876,27 @@ export class ToyControl {
         }
       } else if (el.dataset.switch) {
         const on = this.st(el.dataset.switch)?.state === "on";
+        haptic(6);
         this.call("switch", on ? "turn_off" : "turn_on", { entity_id: el.dataset.switch });
       } else if (el.dataset.quick) {
         const share = { off: 0, soft: 0.25, medium: 0.5, strong: 1 }[el.dataset.quick];
+        haptic(share ? Math.round(6 + share * 14) : 6);
+        if (this.jelly) {
+          // a nudge of the orb in the direction of the change
+          this.jelly.v.y += (share - this.currentShare()) * 6;
+          this.jelly.kick();
+        }
         for (const output of this.map.outputs || []) {
-          if (!output.level) continue;
-          const max = Number(this.st(output.level)?.attributes?.max ?? output.range[1]);
-          this.call("number", "set_value", { entity_id: output.level, value: Math.round(max * share) });
+          if (output.level) this.call("number", "set_value", { entity_id: output.level, value: this.levelFor(output, share) });
         }
       } else if (el.dataset.media && player) {
         const state = this.st(player);
+        haptic(6);
         const service = {
           play_pause: "media_play_pause",
           next: "media_next_track",
           previous: "media_previous_track",
+          clear: "clear_playlist",
         }[el.dataset.media];
         if (service) this.call("media_player", service, { entity_id: player });
         if (el.dataset.media === "shuffle") this.call("media_player", "shuffle_set", { entity_id: player, shuffle: !state?.attributes?.shuffle });
@@ -414,15 +905,6 @@ export class ToyControl {
           const next = order[(order.indexOf(state?.attributes?.repeat || "off") + 1) % order.length];
           this.call("media_player", "repeat_set", { entity_id: player, repeat: next });
         }
-      } else if (el.dataset.filter) {
-        this.filter = el.dataset.filter;
-        container.querySelectorAll("[data-filter]").forEach((b) => b.classList.toggle("on", b === el));
-        this.renderLibrary();
-      } else if (el.dataset.edit) {
-        event.stopPropagation();
-        this.onEdit?.(el.dataset.edit);
-      } else if (el.dataset.play && player) {
-        this.call("media_player", "play_media", { entity_id: player, media_content_id: el.dataset.play, media_content_type: "music" });
       }
     });
   }
@@ -440,6 +922,7 @@ export class ToyControl {
       options: [0, 15, 30, 45, 60, 90, 120].map((n) => ({ value: n, label: n ? t("timer_minutes", { n }) : t("timer_off") })),
       value: null,
       onChange: (minutes) => {
+        haptic(6);
         this.call(DOMAIN, "sleep_timer", { device_id: this.toy.device_id, minutes });
         this.timerSelect.value = null;
         this.updateTimer();
@@ -472,7 +955,7 @@ export class ToyControl {
     }
   }
 
-  paintSlider(input) {
+  paintSlider(input, byHand = false) {
     const min = Number(input.min);
     const max = Number(input.max);
     const value = Number(input.value);
@@ -488,8 +971,24 @@ export class ToyControl {
     } else {
       input.style.setProperty("--fill", `${((value - min) / (max - min || 1)) * 100}%`);
     }
+    // a tick every tenth of the way while dragging
+    if (byHand) {
+      const tenth = Math.round(((value - min) / (max - min || 1)) * 10);
+      if (input.dataset.tenth !== String(tenth)) {
+        if (input.dataset.tenth !== undefined) haptic(3);
+        input.dataset.tenth = String(tenth);
+      }
+    }
     const label = this.container?.querySelector(`[data-value="${CSS.escape(input.dataset.entity || "")}"]`);
-    if (label) label.textContent = this.formatValue(input);
+    if (label) {
+      const text = this.formatValue(input);
+      if (byHand && label.textContent !== text) {
+        label.classList.remove("bump");
+        void label.offsetWidth;
+        label.classList.add("bump");
+      }
+      label.textContent = text;
+    }
     if (input.dataset.volume) {
       const v = this.container?.querySelector("[data-volume-value]");
       if (v) v.textContent = `${Math.round(value)}%`;
@@ -502,6 +1001,12 @@ export class ToyControl {
     const unit = state?.attributes?.unit_of_measurement;
     if (input.dataset.signed === "true" && value) return `${Math.abs(value)} ${this.t(value < 0 ? "direction_left" : "direction_right")}`;
     return unit ? `${value}${unit === "%" ? "%" : ` ${unit}`}` : `${value}`;
+  }
+
+  /** Whether any of this toy's entities changed between two hass objects. */
+  touched(previous, next) {
+    if (!this.map || !previous) return true;
+    return Object.values(this.map.entities || {}).some((id) => previous.states[id] !== next.states[id]);
   }
 
   /** Bring every control in line with hass.states (called on each hass update). */
@@ -522,20 +1027,13 @@ export class ToyControl {
     root.querySelectorAll("[data-switch]").forEach((button) => {
       button.setAttribute("aria-checked", String(this.st(button.dataset.switch)?.state === "on"));
     });
-    // the orb breathes with the average output
+    // the orb breathes with the strongest output
     const orb = root.querySelector(".orb");
     if (orb) {
-      const shares = (this.map.outputs || [])
-        .filter((o) => o.level)
-        .map((o) => {
-          const state = this.st(o.level);
-          const max = Number(state?.attributes?.max) || 1;
-          return Math.abs(Number(state?.state) || 0) / max;
-        });
-      const level = shares.length ? Math.max(...shares) : 0;
+      const level = this.currentShare();
       orb.style.setProperty("--level", level.toFixed(2));
       orb.classList.toggle("on", level > 0);
-      orb.querySelector(".orb-value").textContent = `${Math.round(level * 100)}%`;
+      if (this.masterShare === undefined) orb.querySelector(".orb-value").textContent = `${Math.round(level * 100)}%`;
     }
     const player = this.st(this.ent("pattern_player"));
     if (player && this.mode === "patterns") {
@@ -551,30 +1049,28 @@ export class ToyControl {
         repeat.classList.toggle("toggled", (player.attributes.repeat || "off") !== "off");
         repeat.innerHTML = icon(player.attributes.repeat === "one" ? "repeat_one" : "repeat");
       }
+      const id = player.attributes.media_content_id;
+      root.querySelector(".now")?.classList.toggle("has-media", !!id);
       const title = root.querySelector("[data-title]");
       if (title) title.textContent = player.attributes.media_title || this.t("nothing_playing");
+      const queue = root.querySelector(".queue-name");
+      if (queue) queue.textContent = player.attributes.queue_name ? `· ${player.attributes.queue_name}` : "";
       const volume = root.querySelector("input[data-volume]");
       if (volume && !this.dragging.has("volume") && player.attributes.volume_level != null) {
         volume.value = Math.round(player.attributes.volume_level * 100);
         this.paintSlider(volume);
       }
-      const id = player.attributes.media_content_id;
       if (id !== this.art.id) this.loadArt(id);
       const key = `${id}|${player.state}`;
       if (key !== this.libraryKey) this.renderLibrary();
     }
   }
 
-  /** Whether any of this toy's entities changed between two hass objects. */
-  touched(previous, next) {
-    if (!this.map || !previous) return true;
-    return Object.values(this.map.entities || {}).some((id) => previous.states[id] !== next.states[id]);
-  }
-
   async loadArt(id) {
     this.art = { id, pattern: null };
+    this.head = null;
     this.drawArt();
-    if (!id || !this.library().some((item) => item.id === id)) return;
+    if (!id || !this.item(id)) return;
     try {
       const result = await this.ws("patterns/get", { pattern_id: id });
       if (this.art.id !== id) return;
@@ -590,7 +1086,10 @@ export class ToyControl {
     if (!svg) return;
     const pattern = this.art.pattern;
     if (!pattern) {
-      svg.innerHTML = `<path class="idle-wave" d="M0 60 C 75 20, 150 20, 225 60 S 375 100, 450 60 S 560 25, 600 60"/>`;
+      // two periods of the same wave (360 wide each) slide by exactly one period per loop
+      const wave = "M-360 60 C -270 20, -180 20, -180 60 S -90 100, 0 60 C 90 20, 180 20, 180 60 S 270 100, 360 60 C 450 20, 540 20, 540 60 S 630 100, 720 60";
+      // pathLength: each period counts as 360 along the curve, like the dashes
+      svg.innerHTML = `<path class="idle-wave back" d="${wave}"/><path class="idle-wave" pathLength="1080" d="${wave}"/>`;
       return;
     }
     const tracks = Object.entries(pattern.tracks);
@@ -612,34 +1111,42 @@ export class ToyControl {
           return `<path class="art-curve" stroke="${trackColor(track)}" style="opacity:${toyKinds.has(track) ? 0.95 : 0.18}" d="${d}"/>`;
         })
         .join("") + `<line class="playhead" x1="-5" y1="0" x2="-5" y2="120"/>`;
-    this.art.end = end;
   }
 
+  /**
+   * The playhead glides: it follows Home Assistant's position (which arrives
+   * in steps) with an easing, and jumps only on a seek, a new cycle or a new
+   * pattern.
+   */
   tick() {
     cancelAnimationFrame(this.raf);
     const step = () => {
       if (!this.container?.isConnected || this.mode !== "patterns") return;
       const player = this.st(this.ent("pattern_player"));
       const attrs = player?.attributes || {};
-      let position = Number(attrs.media_position);
-      if (player?.state === "playing" && attrs.media_position_updated_at) {
-        position += (Date.now() - new Date(attrs.media_position_updated_at).getTime()) / 1000;
-      }
       const length = Number(attrs.media_duration);
+      const known = player?.state === "playing" || player?.state === "paused";
+      let target = Number(attrs.media_position);
+      if (player?.state === "playing" && attrs.media_position_updated_at) {
+        target += (Date.now() - new Date(attrs.media_position_updated_at).getTime()) / 1000;
+      }
       const root = this.container;
-      const pos = root.querySelector("[data-pos]");
-      if (pos) {
-        const known = Number.isFinite(position) && player?.state !== "idle";
-        const inCycle = known && length ? position % length : position;
-        pos.textContent = known ? fmt(inCycle) : "0:00";
-        root.querySelector("[data-dur]").textContent = length ? fmt(length) : "–:––";
-        root.querySelector(".progress .bar i").style.width = known && length ? `${(inCycle / length) * 100}%` : "0";
-        const head = root.querySelector(".now-art .playhead");
-        if (head) {
-          const x = known && length ? (inCycle / length) * 600 : -5;
-          head.setAttribute("x1", x);
-          head.setAttribute("x2", x);
-        }
+      if (known && Number.isFinite(target) && length) {
+        target %= length;
+        if (this.head === null || Math.abs(target - this.head) > Math.min(3, length / 4)) this.head = target;
+        else this.head += (target - this.head) * 0.12;
+      } else {
+        this.head = null;
+      }
+      const shown = this.head ?? 0;
+      root.querySelector("[data-pos]").textContent = this.head === null ? "0:00" : fmt(shown);
+      root.querySelector("[data-dur]").textContent = length ? fmt(length) : "–:––";
+      root.querySelector(".progress .bar i").style.width = this.head !== null && length ? `${(shown / length) * 100}%` : "0";
+      const head = root.querySelector(".now-art .playhead");
+      if (head) {
+        const x = this.head !== null && length ? (shown / length) * 600 : -5;
+        head.setAttribute("x1", x);
+        head.setAttribute("x2", x);
       }
       this.raf = requestAnimationFrame(step);
     };
@@ -649,7 +1156,7 @@ export class ToyControl {
   destroy() {
     cancelAnimationFrame(this.raf);
     clearInterval(this.timerClock);
+    this.jelly?.destroy();
     this.container = null;
   }
 }
-

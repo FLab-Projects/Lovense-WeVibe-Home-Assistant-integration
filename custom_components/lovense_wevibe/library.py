@@ -15,7 +15,9 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass
+import json
 import logging
+from pathlib import Path
 import re
 from typing import Any
 import uuid
@@ -45,6 +47,8 @@ CATEGORIES = (CATEGORY_USER, CATEGORY_GENERATED, CATEGORY_PACK)
 #: built pack patterns kept in memory (each is up to a few thousand keyframes)
 PACK_CACHE_SIZE = 6
 MAX_USER_PATTERNS = 500
+#: thumbnails of the pack (tools/generate_pack_previews.py)
+PACK_PREVIEWS = Path(__file__).parent / "pattern_pack_previews.json"
 
 _DATA_KEY: HassKey[PatternLibrary] = HassKey(f"{DOMAIN}_library")
 
@@ -67,6 +71,8 @@ class LibraryItem:
     factory: Callable[[], Pattern] | None = None
     #: known without building: (duration_ms, tracks)
     shape: tuple[int, list[str]] | None = None
+    #: thumbnail (Pattern.preview); computed on first use for the others
+    preview: dict[str, str] | None = None
 
     @property
     def editable(self) -> bool:
@@ -111,7 +117,10 @@ class LibraryItem:
                 "keyframes": None,
                 "tracks": tracks,
                 "loop": True,
+                "preview": self.preview,
             }
+        if self.preview is None:
+            self.preview = self.pattern.preview()
         return {
             "id": self.id,
             "name": self.name,
@@ -121,6 +130,7 @@ class LibraryItem:
             "keyframes": self.pattern.keyframe_count,
             "tracks": sorted(self.pattern.tracks),
             "loop": self.pattern.loop,
+            "preview": self.preview,
         }
 
 
@@ -150,6 +160,7 @@ class PatternLibrary:
                 LibraryItem(f"generated:{kind}", pattern.name, CATEGORY_GENERATED, pattern, order)
             )
 
+        previews = await self.hass.async_add_executor_job(_load_pack_previews)
         for index, recipe in enumerate(pattern_pack.recipes()):
             category = recipe["category"]
             label = self.label("pack_category", category, category.title())
@@ -163,6 +174,7 @@ class PatternLibrary:
                     index,
                     factory=lambda recipe=recipe, name=name: pattern_pack.compose(recipe, name),
                     shape=(int(recipe["minutes"] * 60_000), sorted(pattern_pack.TRACKS)),
+                    preview=previews.get(str(recipe["number"])),
                 )
             )
 
@@ -303,6 +315,14 @@ class PatternLibrary:
             raise KeyError(item_id)
         del self._items[item_id]
         self._changed()
+
+
+def _load_pack_previews() -> dict[str, dict[str, str]]:
+    try:
+        return json.loads(PACK_PREVIEWS.read_text())
+    except (OSError, ValueError) as err:
+        _LOGGER.warning("pattern pack thumbnails unavailable: %s", err)
+        return {}
 
 
 def _sort_key(item: LibraryItem) -> tuple[int, str]:

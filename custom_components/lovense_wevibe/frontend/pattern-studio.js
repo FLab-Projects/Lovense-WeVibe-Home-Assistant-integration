@@ -36,6 +36,8 @@ import { RECORDER_STYLE, Recorder } from "./studio-recorder.js";
 import { SELECT_STYLE, createSelect } from "./studio-select.js";
 import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
 import { LOCK_STYLE, StudioLock, lockIcon } from "./studio-lock.js";
+import { PICKER_STYLE, Picker } from "./studio-picker.js";
+import { THEME_STYLE, applyTheme, haptic, themeForm } from "./studio-theme.js";
 
 const GRID_MS = 50;
 const CHART_PAD = 12;
@@ -55,12 +57,15 @@ const MODE_ICONS = {
 const svgIcon = (path, size = 22) =>
   `<svg width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true"><path d="${path}" fill="currentColor"/></svg>`;
 
+const PALETTE_ICON =
+  "M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z";
 const FULLSCREEN_ICON = "M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z";
 const EXIT_FULLSCREEN_ICON = "M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z";
 
 const STYLE = `
-:host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
+:host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 .toolbar { position: relative; display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; background: var(--app-header-background-color, var(--primary-color)); color: var(--app-header-text-color, white); }
 .toolbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); opacity: .55; }
 .toolbar .title { font-size: 20px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -94,10 +99,6 @@ main { flex: 1; min-height: 0; overflow: auto; padding: 18px 16px 28px; scroll-b
 .create-bar .grow { flex: 1; }
 .create-bar button { border-radius: 999px; }
 .create-bar button.preview.active { background: #E24B4A; border-color: #E24B4A; color: white; }
-.drawer { position: absolute; top: 0; left: 0; bottom: 0; z-index: 6; width: min(340px, 100%); overflow-y: auto; padding: 14px; background: var(--card-background-color); border-right: 1px solid var(--divider-color); border-radius: 0 var(--radius) var(--radius) 0; transform: translateX(-105%); visibility: hidden; transition: transform .28s var(--ease), visibility .28s; }
-.drawer.open { transform: none; visibility: visible; box-shadow: 8px 0 32px rgba(0, 0, 0, .14); }
-.drawer-backdrop { position: absolute; inset: 0; z-index: 5; background: rgba(0, 0, 0, .25); backdrop-filter: blur(2px); opacity: 0; pointer-events: none; transition: opacity .28s; }
-.drawer-backdrop.open { opacity: 1; pointer-events: auto; }
 .empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
 .empty-actions button { border-radius: 999px; }
 .plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--secondary-text-color); }
@@ -199,6 +200,15 @@ ${RECORDER_STYLE}
 ${SELECT_STYLE}
 ${CONTROL_STYLE}
 ${LOCK_STYLE}
+${PICKER_STYLE}
+${THEME_STYLE}
+.content.swipe-next { animation: swipe-next .32s var(--ease); }
+.content.swipe-prev { animation: swipe-prev .32s var(--ease); }
+@keyframes swipe-next { from { opacity: .3; transform: translateX(48px); } }
+@keyframes swipe-prev { from { opacity: .3; transform: translateX(-48px); } }
+.modes button { transition: background-color .25s var(--ease), color .25s, box-shadow .25s, transform .35s var(--spring); }
+.modes button:active { transform: scale(.93); }
+:host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 `;
 
 function readMode() {
@@ -219,7 +229,6 @@ class LovensePatternStudio extends HTMLElement {
     this._toys = [];
     this._toyId = null;
     this._view = readMode();
-    this._search = "";
     this._selectedId = null;
     this._item = null; // library summary of the selected pattern
     this._draft = null;
@@ -242,6 +251,24 @@ class LovensePatternStudio extends HTMLElement {
       fail: (err) => this._fail(err),
       library: () => this._library,
       onEdit: (id) => this._editFromPlayer(id),
+      dialogRoot: () => this.shadowRoot,
+    });
+    this._picking = false;
+    this._picker = new Picker({
+      t: this._t,
+      library: () => this._library,
+      favorites: () => this._control.user.favorites,
+      selectedId: () => this._selectedId,
+      onOpen: (id) => (id === this._selectedId && this._draft ? this._showPicker(false) : this._select(id)),
+      onAction: (action) =>
+        ({
+          new: () => this._newPattern(),
+          record: () => this._openRecorder(),
+          import: () => this._importDialog(),
+          audio: () => this._audioDialog(),
+        })[action](),
+      onFavorite: (id, favorite) => this._control.setFavorite(id, favorite),
+      onBack: () => this._showPicker(false),
     });
     this._onKey = (event) => this._handleKey(event);
     this._onResize = () => this._renderChart();
@@ -257,7 +284,6 @@ class LovensePatternStudio extends HTMLElement {
         // nothing keeps running behind the curtain
         this._recorder?.close();
         if (this._preview) this._stopPreview();
-        this._setDrawer(false);
         this.shadowRoot.querySelectorAll(".dialog-backdrop, .sel-pop").forEach((node) => node.remove());
       },
     });
@@ -301,6 +327,7 @@ class LovensePatternStudio extends HTMLElement {
     window.addEventListener("resize", this._onResize);
     document.addEventListener("fullscreenchange", this._onFullscreen);
     window.addEventListener("paste", this._onPaste);
+    applyTheme(this); // not in the constructor: a new element may not have attributes yet
     this._lock.check();
   }
 
@@ -359,7 +386,9 @@ class LovensePatternStudio extends HTMLElement {
     await this._lock.load();
     if (!this._lock.locked) this.classList.remove("locked");
     this._renderLockButton();
-    await Promise.all([this._loadLibrary(), this._loadToys()]);
+    this._control.userLoaded = true;
+    await Promise.all([this._loadLibrary(), this._loadToys(), this._control.loadUser()]);
+    this._renderLibrary();
     // the dashboard card's pencil: /pattern-studio?edit=<pattern id>
     const edit = new URLSearchParams(location.search).get("edit");
     if (edit) {
@@ -421,6 +450,7 @@ class LovensePatternStudio extends HTMLElement {
         <span class="title">Pattern Studio</span>
         <span class="toy-slot"></span>
         <span class="status"></span>
+        <button class="icon-button palette" title="${escapeHtml(t("theme_title"))}" aria-label="${escapeHtml(t("theme_title"))}">${svgIcon(PALETTE_ICON, 20)}</button>
         <button class="icon-button lock-button" hidden></button>
         <button class="icon-button fullscreen" title="${escapeHtml(t("fullscreen"))}" aria-label="${escapeHtml(t("fullscreen"))}"></button>
         <button class="panic small" title="${escapeHtml(t("stop_all_hint"))}">■<span class="label"> ${escapeHtml(t("stop_all"))}</span></button>
@@ -436,7 +466,7 @@ class LovensePatternStudio extends HTMLElement {
           <div class="view view-control"></div>
           <div class="view view-create">
             <div class="create-bar">
-              <button class="small library-toggle" aria-expanded="false">☰ <span class="label">${escapeHtml(t("library"))}</span></button>
+              <button class="small picker-open">☰ <span class="label">${escapeHtml(t("library"))}</span></button>
               <button class="small new">+ <span class="label">${escapeHtml(t("new"))}</span></button>
               <button class="small record-open">● <span class="label">${escapeHtml(t("record"))}</span></button>
               <button class="small import">⇪ <span class="label">${escapeHtml(t("import"))}</span></button>
@@ -445,14 +475,10 @@ class LovensePatternStudio extends HTMLElement {
               <button class="small preview"></button>
             </div>
             <div class="recorder-slot"></div>
+            <div class="picker-slot"></div>
             <div class="editor"></div>
           </div>
         </div></main>
-        <div class="drawer-backdrop"></div>
-        <aside class="drawer">
-          <input class="search" type="search" placeholder="${escapeHtml(t("search"))}">
-          <div class="list"></div>
-        </aside>
       </div>
       <div class="drop">${escapeHtml(t("import_drop"))}</div>`;
     const menu = document.createElement("ha-menu-button");
@@ -471,15 +497,6 @@ class LovensePatternStudio extends HTMLElement {
     this._toySelect.querySelector(".sel-button").addEventListener("pointerdown", () => this._loadToys());
     root.querySelector(".toy-slot").append(this._toySelect);
 
-    const search = root.querySelector(".search");
-    search.addEventListener("input", () => {
-      this._search = search.value.trim().toLowerCase();
-      this._renderLibrary();
-    });
-    root.querySelector(".list").addEventListener("click", (event) => {
-      const target = event.target.closest("[data-id]");
-      if (target) this._select(target.dataset.id);
-    });
     root.querySelector(".panic").addEventListener("click", () => this._stopAll());
     root.querySelector(".fullscreen").addEventListener("click", () => this._toggleFullscreen());
     root.querySelector(".lock-button").addEventListener("click", () => (this._isAdmin ? this._pinDialog() : this._lock.lock()));
@@ -487,8 +504,9 @@ class LovensePatternStudio extends HTMLElement {
       const button = event.target.closest("[data-view]");
       if (button) this._setView(button.dataset.view);
     });
-    root.querySelector(".library-toggle").addEventListener("click", () => this._setDrawer(!this._drawerOpen));
-    root.querySelector(".drawer-backdrop").addEventListener("click", () => this._setDrawer(false));
+    root.querySelector(".picker-open").addEventListener("click", () => this._showPicker(true));
+    root.querySelector(".palette").addEventListener("click", () => this._themeDialog());
+    this._bindSwipe(root.querySelector("main"));
     this._bindActions(root.querySelector(".create-bar"));
     root
       .querySelector(".preview")
@@ -529,20 +547,22 @@ class LovensePatternStudio extends HTMLElement {
       ".record-open": () => this._openRecorder(),
     };
     for (const [selector, action] of Object.entries(actions)) {
-      container.querySelector(selector)?.addEventListener("click", () => {
-        this._setDrawer(false);
-        action();
-      });
+      container.querySelector(selector)?.addEventListener("click", () => action());
     }
   }
 
   _setView(view) {
     if (!MODES.includes(view)) return;
-    if (view !== "create") {
-      this._recorder?.close();
-      this._setDrawer(false);
-    }
+    if (view !== "create") this._recorder?.close();
+    const from = MODES.indexOf(this._view);
     this._view = view;
+    haptic(6);
+    const content = this.shadowRoot.querySelector(".content");
+    if (content && from !== MODES.indexOf(view)) {
+      content.classList.remove("swipe-next", "swipe-prev");
+      void content.offsetWidth;
+      content.classList.add(MODES.indexOf(view) > from ? "swipe-next" : "swipe-prev");
+    }
     try {
       localStorage.setItem(MODE_KEY, view);
     } catch {
@@ -565,19 +585,65 @@ class LovensePatternStudio extends HTMLElement {
     const editing = this._view === "create";
     control.hidden = editing;
     create.hidden = !editing;
-    if (editing) this._control.destroy();
-    else this._control.render(control, this._view);
+    if (editing) {
+      this._control.destroy();
+      this._renderCreate();
+    } else this._control.render(control, this._view);
   }
 
-  _setDrawer(open) {
-    this._drawerOpen = open;
+  /** Create mode's start page (the library as cards) or the editor. */
+  _showPicker(show) {
+    this._picking = show;
+    this._renderCreate();
+  }
+
+  _renderCreate() {
     const root = this.shadowRoot;
-    root.querySelector(".drawer")?.classList.toggle("open", open);
-    root.querySelector(".drawer-backdrop")?.classList.toggle("open", open);
-    root.querySelector(".library-toggle")?.setAttribute("aria-expanded", String(open));
-    if (open) {
-      root.querySelector(`.item[data-id="${CSS.escape(this._selectedId || "")}"]`)?.scrollIntoView({ block: "nearest" });
+    const slot = root.querySelector(".picker-slot");
+    if (!slot) return;
+    // the recorder takes the page while it is open
+    const picking = (this._picking || !this._draft) && !this._recorder;
+    slot.hidden = !picking;
+    root.querySelector(".editor").hidden = picking;
+    root.querySelector(".create-bar").hidden = picking;
+    if (picking) {
+      this._picker.render(slot, { canGoBack: !!this._draft });
+    } else {
+      slot.innerHTML = "";
+      this._renderChart();
     }
+  }
+
+  /** Swipe left or right on a phone to change modes (not on sliders, charts, pads). */
+  _bindSwipe(main) {
+    let start = null;
+    const busy = "input, textarea, button, svg.chart, .col, .orb-wrap, .lib, .picker-grid, .sel-pop, .rng, .lanes";
+    main.addEventListener("pointerdown", (event) => {
+      if (event.pointerType !== "touch" || event.target.closest(busy)) return;
+      start = { x: event.clientX, y: event.clientY, at: performance.now() };
+    });
+    main.addEventListener("pointerup", (event) => {
+      if (!start) return;
+      const dx = event.clientX - start.x;
+      const dy = event.clientY - start.y;
+      const quick = performance.now() - start.at < 600;
+      start = null;
+      if (!quick || Math.abs(dx) < 70 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+      const index = MODES.indexOf(this._view) + (dx < 0 ? 1 : -1);
+      if (index >= 0 && index < MODES.length) this._setView(MODES[index]);
+    });
+    main.addEventListener("pointercancel", () => (start = null));
+  }
+
+  async _themeDialog() {
+    const t = this._t;
+    const form = themeForm(t, this, () => this._control.drawArt?.());
+    await openDialog(this.shadowRoot, {
+      title: t("theme_title"),
+      content: `<p class="hint" style="margin-top:0">${escapeHtml(t("theme_hint"))}</p>${form.html}`,
+      actions: [{ id: "done", label: t("close"), kind: "primary" }],
+      onOpen: (dialog) => form.bind(dialog),
+    });
   }
 
   _renderToySelect() {
@@ -706,26 +772,7 @@ class LovensePatternStudio extends HTMLElement {
   }
 
   _renderLibrary() {
-    const list = this.shadowRoot.querySelector(".list");
-    if (!list) return;
-    const groups = { user: [], generated: [], pack: [] };
-    for (const item of this._library) {
-      if (this._search && !item.name.toLowerCase().includes(this._search)) continue;
-      (groups[item.category] || (groups[item.category] = [])).push(item);
-    }
-    let html = "";
-    for (const [category, items] of Object.entries(groups)) {
-      if (!items.length) continue;
-      const color = CATEGORY_COLORS[category] || CATEGORY_COLORS.pack;
-      html += `<div class="group"><span class="dot" style="background:${color}"></span>${escapeHtml(this._t(`category_${category}`))} · ${items.length}</div>`;
-      html += items
-        .map((item) => {
-          const selected = item.id === this._selectedId;
-          return `<div class="item ${selected ? "selected" : ""}" data-id="${escapeHtml(item.id)}" title="${escapeHtml(item.name)}" style="--item-color:${color}"><span>${escapeHtml(item.name)}</span></div>`;
-        })
-        .join("");
-    }
-    list.innerHTML = html;
+    if (this._view === "create" && (this._picking || !this._draft)) this._picker.renderGrid();
   }
 
   // -- editor ----------------------------------------------------------------------
@@ -734,24 +781,9 @@ class LovensePatternStudio extends HTMLElement {
     const t = this._t;
     const editor = this.shadowRoot.querySelector(".editor");
     if (!this._draft) {
-      const wave = "M8 52 C 30 52, 34 14, 58 14 S 88 80, 112 80 S 150 30, 172 40";
-      editor.innerHTML = `<div class="empty card">
-        <svg viewBox="0 0 180 90" aria-hidden="true">
-          <defs><linearGradient id="empty-gradient" x1="0" x2="1"><stop offset="0" stop-color="${CATEGORY_COLORS.user}"/><stop offset="1" stop-color="#D4537E"/></linearGradient></defs>
-          <path class="wave-bg" d="${wave}" fill="none" stroke-width="6" stroke-linecap="round"/>
-          <path class="wave-flow" d="${wave}" fill="none" stroke-width="6" stroke-linecap="round"/>
-        </svg>
-        ${escapeHtml(t("empty"))}
-        <div class="empty-actions">
-          <button class="new primary">+ ${escapeHtml(t("new"))}</button>
-          <button class="record-open">● ${escapeHtml(t("record"))}</button>
-          <button class="open-library">☰ ${escapeHtml(t("library"))}</button>
-          <button class="import">${escapeHtml(t("import"))}</button>
-          <button class="audio">${escapeHtml(t("audio"))}</button>
-        </div></div>`;
-      editor.querySelector(".open-library").addEventListener("click", () => this._setDrawer(true));
-      this._bindActions(editor);
+      editor.innerHTML = "";
       this._renderPreviewButton();
+      this._renderCreate();
       return;
     }
     const editable = this._editable;
@@ -1287,8 +1319,8 @@ class LovensePatternStudio extends HTMLElement {
 
   _handleKey(event) {
     if (!this.isConnected) return;
-    if (event.key === "Escape" && this._drawerOpen && !this.shadowRoot.querySelector(".dialog-backdrop")) {
-      this._setDrawer(false);
+    if (event.key === "Escape" && this._picking && this._draft && !this.shadowRoot.querySelector(".dialog-backdrop")) {
+      this._showPicker(false);
       return;
     }
     if (this._view !== "create" || !this._selected || !this._editable) return;
@@ -1352,8 +1384,9 @@ class LovensePatternStudio extends HTMLElement {
     this._selected = null;
     this._activeTrack = null;
     this._zoom = 1;
-    this._renderLibrary();
+    this._picking = false;
     this._renderEditor();
+    this._renderCreate();
     this._syncPreview();
   }
 
@@ -1363,7 +1396,6 @@ class LovensePatternStudio extends HTMLElement {
       const result = await this._ws("patterns/get", { pattern_id: id });
       const item = this._library.find((entry) => entry.id === id) || result;
       this._openDraft(fromDict(result.pattern), { item, id });
-      this._setDrawer(false);
     } catch (err) {
       this._fail(err);
     }
@@ -1372,7 +1404,8 @@ class LovensePatternStudio extends HTMLElement {
   /** "Edit" in the player's library: open the pattern in Create. */
   async _editFromPlayer(id) {
     this._setView("create");
-    await this._select(id);
+    if (id === this._selectedId && this._draft) this._showPicker(false);
+    else await this._select(id);
   }
 
   async _newPattern() {
@@ -1473,9 +1506,11 @@ class LovensePatternStudio extends HTMLElement {
       onError: (err) => this._fail(err),
       onClose: () => {
         this._recorder = null;
+        this._renderCreate();
       },
       onDone: (result) => this._recorded(result),
     });
+    this._renderCreate();
   }
 
   async _recorded(result) {

@@ -20,16 +20,16 @@ export const TOGETHER_MODE_ICON = TOGETHER_ICON;
 export const TOGETHER_STYLE = `
 .tg-hero .hero-text .sub { margin-top: 2px; }
 .tg-count { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 12px; border-radius: 999px; font-size: 12px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); }
-.tg-play { display: grid; gap: 14px; }
-.tg-now { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.tg-now .tg-title { flex: 1; min-width: 160px; }
+.tg-play { display: grid; gap: 16px; justify-items: center; text-align: center; }
+.tg-now { display: grid; justify-items: center; gap: 12px; width: 100%; }
+.tg-now .tg-title { max-width: 100%; }
 .tg-now .tg-title small { display: block; color: var(--secondary-text-color); font-size: 12px; }
-.tg-now .tg-title strong { display: block; font-size: 18px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tg-controls { display: inline-flex; align-items: center; gap: 8px; }
+.tg-now .tg-title strong { display: block; font-size: 20px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tg-controls { display: inline-flex; align-items: center; justify-content: center; gap: 14px; }
 .tg-controls button { width: 44px; height: 44px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
 .tg-controls button.main { width: 56px; height: 56px; border: none; color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 6px 18px color-mix(in srgb, var(--accent-b) 40%, transparent); }
 .tg-controls button svg { pointer-events: none; }
-.tg-chips { display: flex; gap: 8px; overflow-x: auto; padding: 2px 2px 6px; scrollbar-width: thin; }
+.tg-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 2px; max-width: 100%; }
 .tg-chip { --row-color: var(--accent-a); flex: none; display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 14px 0 6px; border-radius: 999px; max-width: 240px; }
 .tg-chip .thumb { flex: none; width: 48px; height: 30px; border-radius: 999px; background: color-mix(in srgb, var(--row-color) 10%, transparent); }
 .tg-chip span { overflow: hidden; text-overflow: ellipsis; }
@@ -63,8 +63,7 @@ export const TOGETHER_STYLE = `
 @media (max-width: 640px) {
   .tg-grid { grid-template-columns: minmax(0, 1fr); }
   .tg-body .slider-line { grid-template-columns: 104px minmax(0, 1fr) 44px; }
-  .tg-now .tg-title { flex-basis: 100%; }
-  .tg-controls { width: 100%; justify-content: center; }
+  .tg-chips { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; width: 100%; }
 }
 `;
 
@@ -260,6 +259,9 @@ export class Together {
           }
           haptic(6);
           this.update();
+          // regroup what is playing: out leaves it, in joins it
+          const removed = input.checked ? [] : [input.dataset.include];
+          this.o.ws("together/members", { device_ids: this.ids(), removed }).catch((err) => this.o.fail(err));
           return;
         }
         try {
@@ -451,9 +453,9 @@ export class Together {
       const power = player?.attributes?.volume_level ?? 1;
       // what this person feels: the shared level through their own power
       const felt = included && online ? this.toyShare(toy) * power : 0;
-      const grouped = (player?.attributes?.group_members || []).length > 1 && player?.state === "playing";
+      const grouped = included && online && (player?.attributes?.group_members || []).length > 1 && player?.state === "playing";
       card.querySelector(".tg-meter i").style.width = `${Math.round((grouped ? power : felt) * 100)}%`;
-      card.querySelector(".felt").textContent = grouped ? t("together_following") : `${Math.round(felt * 100)}%`;
+      card.querySelector(".felt").textContent = !included ? t("together_out") : grouped ? t("together_following") : `${Math.round(felt * 100)}%`;
       const powerInput = card.querySelector("[data-power]");
       if (powerInput && !this.dragging.has(powerInput)) {
         powerInput.value = Math.round(power * 100);

@@ -39,6 +39,7 @@ export const PICKER_STYLE = `
 .pcard { --row-color: var(--accent-a); position: relative; display: grid; gap: 8px; padding: 10px 10px 12px; border-radius: 18px; cursor: pointer; background: var(--card-background-color); border: 1px solid var(--divider-color); transition: transform .35s var(--spring), box-shadow .2s, border-color .2s; animation: pop .3s var(--ease) both; }
 .pcard:hover { transform: translateY(-2px); box-shadow: 0 10px 24px color-mix(in srgb, var(--row-color) 20%, transparent); border-color: color-mix(in srgb, var(--row-color) 50%, var(--divider-color)); }
 .pcard:active { transform: scale(.97); }
+.pcard.leaving { transition: opacity .25s, transform .25s var(--ease); opacity: 0; transform: scale(.92); }
 .pcard.selected { border-color: var(--row-color); box-shadow: 0 0 0 2px color-mix(in srgb, var(--row-color) 35%, transparent); }
 .pcard .thumb-box { height: 64px; border-radius: 12px; background: linear-gradient(180deg, color-mix(in srgb, var(--row-color) 10%, transparent), color-mix(in srgb, var(--row-color) 3%, transparent)); overflow: hidden; }
 .pcard .thumb { width: 100%; height: 100%; display: block; }
@@ -154,11 +155,27 @@ export class Picker {
       this.renderGrid();
     } else if (el.dataset.fav) {
       event.stopPropagation();
-      const favorite = !this.o.favorites().includes(el.dataset.fav);
+      const id = el.dataset.fav;
+      const favorite = !this.o.favorites().includes(id);
       haptic(favorite ? [6, 40, 10] : 6);
-      await this.o.onFavorite(el.dataset.fav, favorite);
-      this.renderGrid();
-      this.container?.querySelector(`[data-fav="${CSS.escape(el.dataset.fav)}"]`)?.classList.add("pop");
+      // only the heart changes: the grid stays as it is
+      const t = this.o.t;
+      el.classList.toggle("fav", favorite);
+      el.setAttribute("aria-pressed", String(favorite));
+      el.title = t(favorite ? "unfavorite" : "favorite");
+      el.innerHTML = svg(favorite ? "heart" : "heart_outline", 20);
+      el.classList.remove("pop");
+      void el.offsetWidth;
+      el.classList.add("pop");
+      if (this.filter === "favorites" && !favorite) {
+        const card = el.closest(".pcard");
+        card?.classList.add("leaving");
+        setTimeout(() => {
+          card?.remove();
+          if (!this.container?.querySelector(".pcard")) this.renderGrid();
+        }, 260);
+      }
+      await this.o.onFavorite(id, favorite);
     } else if (el.dataset.more) {
       event.stopPropagation();
       await this.o.onMore?.(el.dataset.more);

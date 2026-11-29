@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.17.0
+
+- **Smooth playhead**: the player's position was sent with a stale
+  timestamp, so every slider move made the playhead leap ahead; the
+  position is now stamped when it is read. The studio also draws state
+  bursts once per frame.
+- **Favourites** on Create's start page change only the heart (the grid no
+  longer redraws).
+- **Leaving the editor** asks *Save the changes?* (Save / Don't save /
+  Cancel) on the way out, instead of later when something else is opened.
+- **From audio** in two steps: choose the song, then its curve with the
+  sliders and the motion beside it.
+- **Focus mode fills the window**: the editor and the recorder use the full
+  width and height, without page scrolling (windowed or full screen).
+- **Together**: ticking a toy out takes it out of a running pattern (it
+  switches off), ticking it back joins it at the same moment; if the
+  leading toy leaves, the next one takes over (`together/members`). The
+  player is centred. Any number of toys can play.
+- **Phone dock**: narrower, icons only, the chosen one in colour.
+- The header title is bold, *Studio* in the accent colours.
+- **Credits**: *With ❤️ for ❤️ by f1x6r* with a GitHub link and the version
+  at the bottom of the studio and in the theme dialog.
+
 ## 0.16.0
 
 - **Together** — a fourth mode in Pattern Studio, for two (or more):

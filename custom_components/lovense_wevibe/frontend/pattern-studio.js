@@ -79,7 +79,12 @@ const STYLE = `
 /* one surface: the header is the page's own colour */
 .toolbar { position: relative; display: flex; align-items: center; gap: 8px; height: var(--header-height, 56px); padding: 0 12px; color: var(--primary-text-color); background: var(--primary-background-color); --app-header-text-color: var(--primary-text-color); }
 .toolbar .logo { display: inline-flex; color: var(--accent-a); }
-.toolbar .title { font-size: 20px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar .title { font-size: 20px; font-weight: 700; letter-spacing: -.02em; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.toolbar .title .accent { background: linear-gradient(100deg, var(--accent-a), var(--accent-b)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.credits { margin: 28px 0 4px; text-align: center; font-size: 12px; color: var(--secondary-text-color); }
+.credits a { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; }
+.credits a:hover { color: var(--accent-a); }
+:host(.focus) .credits { display: none; }
 .toolbar button, .toolbar .sel-button { color: inherit; background: transparent; border-color: var(--divider-color); }
 .toolbar .toy-select { max-width: 40vw; }
 .toolbar .toy-select .sel-button { border-radius: 999px; }
@@ -206,9 +211,10 @@ input[type=checkbox]:disabled { opacity: .45; cursor: default; }
   main { padding: 12px 10px 20px; }
   /* a floating glass bar, always in reach of the thumb */
   .modes { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 7; padding: 0; pointer-events: none; }
-  .modes .tabs { pointer-events: auto; display: grid; grid-template-columns: repeat(4, 1fr); width: min(100%, 460px); padding: 6px; gap: 4px; border-radius: 30px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .25); }
-  .modes button { flex-direction: column; gap: 2px; height: 54px; padding: 0 4px; font-size: 11px; border-radius: 24px; }
-  main { padding-bottom: calc(100px + env(safe-area-inset-bottom)); }
+  .modes .tabs { pointer-events: auto; display: grid; grid-template-columns: repeat(4, 52px); padding: 6px 10px; gap: 8px; border-radius: 999px; background: color-mix(in srgb, var(--card-background-color) 70%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.6); backdrop-filter: blur(20px) saturate(1.6); border: 1px solid color-mix(in srgb, var(--primary-text-color) 10%, transparent); box-shadow: 0 12px 32px rgba(0, 0, 0, .22), inset 0 1px 0 rgba(255, 255, 255, .25); }
+  .modes button { justify-content: center; width: 52px; height: 48px; padding: 0; border-radius: 999px; }
+  .modes button span { display: none; }
+  main { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 ${DIALOG_STYLE}
@@ -233,11 +239,21 @@ ${TOGETHER_STYLE}
 @keyframes boing { 20% { transform: scale(1.12, .84); } 45% { transform: scale(.93, 1.08); } 70% { transform: scale(1.04, .97); } }
 .modes button svg { pointer-events: none; }
 @media (max-width: 640px) {
-  .modes button.on:hover:not(:disabled) { transform: none; }
+  /* the dock: icons only, the chosen one in colour */
+  .modes button.on, .modes button.on:hover:not(:disabled) { background: transparent; box-shadow: none; color: var(--accent-a); transform: none; }
+  .modes button svg { transition: transform .3s var(--spring); }
+  .modes button.on svg { transform: scale(1.18); }
+  .modes button:hover:not(.on) { background: transparent; }
 }
 @media (max-width: 420px) { .toolbar .logo { display: none; } }
 :host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation: none !important; transition: none !important; }
 `;
+
+const REPO_URL = "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration";
+
+function creditsHtml(version) {
+  return `With ❤️ for ❤️ by f1x6r · <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>${version ? ` · v${escapeHtml(version)}` : ""}`;
+}
 
 function readMode() {
   try {
@@ -345,13 +361,26 @@ class LovensePatternStudio extends HTMLElement {
       this._start();
       return;
     }
-    if (this._view === "together" && this._together.touched(previous, hass)) {
-      this._together.update(); // every toy's entities, in place
-    }
-    if (this._control.touched(previous, hass)) {
-      this._renderStatus();
-      if (this._view !== "create" && this._view !== "together") this._control.update();
-    }
+    // Home Assistant may send several states in a burst (a slider move writes
+    // every entity of the toy): draw once per frame, not once per state
+    if (this._view === "together" && this._together.touched(previous, hass)) this._schedule("together");
+    if (this._control.touched(previous, hass)) this._schedule("control");
+  }
+
+  _schedule(what) {
+    this._dirtyParts = this._dirtyParts || new Set();
+    this._dirtyParts.add(what);
+    if (this._frame) return;
+    this._frame = requestAnimationFrame(() => {
+      this._frame = null;
+      const parts = this._dirtyParts;
+      this._dirtyParts = new Set();
+      if (parts.has("together") && this._view === "together") this._together.update();
+      if (parts.has("control")) {
+        this._renderStatus();
+        if (this._view !== "create" && this._view !== "together") this._control.update();
+      }
+    });
   }
 
   get hass() {
@@ -365,6 +394,8 @@ class LovensePatternStudio extends HTMLElement {
 
   set panel(panel) {
     this._panel = panel;
+    const credits = this.shadowRoot.querySelector(".credits");
+    if (credits) credits.innerHTML = creditsHtml(panel?.config?.version);
   }
 
   set route(route) {
@@ -519,7 +550,7 @@ class LovensePatternStudio extends HTMLElement {
         <button class="icon-button back-button" hidden title="${escapeHtml(t("back"))}" aria-label="${escapeHtml(t("back"))}">${focusIcon("back", 24)}</button>
         <span class="menu"></span>
         <span class="logo" aria-hidden="true">${svgIcon(LOGO_ICON, 26)}</span>
-        <span class="title">Pattern Studio</span>
+        <span class="title">Pattern <span class="accent">Studio</span></span>
         <span class="toy-slot"></span>
         <span class="status"></span>
         <button class="icon-button palette" title="${escapeHtml(t("theme_title"))}" aria-label="${escapeHtml(t("theme_title"))}">${svgIcon(PALETTE_ICON, 20)}</button>
@@ -542,6 +573,7 @@ class LovensePatternStudio extends HTMLElement {
             <div class="picker-slot"></div>
             <div class="editor"></div>
           </div>
+          <footer class="credits">${creditsHtml(this._panel?.config?.version)}</footer>
         </div></main>
       </div>
       <div class="drop">${escapeHtml(t("import_drop"))}</div>`;
@@ -670,23 +702,55 @@ class LovensePatternStudio extends HTMLElement {
     const focus = this._focus;
     this.classList.toggle("focus", !!focus);
     this.classList.toggle("focus-edit", focus === "edit");
+    this.classList.toggle("focus-record", focus === "record");
     const root = this.shadowRoot;
     const back = root.querySelector(".back-button");
     if (back) back.hidden = !focus;
     const title = root.querySelector(".toolbar .title");
-    if (title) title.textContent = focus ? this._t(focus === "record" ? "record_title" : "editor_title") : "Pattern Studio";
+    if (title) {
+      if (focus) title.textContent = this._t(focus === "record" ? "record_title" : "editor_title");
+      else title.innerHTML = 'Pattern <span class="accent">Studio</span>';
+    }
   }
 
-  /** The back arrow (and Escape): out of the recorder or the editor, to the start page. */
-  _goBack() {
+  /**
+   * The back arrow (and Escape): out of the recorder or the editor, to the
+   * start page. Unsaved changes are asked about here, on the way out.
+   */
+  async _goBack() {
     if (this._recorder) {
       this._recorder.close(); // a running recording is kept and opens in the editor
       return;
     }
-    if (this._preview) this._stopPreview();
-    this._selected = null;
-    haptic(6);
-    this._showPicker(true); // the draft stays: the start page offers to go back to it
+    if (this._leaving) return;
+    this._leaving = true;
+    try {
+      if (this._dirty && this._editable) {
+        const t = this._t;
+        const { action } = await openDialog(this.shadowRoot, {
+          title: t("leave_title"),
+          text: t("discard_text", { name: this._draft?.name || t("new_name") }),
+          actions: [
+            { id: "discard", label: t("leave_discard"), kind: "danger" },
+            { id: "cancel", label: t("cancel") },
+            { id: "save", label: t("save"), kind: "primary" },
+          ],
+        });
+        if (action === "cancel") return;
+        if (action === "save" && !(await this._save())) return;
+      }
+      if (this._preview) this._stopPreview();
+      haptic(6);
+      this._selectedId = null;
+      this._item = null;
+      this._draft = null;
+      this._dirty = false;
+      this._selected = null;
+      this._picking = true;
+      this._renderEditor(); // no draft: the start page
+    } finally {
+      this._leaving = false;
+    }
   }
 
   /** Create mode's start page (the library as cards) or the editor. */
@@ -739,7 +803,7 @@ class LovensePatternStudio extends HTMLElement {
     const form = themeForm(t, this, () => this._control.drawArt?.());
     await openDialog(this.shadowRoot, {
       title: t("theme_title"),
-      content: `<p class="hint" style="margin-top:0">${escapeHtml(t("theme_hint"))}</p>${form.html}`,
+      content: `<p class="hint" style="margin-top:0">${escapeHtml(t("theme_hint"))}</p>${form.html}<p class="credits" style="margin:18px 0 0">${creditsHtml(this._panel?.config?.version)}</p>`,
       actions: [{ id: "done", label: t("close"), kind: "primary" }],
       onOpen: (dialog) => form.bind(dialog),
     });
@@ -1132,8 +1196,8 @@ class LovensePatternStudio extends HTMLElement {
       return Math.max(140, main.clientHeight - tools - foot - 40);
     }
     const top = lanes.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-    const fill = main.clientHeight - top - foot - 32;
-    return Math.round(clamp(fill, narrow ? 240 : 300, narrow ? window.innerHeight * 0.6 : 640));
+    const fill = main.clientHeight - top - foot - 36;
+    return Math.round(clamp(fill, narrow ? 240 : 260, narrow ? window.innerHeight * 0.6 : 2000));
   }
 
   _chartWidth() {
@@ -1630,8 +1694,10 @@ class LovensePatternStudio extends HTMLElement {
       await this._loadLibrary();
       this._renderEditor();
       this._toast(this._t("saved"));
+      return true;
     } catch (err) {
       this._fail(err);
+      return false;
     }
   }
 
@@ -1815,6 +1881,7 @@ class LovensePatternStudio extends HTMLElement {
 
   // -- audio ------------------------------------------------------------------------------------
 
+  /** From audio: first the song, then — beside its curve — the sliders and the track. */
   async _audioDialog() {
     const t = this._t;
     const audio = await import("./studio-audio.js");
@@ -1822,28 +1889,37 @@ class LovensePatternStudio extends HTMLElement {
     let fileName = "";
     let track = "vibrate";
     const sliders = [
-      ["gain", t("audio_gain"), 50, 300, 100, "%"],
-      ["floor", t("audio_floor"), 0, 60, 10, "%"],
-      ["smooth", t("audio_smooth"), 0, 95, 50, "%"],
+      ["gain", t("audio_gain"), t("audio_gain_hint"), 50, 300, 100],
+      ["floor", t("audio_floor"), t("audio_floor_hint"), 0, 60, 10],
+      ["smooth", t("audio_smooth"), t("audio_smooth_hint"), 0, 95, 50],
     ];
     const zoneHtml = (title, sub = t("audio_file_sub")) =>
       `<span class="dz-icon">${focusIcon("music", 26)}</span><strong>${escapeHtml(title)}</strong><span class="dz-sub">${escapeHtml(sub)}</span>`;
     const tracks = TRACK_TYPES.filter((kind) => !isSigned(kind));
     const content = `
-      <p class="hint" style="margin-top:0">${escapeHtml(t("audio_hint"))}</p>
       <input type="file" class="audio-input" accept="audio/*" hidden>
-      <div class="dropzone" role="button" tabindex="0">${zoneHtml(t("audio_file"))}</div>
-      <label class="field">${escapeHtml(t("audio_track"))}</label>
-      <div class="track-chips">${tracks
-        .map((kind) => `<button class="${kind === track ? "on" : ""}" data-track="${kind}" style="--c:${trackColor(kind)}"><span class="dot"></span>${escapeHtml(t(`track_${kind}`))}</button>`)
-        .join("")}</div>
-      <div style="margin-top:12px">${sliders
-        .map(
-          ([key, label, min, max, value, unit]) =>
-            `<div class="slider-row"><span>${escapeHtml(label)}</span><input type="range" class="audio-${key}" min="${min}" max="${max}" step="5" value="${value}"><span class="audio-${key}-out">${value}${unit}</span></div>`
-        )
-        .join("")}</div>
-      <svg class="mini" viewBox="0 0 600 70" preserveAspectRatio="none" hidden></svg>`;
+      <div class="audio-step1">
+        <p class="hint" style="margin-top:0">${escapeHtml(t("audio_hint"))}</p>
+        <div class="dropzone" role="button" tabindex="0">${zoneHtml(t("audio_file"))}</div>
+      </div>
+      <div class="audio-step2" hidden>
+        <div class="audio-file"><span class="dz-icon small">${focusIcon("music", 18)}</span><span class="audio-name"></span><button class="small audio-other">${escapeHtml(t("audio_other"))}</button></div>
+        <div class="audio-grid">
+          <div class="audio-chart"><svg class="audio-curve" viewBox="0 0 600 200" preserveAspectRatio="none"></svg><div class="audio-axis"><span>0:00</span><span class="audio-end"></span></div></div>
+          <div class="audio-controls">
+            <label class="field">${escapeHtml(t("audio_track"))}</label>
+            <div class="track-chips">${tracks
+              .map((kind) => `<button class="${kind === track ? "on" : ""}" data-track="${kind}" style="--c:${trackColor(kind)}"><span class="dot"></span>${escapeHtml(t(`track_${kind}`))}</button>`)
+              .join("")}</div>
+            ${sliders
+              .map(
+                ([key, label, hint, min, max, value]) =>
+                  `<div class="audio-slider"><div class="audio-label"><span>${escapeHtml(label)}<small>${escapeHtml(hint)}</small></span><b class="audio-${key}-out">${value}%</b></div><input type="range" class="rng audio-${key}" min="${min}" max="${max}" step="5" value="${value}" aria-label="${escapeHtml(label)}"></div>`
+              )
+              .join("")}
+          </div>
+        </div>
+      </div>`;
     let frames = null;
     const { action } = await openDialog(this.shadowRoot, {
       title: t("audio_title"),
@@ -1855,37 +1931,47 @@ class LovensePatternStudio extends HTMLElement {
       onOpen: (dialog) => {
         const input = dialog.querySelector(".audio-input");
         const zone = dialog.querySelector(".dropzone");
-        const mini = dialog.querySelector(".mini");
+        const curve = dialog.querySelector(".audio-curve");
+        const create = dialog.querySelector('[data-action="create"]');
+        create.disabled = true;
         const options = () => ({
           gain: Number(dialog.querySelector(".audio-gain").value) / 100,
           floor: Number(dialog.querySelector(".audio-floor").value) / 100,
           smooth: Number(dialog.querySelector(".audio-smooth").value) / 100,
         });
         const redraw = () => {
-          for (const [key, , , , , unit] of sliders) {
-            dialog.querySelector(`.audio-${key}-out`).textContent = `${dialog.querySelector(`.audio-${key}`).value}${unit}`;
+          for (const [key] of sliders) {
+            const slider = dialog.querySelector(`.audio-${key}`);
+            slider.style.setProperty("--fill", `${((slider.value - slider.min) / (slider.max - slider.min)) * 100}%`);
+            dialog.querySelector(`.audio-${key}-out`).textContent = `${slider.value}%`;
           }
           if (!decoded) return;
-          mini.hidden = false;
           frames = audio.envelopeToFrames(decoded.envelope, options());
           const end = frames[frames.length - 1]?.t || 1;
           const color = trackColor(track);
-          const path = frames.map((f, i) => `${i ? "L" : "M"}${((f.t / end) * 600).toFixed(1)} ${(66 - f.v * 62).toFixed(1)}`).join(" ");
-          mini.innerHTML = `<path d="${path} L600 66 L0 66 Z" fill="${color}" opacity=".25"/><path d="${path}" fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+          dialog.querySelectorAll(".audio-slider .rng").forEach((slider) => slider.style.setProperty("--c", color));
+          const path = frames.map((f, i) => `${i ? "L" : "M"}${((f.t / end) * 600).toFixed(1)} ${(194 - f.v * 186).toFixed(1)}`).join(" ");
+          curve.innerHTML = `<defs><linearGradient id="audio-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${color}" stop-opacity=".4"/><stop offset="1" stop-color="${color}" stop-opacity=".04"/></linearGradient></defs><path d="${path} L600 196 L0 196 Z" fill="url(#audio-fill)"/><path d="${path}" fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
         };
         const load = async (file) => {
           fileName = file.name.replace(/\.[^.]+$/, "");
           zone.innerHTML = zoneHtml(t("audio_decoding"), file.name);
           try {
             decoded = await audio.decodeEnvelope(file);
-            zone.innerHTML = zoneHtml(file.name, `${Math.round(decoded.durationMs / 1000)} ${t("seconds")} · ${t("import_change")}`);
-            zone.classList.add("has-file");
-            redraw();
           } catch (err) {
             console.error(err);
             decoded = null;
             zone.innerHTML = zoneHtml(t("audio_failed"));
+            return;
           }
+          // step two: the curve, with everything that shapes it beside it
+          dialog.querySelector(".audio-step1").hidden = true;
+          dialog.querySelector(".audio-step2").hidden = false;
+          dialog.classList.add("wide");
+          dialog.querySelector(".audio-name").textContent = file.name;
+          dialog.querySelector(".audio-end").textContent = `${Math.floor(decoded.durationMs / 60000)}:${String(Math.round((decoded.durationMs % 60000) / 1000)).padStart(2, "0")}`;
+          create.disabled = false;
+          redraw();
         };
         zone.addEventListener("click", () => input.click());
         zone.addEventListener("keydown", (event) => (event.key === "Enter" || event.key === " ") && input.click());
@@ -1896,6 +1982,7 @@ class LovensePatternStudio extends HTMLElement {
           if (event.dataTransfer?.files?.[0]) load(event.dataTransfer.files[0]);
         });
         input.addEventListener("change", () => input.files[0] && load(input.files[0]));
+        dialog.querySelector(".audio-other").addEventListener("click", () => input.click());
         dialog.querySelector(".track-chips").addEventListener("click", (event) => {
           const button = event.target.closest("[data-track]");
           if (!button) return;
@@ -1904,6 +1991,7 @@ class LovensePatternStudio extends HTMLElement {
           redraw();
         });
         dialog.addEventListener("input", redraw);
+        redraw();
       },
       validate: () => (frames && frames.length > 1 ? "" : t("audio_failed")),
     });

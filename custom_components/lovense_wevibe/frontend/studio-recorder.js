@@ -10,7 +10,7 @@ const TICK_MS = 100;
 const TRACE_SAMPLES = 200; // 20 seconds on the live graph
 
 export const RECORDER_STYLE = `
-.recorder { display: grid; gap: 16px; max-width: 820px; margin: 0 auto; animation: rise .35s var(--ease) both; }
+.recorder { flex: 1; display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 16px; width: 100%; max-width: 980px; margin: 0 auto; animation: rise .35s var(--ease) both; }
 .rec-screen { border-radius: 24px; background: var(--card-background-color); border: 1px solid var(--divider-color); box-shadow: var(--soft-shadow); padding: 12px 16px 8px; transition: box-shadow .3s, border-color .3s; }
 .recorder.recording .rec-screen { border-color: color-mix(in srgb, #E24B4A 55%, var(--divider-color)); box-shadow: 0 0 0 3px color-mix(in srgb, #E24B4A 14%, transparent), var(--soft-shadow); }
 .rec-status { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--secondary-text-color); }
@@ -23,12 +23,12 @@ export const RECORDER_STYLE = `
 .rec-graph .trace-fill { opacity: .12; }
 .rec-graph .base { stroke: var(--divider-color); stroke-width: 1; stroke-dasharray: 3 5; vector-effect: non-scaling-stroke; }
 .rec-hint { text-align: center; font-size: 13px; color: var(--secondary-text-color); line-height: 1.5; margin: 0 12px; }
-.rec-pads { display: flex; justify-content: center; gap: clamp(16px, 5vw, 44px); }
-.rec-pad { display: grid; justify-items: center; align-content: start; gap: 6px; }
+.rec-pads { display: flex; justify-content: center; gap: clamp(16px, 5vw, 44px); min-height: 0; }
+.rec-pad { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; justify-items: center; gap: 6px; min-height: 0; }
 .rec-pad .pad-label { font-size: 13px; font-weight: 500; }
 .rec-pad .pad-value { font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; min-height: 36px; line-height: 1.2; text-align: center; }
 .rec-pad .pad-value small { display: block; font-size: 11px; font-weight: 400; color: var(--secondary-text-color); }
-.cap-slider { position: relative; width: clamp(76px, 16vw, 100px); height: var(--pad-height, clamp(240px, 40vh, 400px)); border-radius: 999px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: ns-resize; background: color-mix(in srgb, var(--c) 10%, var(--secondary-background-color)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, var(--divider-color)); transition: box-shadow .25s, transform .3s var(--spring); }
+.cap-slider { position: relative; width: clamp(76px, 16vw, 100px); height: 100%; min-height: 160px; border-radius: 999px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: ns-resize; background: color-mix(in srgb, var(--c) 10%, var(--secondary-background-color)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 22%, var(--divider-color)); transition: box-shadow .25s, transform .3s var(--spring); }
 .cap-slider.active { box-shadow: inset 0 0 0 2px var(--c), 0 10px 30px color-mix(in srgb, var(--c) 35%, transparent); transform: scale(1.03); }
 .cap-fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: linear-gradient(to top, var(--c), color-mix(in srgb, var(--c) 65%, white)); transition: height .08s linear, bottom .08s linear; }
 .cap-slider.signed .cap-fill { bottom: 50%; }
@@ -51,12 +51,12 @@ button.rec-button i { width: 54px; height: 54px; border-radius: 50%; background:
 @media (max-width: 640px) {
   .recorder { gap: 12px; }
   .rec-graph { height: 80px; }
-  .cap-slider { --pad-height: min(36vh, 300px); }
+  .cap-slider { min-height: 200px; }
   .rec-foot { grid-template-columns: 1fr 1fr; }
   .rec-center { grid-column: 1 / -1; grid-row: 1; }
   .rec-foot .rec-opt:first-child, .rec-foot .rec-opt:last-child { justify-self: stretch; padding-right: 10px; border-radius: 22px; font-size: 13px; }
 }
-@media (max-height: 500px) and (orientation: landscape) { .cap-slider { --pad-height: 62vh; } .rec-graph { height: 60px; } .rec-hint { display: none; } }
+@media (max-height: 500px) and (orientation: landscape) { .cap-slider { min-height: 120px; } .rec-graph { height: 60px; } .rec-hint { display: none; } }
 `;
 
 function formatTime(ms) {

@@ -43,7 +43,11 @@ export const FOCUS_STYLE = `
 .toolbar .back-button { flex: none; }
 :host(.focus) .toolbar .menu, :host(.focus) .toolbar .logo, :host(.focus) .toolbar .palette, :host(.focus) .toolbar .lock-button { display: none !important; }
 :host(.focus) .modes { display: none !important; }
-:host(.focus) main { padding-top: 16px; }
+:host(.focus) main { padding-top: 16px; display: flex; flex-direction: column; }
+/* the work takes the whole window: no page to scroll */
+:host(.focus) .content { max-width: none; width: 100%; flex: 1 0 auto; display: flex; flex-direction: column; }
+:host(.focus) .view-create { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+:host(.focus-record) .recorder-slot { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pill { border-radius: 999px; height: 40px; padding: 0 16px; display: inline-flex; align-items: center; gap: 8px; }
 .icon-pill { border-radius: 999px; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 .cap { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 999px; background: var(--secondary-background-color); border: 1px solid transparent; color: var(--primary-text-color); font-size: 13px; white-space: nowrap; }
@@ -134,9 +138,22 @@ button.cap:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-c
 .dialog .track-chips button { --c: var(--primary-color); height: 34px; border-radius: 999px; display: inline-flex; align-items: center; gap: 8px; }
 .dialog .track-chips button .dot { background: var(--c); }
 .dialog .track-chips button.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 14%, var(--card-background-color)); font-weight: 500; }
-.dialog .mini { height: 90px; border-radius: 16px; margin-top: 12px; }
-.dialog .slider-row { grid-template-columns: 140px minmax(0, 1fr) 48px; }
-@media (max-width: 640px) { .dialog .slider-row { grid-template-columns: 1fr 48px; } .dialog .slider-row input { grid-column: 1 / -1; grid-row: 2; } }
+.dialog.wide { width: min(940px, 100%); }
+.audio-file { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.audio-file .audio-name { flex: 1; min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dz-icon.small { width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; color: white; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); flex: none; }
+.audio-other { border-radius: 999px; }
+.audio-grid { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(240px, 1fr); gap: 20px; align-items: stretch; }
+.audio-chart { display: grid; grid-template-rows: 1fr auto; gap: 4px; min-height: 240px; }
+.audio-curve { width: 100%; height: 100%; min-height: 220px; border-radius: 18px; background: var(--secondary-background-color); display: block; }
+.audio-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--secondary-text-color); padding: 0 6px; }
+.audio-controls { display: grid; gap: 14px; align-content: start; }
+.audio-controls .field { margin: 0 0 -6px; }
+.audio-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.audio-label span { display: grid; font-size: 14px; }
+.audio-label small { font-size: 11px; color: var(--secondary-text-color); }
+.audio-label b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
+@media (max-width: 720px) { .audio-grid { grid-template-columns: minmax(0, 1fr); } .audio-chart { min-height: 160px; } .audio-curve { min-height: 150px; } }
 
 /* the start page: back to the pattern you left */
 .picker-head .resume { --c: var(--accent-a); height: 40px; border-radius: 999px; padding: 0 16px 0 12px; display: inline-flex; align-items: center; gap: 8px; max-width: 50%; border-color: color-mix(in srgb, var(--c) 45%, var(--divider-color)); background: color-mix(in srgb, var(--c) 8%, var(--card-background-color)); }

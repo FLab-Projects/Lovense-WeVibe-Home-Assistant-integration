@@ -203,3 +203,44 @@ async def test_together_mode(hass: HomeAssistant, radio: FakeRadio, hass_ws_clie
 
     missing = await ask(type=f"{DOMAIN}/together/play", device_ids=ids, ids=["nope"])
     assert not missing["success"]
+
+
+async def test_together_members_regroup(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client
+) -> None:
+    """Ticking a toy out leaves the shared pattern; ticking it back joins it again."""
+    from custom_components.lovense_wevibe.pattern_model import from_levels
+
+    lush = await setup_toy(hass, radio)
+    nora = await setup_toy(
+        hass, radio, NORA, address=NORA_ADDRESS, model_key="A", adv_name="LVS-Nora"
+    )
+    lush_id, nora_id = _device_id(hass, LOVENSE_ADDRESS), _device_id(hass, NORA_ADDRESS)
+    ws = await hass_ws_client(hass)
+
+    async def ask(**message):
+        await ws.send_json_auto_id(message)
+        return await ws.receive_json()
+
+    item = lush.runtime_data.player.library.async_save(from_levels([10] * 20, 1000, name="Long"))
+    await ask(type=f"{DOMAIN}/together/play", device_ids=[lush_id, nora_id], ids=[item.id])
+    lush_player, nora_player = lush.runtime_data.player, nora.runtime_data.player
+    assert nora_player.leader is lush_player
+
+    # the Nora out: it leaves and switches off, the Lush plays on
+    await ask(type=f"{DOMAIN}/together/members", device_ids=[lush_id], removed=[nora_id])
+    assert nora_player.leader is None
+    assert lush_player.members == []
+    assert lush_player.playing
+    # and back in: it follows again
+    await ask(type=f"{DOMAIN}/together/members", device_ids=[lush_id, nora_id], removed=[])
+    assert nora_player.leader is lush_player
+
+    # the leader out: the Nora takes the pattern over where it was
+    lush_player.position_ms = 5_000
+    await ask(type=f"{DOMAIN}/together/members", device_ids=[nora_id], removed=[lush_id])
+    assert not lush_player.playing
+    assert nora_player.playing
+    assert nora_player.item is item
+    assert nora_player.position_ms >= 5_000
+    await nora_player.async_stop()

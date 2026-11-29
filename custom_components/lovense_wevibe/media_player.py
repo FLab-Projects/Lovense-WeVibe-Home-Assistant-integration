@@ -129,6 +129,11 @@ class PatternPlayerEntity(ToyEntity, MediaPlayerEntity):
 
     @property
     def media_position_updated_at(self) -> Any:
+        # the position is read live whenever the state is written, so it is
+        # valid "now": an old timestamp next to a fresh position made the
+        # studio's playhead leap ahead on every slider move
+        if self.media_position is not None:
+            self._position_updated_at = dt_util.utcnow()
         return self._position_updated_at
 
     @property

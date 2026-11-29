@@ -61,6 +61,7 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_together_level,
         ws_together_play,
         ws_together_stop,
+        ws_together_members,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -677,4 +678,54 @@ async def ws_together_stop(
     for _id, runtime in _together(hass, msg["device_ids"]):
         runtime.player.async_unjoin()
         await runtime.player.async_stop()
+    connection.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/together/members",
+        vol.Required("device_ids"): [str],
+        vol.Optional("removed", default=[]): [str],
+    }
+)
+@websocket_api.async_response
+async def ws_together_members(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """A toy was ticked in or out while playing together: regroup on the fly.
+
+    A removed toy leaves the shared pattern and switches off; an added one
+    joins it at the same moment. If the leader itself is removed, the next
+    chosen toy takes over the pattern where it was.
+    """
+    chosen = [runtime.player for _id, runtime in _together(hass, msg["device_ids"])]
+    removed = [runtime.player for _id, runtime in _together(hass, msg["removed"])]
+    # the shared pattern, if one is playing: a leader with members, or a lone player
+    leader = next(
+        (p for p in [*chosen, *removed] if p.leader is None and (p.members or p.playing)),
+        None,
+    )
+    if leader is not None and leader in removed:
+        successor = next((p for p in chosen if p is not leader), None)
+        item, pattern, position = leader.item, leader.pattern, leader.position_ms
+        queue, queue_name = leader.queue, leader.queue_name
+        playing = leader.playing and pattern is not None and leader.music is None
+        followers = [p for p in leader.members if p in chosen and p is not successor]
+        leader.async_unjoin()
+        await leader.async_stop()
+        if successor is not None and playing:
+            successor.async_unjoin()
+            successor.async_join(followers)
+            successor.queue, successor.queue_name = queue, queue_name
+            successor.async_play(item or pattern, start_ms=position)
+        leader = successor if playing else None
+    else:
+        for player in removed:
+            if player.leader is not None:
+                player.async_unjoin()  # leaves the group and switches off
+            await player.async_stop()
+    if leader is not None and leader.playing:
+        newcomers = [p for p in chosen if p is not leader and p.leader is not leader]
+        if newcomers:
+            leader.async_join(newcomers)
     connection.send_result(msg["id"])

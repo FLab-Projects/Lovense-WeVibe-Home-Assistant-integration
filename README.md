@@ -246,7 +246,9 @@ for everyone* plays your favourites (or anything from *All patterns…*) on
 all of them in step — the first toy leads, the others follow as a group.
 Below, a card per toy — **everyone their own way**:
 
-- the switch takes a toy in or out of the play;
+- the switch takes a toy in or out — even mid-pattern: it leaves the
+  pattern and switches off, and joins it again at the same moment when
+  ticked back (if the leading toy leaves, the next one takes over);
 - **Power** — lower for a more sensitive person: the same orb position is
   gentler on this toy (it is the toy's overall power);
 - **Starts at** — the weakest level that is still felt (the toy's start
@@ -255,7 +257,8 @@ Below, a card per toy — **everyone their own way**:
 - **Felt now** shows what this toy actually gives.
 
 These are each toy's own settings, so they also apply in Remote, patterns
-and music.
+and music. Any number of toys can play together — two, three or the whole
+drawer.
 
 <p align="center">
   <img src="images/studio-together-en.png" alt="Together mode in light and dark: one orb for every toy, a card per person" width="900">
@@ -269,9 +272,10 @@ pattern is easy to recognise before opening it.
   <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-picker-en-dark.png"><img src="images/studio-picker-en.png" alt="Create mode: tiles to start and the library as cards" width="900"></picture>
 </p>
 
-Drawing and recording happen in a **focus mode**: everything that is not
-needed hides, and a back arrow on the left of the header (or Escape) leads
-back to the start page — the pattern you left waits there under *Back to…*.
+Drawing and recording happen in a **focus mode**: the work fills the whole
+window and everything else hides; a back arrow on the left of the header (or
+Escape) leads back to the start page, asking first whether to save unsaved
+changes.
 
 - **One chart, every track** — all the pattern's tracks lie on one grid in
   their own colours, and the chart fills the screen. The bright one is being
@@ -292,7 +296,8 @@ back to the start page — the pattern you left waits there under *Back to…*.
   each becomes its own track. Records as long as you like (up to 2 hours),
   and the recording opens in the editor when you stop.
 - **Import** — drop a file on the panel or paste a code; **From audio**
-  turns a song's loudness into a pattern right in the browser.
+  turns a song's loudness into a pattern right in the browser: choose the
+  song, then shape its curve with the sliders beside it and pick the motion.
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-editor-en-dark.png"><img src="images/studio-editor-en.png" alt="Create mode: three motors of a Lapis on one chart" width="900"></picture>

@@ -15,6 +15,7 @@ from homeassistant.components import panel_custom
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
+from homeassistant.loader import async_get_integration
 
 from .const import DOMAIN
 
@@ -42,6 +43,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         [StaticPathConfig(STATIC_URL, str(FRONTEND_DIR), cache_headers=False)]
     )
     version = await hass.async_add_executor_job(_frontend_hash)
+    integration = await async_get_integration(hass, DOMAIN)  # the version in the credits
     await panel_custom.async_register_panel(
         hass,
         frontend_url_path=PANEL_URL_PATH,
@@ -50,7 +52,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         sidebar_icon="mdi:sine-wave",
         module_url=f"{STATIC_URL}/{MODULE}?v={version}",
         require_admin=False,
-        config={"domain": DOMAIN},
+        config={"domain": DOMAIN, "version": integration.version and str(integration.version)},
     )
     # the dashboard card (custom:lovense-toy-card) on every dashboard
     add_extra_js_url(hass, f"{STATIC_URL}/{CARD_MODULE}?v={version}")

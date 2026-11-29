@@ -103,7 +103,8 @@ async def _async_setup_toy(hass: HomeAssistant, entry: ToyConfigEntry) -> bool:
         player.async_shutdown()
         await toy.async_stop()
 
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_on_stop))
+    # a plain listener: unloading after the stop event must not unsubscribe twice
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_on_stop))
     return True
 
 
@@ -152,5 +153,6 @@ async def _async_setup_server(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     async def _async_on_stop(_event: Event) -> None:
         await server.async_stop()
 
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_on_stop))
+    # a plain listener: unloading after the stop event must not unsubscribe twice
+    entry.async_on_unload(hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, _async_on_stop))
     return True

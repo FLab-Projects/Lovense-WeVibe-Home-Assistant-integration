@@ -80,7 +80,7 @@ Assistant или **Bluetooth-прокси на ESPHome** в любой комн�
 - 🌍 **Русский и английский**, оформление в стиле темы Home Assistant.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-player-ru-dark.png"><img src="images/studio-player-ru.png" alt="Pattern Studio, режим «Паттерны»: плеер с библиотекой" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-player-ru-dark.webp"><img src="images/studio-player-ru.webp" alt="Pattern Studio, режим «Паттерны»: плеер с библиотекой" width="900"></picture>
 </p>
 
 ## 🚀 Быстрый старт
@@ -138,7 +138,7 @@ Assistant.
 
 <table>
   <tr>
-    <td valign="top" width="50%"><img src="images/device-controls.png" alt="Управление: уровень воздуха, паттерн, интенсивность, плеер, последовательность, плавность, темп, выключение, сохранить паттерн, стоп, вибрация" width="100%"></td>
+    <td valign="top" width="50%"><img src="images/device-controls.png" alt="Управление: уровень воздуха, паттерн, сила паттерна, последовательность, плавность паттерна, скорость паттерна, плеер, выключение, сохранить паттерн, стоп, вибрация" width="100%"></td>
     <td valign="top" width="50%">
       <img src="images/device-configuration.png" alt="Настройки: адаптация паттернов, воздух в паттернах, задержка музыки, начальный уровень, вибрация в паттернах" width="100%"><br>
       <img src="images/device-sensors.png" alt="Датчики: батарея" width="100%"><br>
@@ -162,7 +162,7 @@ mode: simple                       # или: patterns
 ```
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/card-ru-dark.png"><img src="images/card-ru.png" alt="Карточка игрушки в режимах «Пульт» и «Паттерны»" width="760"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/card-ru-dark.webp"><img src="images/card-ru.webp" alt="Карточка игрушки в режимах «Пульт» и «Паттерны»" width="760"></picture>
 </p>
 
 Больше нравятся стандартные карточки? У каждой игрушки есть медиаплеер
@@ -209,7 +209,8 @@ cards:
 
 ### Pattern Studio
 
-Панель в боковом меню, доступна всем пользователям. Наверху — выбор
+Панель в боковом меню, доступна всем пользователям (пользователи «только
+чтение» могут смотреть и останавливать; [кто что может](docs/advanced.ru.md#чек-лист-приватности)). Наверху — выбор
 игрушки, рядом её подключение и заряд, кнопка полноэкранного режима и
 красная **«Стоп всё»**. Управление подстраивается под игрушку: у Nora —
 вибрация и вращение, у Max — вибрация и воздух, у Lapis — три мотора.
@@ -246,7 +247,7 @@ cards:
 таймер не сбрасывается.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-simple-ru-dark.png"><img src="images/studio-simple-ru.png" alt="Режим «Пульт»: карточка на каждый канал" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-simple-ru-dark.webp"><img src="images/studio-simple-ru.webp" alt="Режим «Пульт»: карточка на каждый канал" width="900"></picture>
 </p>
 
 **«Вместе»** — все игрушки сразу, на двоих (и больше). Желейный шар и
@@ -270,7 +271,7 @@ cards:
 две, три или целый ящик.
 
 <p align="center">
-  <img src="images/studio-together-ru.png" alt="Режим «Вместе» в светлой и тёмной теме: один шар на все игрушки и карточка на каждого" width="900">
+  <img src="images/studio-together-ru.webp" alt="Режим «Вместе» в светлой и тёмной теме: один шар на все игрушки и карточка на каждого" width="900">
 </p>
 
 **«Создать»** — открывается страницей с большими плитками
@@ -279,7 +280,7 @@ cards:
 открыть.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-picker-ru-dark.png"><img src="images/studio-picker-ru.png" alt="Режим «Создать»: плитки для начала и библиотека карточками" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-picker-ru-dark.webp"><img src="images/studio-picker-ru.webp" alt="Режим «Создать»: плитки для начала и библиотека карточками" width="900"></picture>
 </p>
 
 Рисование и запись идут в **режиме фокуса**: работа занимает всё окно, а
@@ -312,10 +313,10 @@ cards:
   затем рядом с её графиком подстройте ползунки и выберите движение.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-editor-ru-dark.png"><img src="images/studio-editor-ru.png" alt="Режим «Создать»: три мотора Lapis на одном графике" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-editor-ru-dark.webp"><img src="images/studio-editor-ru.webp" alt="Режим «Создать»: три мотора Lapis на одном графике" width="900"></picture>
 </p>
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-recorder-ru-dark.png"><img src="images/studio-recorder-ru.png" alt="Запись: по капсуле на канал и живой график" width="800"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-recorder-ru-dark.webp"><img src="images/studio-recorder-ru.webp" alt="Запись: по капсуле на канал и живой график" width="800"></picture>
 </p>
 
 **Светлая или тёмная** — по теме Home Assistant; кнопка с палитрой выбирает
@@ -324,7 +325,7 @@ cards:
 музыкальном приложении.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-mobile-ru-dark.png"><img src="images/studio-mobile-ru.png" alt="Pattern Studio на телефоне: «Пульт», «Вместе» и запись" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-mobile-ru-dark.webp"><img src="images/studio-mobile-ru.webp" alt="Pattern Studio на телефоне: «Пульт», «Вместе» и запись" width="900"></picture>
 </p>
 
 **Оформление** — кнопка с палитрой в шапке: восемь цветовых тем или два
@@ -342,7 +343,7 @@ Assistant, доберётся до сущностей игрушки и карт
 Assistant.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-lock-ru-dark.png"><img src="images/studio-lock-ru.png" alt="Экран блокировки с PIN" width="700"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-lock-ru-dark.webp"><img src="images/studio-lock-ru.webp" alt="Экран блокировки с PIN" width="700"></picture>
 </p>
 
 ### Обмен паттернами 🔗

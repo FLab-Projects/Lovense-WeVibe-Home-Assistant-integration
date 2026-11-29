@@ -111,8 +111,6 @@ const STYLE = `
 main { flex: 1; min-height: 0; overflow: auto; padding: 18px 16px 28px; scroll-behavior: smooth; }
 .content { max-width: 1180px; margin: 0 auto; }
 .view[hidden] { display: none; }
-.empty-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 20px; }
-.empty-actions button { border-radius: 999px; }
 .plan { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 2px; font-size: 12px; color: var(--secondary-text-color); }
 .plan:empty { display: none; }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--primary-text-color); animation: pop .25s var(--ease); }
@@ -131,13 +129,7 @@ button:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .segmented button { border: none; border-radius: 999px; height: 30px; background: transparent; }
 .segmented button.on { background: var(--card-background-color); color: var(--primary-color); box-shadow: 0 1px 4px rgba(0, 0, 0, .15); font-weight: 500; }
 .search { width: 100%; margin-bottom: 10px; border-radius: 999px; padding: 0 16px; }
-.group { display: flex; align-items: center; gap: 6px; margin: 16px 0 4px; font-size: 12px; letter-spacing: .02em; color: var(--secondary-text-color); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-.item { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-small); cursor: pointer; transition: background-color .15s, padding-left .2s var(--ease); }
-.item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.item:hover { background: var(--secondary-background-color); padding-left: 16px; }
-.item.selected { background: color-mix(in srgb, var(--item-color, var(--primary-color)) 16%, transparent); font-weight: 500; }
-.item.selected::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--item-color, var(--primary-color)); flex: none; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; }
 .grow { flex: 1; min-width: 120px; }
 .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, var(--radius)); border: 1px solid var(--divider-color); box-shadow: var(--soft-shadow); padding: 16px; margin-bottom: 14px; animation: rise .35s var(--ease) both; }
@@ -173,12 +165,7 @@ svg.chart .label { fill: var(--secondary-text-color); font-size: 11px; }
 .step-guide { stroke: var(--divider-color); stroke-width: 1; stroke-dasharray: 2 6; }
 .cursor { stroke: #E24B4A; stroke-width: 2; filter: drop-shadow(0 0 4px rgba(226, 75, 74, .8)); }
 .cursor-dot { fill: #fff; stroke-width: 3; }
-.notice { padding: 12px 14px; border-radius: var(--radius-small); background: color-mix(in srgb, ${CATEGORY_COLORS.pack} 12%, var(--card-background-color)); color: var(--primary-text-color); margin-bottom: 14px; }
 .hint { font-size: 12px; color: var(--secondary-text-color); margin-top: 4px; }
-.empty { padding: 48px 16px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
-.empty svg { display: block; width: 180px; height: 90px; margin: 0 auto 18px; }
-.empty .wave-bg { stroke: color-mix(in srgb, var(--accent-a) 25%, transparent); }
-.empty .wave-flow { stroke: url(#empty-gradient); stroke-dasharray: 90 400; animation: flow 3.2s linear infinite; }
 .small { height: 32px; padding: 0 10px; font-size: 13px; }
 label.check { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 /* every checkbox is a jelly switch */
@@ -196,12 +183,9 @@ input[type=checkbox]:disabled { opacity: .45; cursor: default; }
 .dropzone { border: 2px dashed var(--divider-color); border-radius: var(--radius-small); padding: 22px; text-align: center; color: var(--secondary-text-color); cursor: pointer; transition: border-color .15s, background-color .15s; }
 .dropzone:hover { border-color: var(--accent-a); background: color-mix(in srgb, var(--accent-a) 6%, transparent); }
 .dropzone.has-file { border-color: var(--accent-a); border-style: solid; color: var(--primary-text-color); }
-.slider-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) 48px; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; }
-.mini { width: 100%; height: 70px; background: var(--secondary-background-color); border-radius: var(--radius-small); display: block; }
 .dialog .sel { display: flex; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
 @keyframes pop { from { opacity: 0; transform: scale(.94); } }
-@keyframes flow { to { stroke-dashoffset: -490; } }
 :host(.fullscreen) .toolbar { padding-top: env(safe-area-inset-top); height: calc(var(--header-height, 56px) + env(safe-area-inset-top)); }
 @media (max-width: 640px) {
   .toolbar .title, .toolbar .panic .label, .status .status-text { display: none; }
@@ -250,9 +234,10 @@ ${TOGETHER_STYLE}
 `;
 
 const REPO_URL = "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration";
+const AUTHOR_URL = "https://github.com/FLab-Projects";
 
 function creditsHtml(version) {
-  return `With ❤️ for ❤️ by f1x6r · <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>${version ? ` · v${escapeHtml(version)}` : ""}`;
+  return `With ❤️ for ❤️ by <a href="${AUTHOR_URL}" target="_blank" rel="noopener">f1x6r</a> · <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>${version ? ` · v${escapeHtml(version)}` : ""}`;
 }
 
 function readMode() {
@@ -327,7 +312,6 @@ class LovensePatternStudio extends HTMLElement {
         })[action](),
       onFavorite: (id, favorite) => this._control.setFavorite(id, favorite),
       onMore: (id) => this._control.moreMenu(id),
-      onBack: () => this._showPicker(false),
     });
     this._onKey = (event) => this._handleKey(event);
     this._onResize = () => {
@@ -768,7 +752,7 @@ class LovensePatternStudio extends HTMLElement {
     slot.hidden = !picking;
     root.querySelector(".editor").hidden = picking || !!this._recorder;
     if (picking) {
-      this._picker.render(slot, { resume: this._draft ? { name: this._draft.name, dirty: this._dirty } : null });
+      this._picker.render(slot);
     } else {
       slot.innerHTML = "";
       if (!this._recorder) this._renderChart();

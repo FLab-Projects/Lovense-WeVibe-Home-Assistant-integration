@@ -7,6 +7,7 @@ import logging
 from typing import Any
 
 import aiohttp
+from homeassistant.auth.models import User
 from homeassistant.const import ATTR_DEVICE_ID
 from homeassistant.core import (
     HomeAssistant,
@@ -15,7 +16,12 @@ from homeassistant.core import (
     SupportsResponse,
     callback,
 )
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 import voluptuous as vol
@@ -25,6 +31,7 @@ from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_SERVER
 from .entity import not_connected_error
 from .library import MAX_USER_PATTERNS, LibraryFullError, LibraryItem, get_library
 from .pattern_model import Pattern, PatternError
+from .permissions import require_control, require_library
 from .runtime import ToyRuntime, loaded_toys, runtime_for_device
 from .toy import ToyNotConnectedError
 
@@ -137,6 +144,21 @@ def _error(key: str, **placeholders: str) -> ServiceValidationError:
     )
 
 
+async def _user(hass: HomeAssistant, call: ServiceCall) -> User | None:
+    """Who called (None: an automation, a script or the system)."""
+    if not call.context.user_id:
+        return None
+    if (user := await hass.auth.async_get_user(call.context.user_id)) is None:
+        raise UnknownUser(context=call.context, user_id=call.context.user_id)
+    return user
+
+
+async def _controlled(hass: HomeAssistant, call: ServiceCall) -> list[ToyRuntime]:
+    """The call's toys, once its user may drive every one of them."""
+    require_control(hass, await _user(hass, call), call.data[ATTR_DEVICE_ID])
+    return _runtimes(hass, call)
+
+
 def _runtimes(hass: HomeAssistant, call: ServiceCall) -> list[ToyRuntime]:
     """Loaded toys for the call's device ids."""
     runtimes: list[ToyRuntime] = []
@@ -210,7 +232,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def _probe_motion(call: ServiceCall) -> ServiceResponse:
         results = {}
-        for runtime in _runtimes(hass, call):
+        for runtime in await _controlled(hass, call):
             toy = runtime.toy
             if toy.brand != "lovense":
                 results[toy.address] = {"model": toy.model_name, "error": "Lovense toys only"}
@@ -222,11 +244,11 @@ def async_setup_services(hass: HomeAssistant) -> None:
         return {"toys": results}
 
     async def _sleep_timer(call: ServiceCall) -> None:
-        for runtime in _runtimes(hass, call):
+        for runtime in await _controlled(hass, call):
             runtime.player.async_set_sleep_timer(call.data[ATTR_MINUTES])
 
     async def _vibrate_for(call: ServiceCall) -> None:
-        for runtime in _runtimes(hass, call):
+        for runtime in await _controlled(hass, call):
             try:
                 await runtime.player.async_vibrate_for(
                     call.data[ATTR_LEVEL], call.data[ATTR_MINUTES]
@@ -237,7 +259,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def _play_pattern(call: ServiceCall) -> None:
         target = resolve_pattern(hass, call.data[ATTR_PATTERN])
         loop = call.data.get(ATTR_LOOP)
-        for runtime in _runtimes(hass, call):
+        for runtime in await _controlled(hass, call):
             player = runtime.player
             if ATTR_INTENSITY in call.data:
                 player.async_set_intensity(call.data[ATTR_INTENSITY])
@@ -252,8 +274,13 @@ def async_setup_services(hass: HomeAssistant) -> None:
                 player.async_fade_in(player.intensity, fade_in * 60.0)
 
     async def _import_pattern(call: ServiceCall) -> ServiceResponse:
+        user = await _user(hass, call)
+        require_library(user)
         filename = call.data.get(ATTR_FILENAME)
         if ATTR_URL in call.data:
+            # fetching makes Home Assistant reach any address: administrators only
+            if user is not None and not user.is_admin:
+                raise Unauthorized(context=call.context, user_id=user.id)
             content, fetched_name = await async_fetch(hass, call.data[ATTR_URL])
             filename = filename or fetched_name
         else:
@@ -282,6 +309,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
         }
 
     async def _delete_pattern(call: ServiceCall) -> None:
+        require_library(await _user(hass, call))
         library = get_library(hass)
         item = library.find(call.data[ATTR_PATTERN])
         if item is None or not item.editable:
@@ -297,7 +325,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             await runtime.player.async_stop()
 
     async def _follow(call: ServiceCall) -> None:
-        for runtime in _runtimes(hass, call):
+        for runtime in await _controlled(hass, call):
             try:
                 runtime.player.async_follow(
                     call.data[ATTR_ENTITY_ID],

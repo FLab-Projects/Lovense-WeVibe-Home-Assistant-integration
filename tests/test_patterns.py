@@ -544,10 +544,15 @@ async def test_panel_registered_and_served(
 
 
 async def test_studio_api_for_regular_users(
-    hass: HomeAssistant, radio: FakeRadio, hass_ws_client, hass_read_only_access_token
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client
 ) -> None:
+    """A regular (non-admin) user drives toys and keeps the library."""
+    from homeassistant.auth.const import GROUP_ID_USER
+
     entry = await setup_toy(hass, radio)
-    client = await hass_ws_client(hass, hass_read_only_access_token)
+    user = await hass.auth.async_create_user("Guest", group_ids=[GROUP_ID_USER])
+    refresh = await hass.auth.async_create_refresh_token(user, "https://example.com/app")
+    client = await hass_ws_client(hass, hass.auth.async_create_access_token(refresh))
 
     await client.send_json_auto_id({"type": f"{DOMAIN}/toys"})
     toys = (await client.receive_json())["result"]["toys"]
@@ -587,6 +592,51 @@ async def test_studio_api_for_regular_users(
     )
     assert (await client.receive_json())["success"]
     assert not player.playing
+
+
+async def test_read_only_users_only_look_and_stop(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client, hass_read_only_access_token
+) -> None:
+    """A read-only user sees the studio but drives nothing and changes nothing."""
+    entry = await setup_toy(hass, radio)
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    device_id = _device_id(hass)
+
+    async def ask(**message):
+        await client.send_json_auto_id(message)
+        return await client.receive_json()
+
+    assert (await ask(type=f"{DOMAIN}/toys"))["success"]
+    assert (await ask(type=f"{DOMAIN}/patterns/list"))["success"]
+    pattern = from_levels([10, 20], 500, name="Nope").to_dict()
+    denied = [
+        await ask(type=f"{DOMAIN}/patterns/save", pattern=pattern),
+        await ask(
+            type=f"{DOMAIN}/patterns/preview", device_id=device_id, pattern=pattern, position_ms=0
+        ),
+        await ask(type=f"{DOMAIN}/patterns/live", device_id=device_id, values={"vibrate": 1}),
+        await ask(type=f"{DOMAIN}/together/level", device_ids=[device_id], share=1),
+    ]
+    assert [reply["error"]["code"] for reply in denied] == ["unauthorized"] * 4
+    assert not entry.runtime_data.player.playing
+    # stopping is never refused
+    assert (await ask(type=f"{DOMAIN}/together/stop", device_ids=[device_id]))["success"]
+    assert (await ask(type=f"{DOMAIN}/patterns/preview_stop", device_id=device_id))["success"]
+
+    # the integration's own actions check the same way
+    await client.send_json_auto_id(
+        {
+            "type": "call_service",
+            "domain": DOMAIN,
+            "service": "vibrate_for",
+            "service_data": {"device_id": device_id, "level": 10, "minutes": 1},
+        }
+    )
+    assert not (await client.receive_json())["success"]
+    await client.send_json_auto_id(
+        {"type": "call_service", "domain": DOMAIN, "service": "stop_all", "service_data": {}}
+    )
+    assert (await client.receive_json())["success"]
 
 
 async def test_live_control_and_watchdog(

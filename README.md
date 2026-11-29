@@ -76,7 +76,7 @@ No Lovense Remote app, no account, nothing leaves your network.
 - 🌍 **English and Russian**, following the Home Assistant theme.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-player-en-dark.png"><img src="images/studio-player-en.png" alt="Pattern Studio, Patterns mode: the player with the library" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-player-en-dark.webp"><img src="images/studio-player-en.webp" alt="Pattern Studio, Patterns mode: the player with the library" width="900"></picture>
 </p>
 
 ## 🚀 Quick start
@@ -133,7 +133,7 @@ the **connection** state:
 
 <table>
   <tr>
-    <td valign="top" width="50%"><img src="images/device-controls.png" alt="Controls: air level, pattern, pattern intensity, player, pattern sequence, smoothness, tempo, power off, save pattern, stop, vibration" width="100%"></td>
+    <td valign="top" width="50%"><img src="images/device-controls.png" alt="Controls: air level, pattern, pattern strength, pattern sequence, pattern smoothness, pattern speed, player, power off, save pattern, stop, vibration" width="100%"></td>
     <td valign="top" width="50%">
       <img src="images/device-configuration.png" alt="Configuration: adapt patterns, air in patterns, music delay, start level, vibration in patterns" width="100%"><br>
       <img src="images/device-sensors.png" alt="Sensors: battery" width="100%"><br>
@@ -157,7 +157,7 @@ mode: simple                    # or: patterns
 ```
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/card-en-dark.png"><img src="images/card-en.png" alt="The toy card in Remote and Patterns mode" width="760"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/card-en-dark.webp"><img src="images/card-en.webp" alt="The toy card in Remote and Patterns mode" width="760"></picture>
 </p>
 
 Prefer the standard cards? Every toy has a media player called
@@ -203,7 +203,8 @@ levels into **Pattern sequence** (`5,10,15,10`) and pressing **Save pattern**.
 
 ### Pattern Studio
 
-A panel in the sidebar, open to every user. Pick the toy at the top — next
+A panel in the sidebar, open to every user (read-only users can look and
+stop; [who may do what](docs/advanced.md#privacy-checklist)). Pick the toy at the top — next
 to it are its connection and battery, a full-screen button and the red
 **Stop all**. The controls adapt to the toy: a Nora gets vibration and
 rotation, a Max vibration and air, a Lapis three motors. Four modes:
@@ -237,7 +238,7 @@ a few seconds instead of cutting off. Moving a slider meanwhile does not
 cancel it.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-simple-en-dark.png"><img src="images/studio-simple-en.png" alt="Remote mode: a card per channel" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-simple-en-dark.webp"><img src="images/studio-simple-en.webp" alt="Remote mode: a card per channel" width="900"></picture>
 </p>
 
 **Together** — every toy at once, for two (or more). The jelly orb and
@@ -261,7 +262,7 @@ and music. Any number of toys can play together — two, three or the whole
 drawer.
 
 <p align="center">
-  <img src="images/studio-together-en.png" alt="Together mode in light and dark: one orb for every toy, a card per person" width="900">
+  <img src="images/studio-together-en.webp" alt="Together mode in light and dark: one orb for every toy, a card per person" width="900">
 </p>
 
 **Create** — opens on a page of big tiles (*Draw*, *Record*, *Import*,
@@ -269,7 +270,7 @@ drawer.
 pattern is easy to recognise before opening it.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-picker-en-dark.png"><img src="images/studio-picker-en.png" alt="Create mode: tiles to start and the library as cards" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-picker-en-dark.webp"><img src="images/studio-picker-en.webp" alt="Create mode: tiles to start and the library as cards" width="900"></picture>
 </p>
 
 Drawing and recording happen in a **focus mode**: the work fills the whole
@@ -300,10 +301,10 @@ changes.
   song, then shape its curve with the sliders beside it and pick the motion.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-editor-en-dark.png"><img src="images/studio-editor-en.png" alt="Create mode: three motors of a Lapis on one chart" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-editor-en-dark.webp"><img src="images/studio-editor-en.webp" alt="Create mode: three motors of a Lapis on one chart" width="900"></picture>
 </p>
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-recorder-en-dark.png"><img src="images/studio-recorder-en.png" alt="Recording: one capsule per channel and a live graph" width="800"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-recorder-en-dark.webp"><img src="images/studio-recorder-en.webp" alt="Recording: one capsule per channel and a live graph" width="800"></picture>
 </p>
 
 **Light or dark** follows the Home Assistant theme; the palette button picks
@@ -311,7 +312,7 @@ the accent colours. **On a phone** the modes move to a bar at the bottom, contro
 thumbs, and the full-screen button hides the browser — like a music app.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-mobile-en-dark.png"><img src="images/studio-mobile-en.png" alt="Pattern Studio on a phone: Remote, Together and recording" width="900"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-mobile-en-dark.webp"><img src="images/studio-mobile-en.webp" alt="Pattern Studio on a phone: Remote, Together and recording" width="900"></picture>
 </p>
 
 **Look and feel** — the palette button in the header: eight colour themes
@@ -328,7 +329,7 @@ can use Home Assistant still reaches the toy's entities and the dashboard
 card, so use Home Assistant's own users and dashboards for real limits.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-lock-en-dark.png"><img src="images/studio-lock-en.png" alt="The PIN lock screen" width="700"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-lock-en-dark.webp"><img src="images/studio-lock-en.webp" alt="The PIN lock screen" width="700"></picture>
 </p>
 
 ### Sharing patterns 🔗

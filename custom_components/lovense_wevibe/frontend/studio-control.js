@@ -161,8 +161,6 @@ export const CONTROL_STYLE = `
 .row-btn.pop { animation: heart .45s var(--spring); }
 .lib-row.leaving { opacity: 0; transform: translateX(24px); transition: opacity .25s, transform .25s var(--ease); }
 @keyframes heart { 30% { transform: scale(1.35); } 60% { transform: scale(.9); } }
-.lib-row .hover-only { opacity: 0; }
-.lib-row:hover .hover-only, .lib-row .hover-only:focus-visible { opacity: 1; }
 .lib-empty { padding: 28px 12px; text-align: center; color: var(--secondary-text-color); line-height: 1.6; }
 .lib-empty .big-icon { color: color-mix(in srgb, var(--accent-a) 55%, transparent); margin-bottom: 4px; }
 .lib-empty .big-icon.heart { color: color-mix(in srgb, #E0457B 60%, transparent); }
@@ -191,12 +189,17 @@ button svg, .row-btn svg { pointer-events: none; }
   .quick { display: grid; grid-template-columns: repeat(4, 1fr); flex-basis: 100%; margin-top: 0; }
   .quick button { padding: 0 6px; }
   .lib { max-height: none; }
-  .lib-row .hover-only { opacity: 1; }
   .lib-row { gap: 6px; padding-left: 6px; }
   .lib-row .thumb { width: 40px; }
   .row-btn { width: 30px; }
   .now-art { height: 96px; }
   .now-clear { top: 24px; right: 24px; }
+  /* phones: what shapes the playing pattern sits under the player, the library below */
+  .ctl-grid.two { display: contents; }
+  .ctl > .offline-note { order: 0; }
+  .ctl .card.now { order: 1; }
+  .ctl .card.settings { order: 2; }
+  .ctl .card.libcard { order: 3; }
 }
 `;
 

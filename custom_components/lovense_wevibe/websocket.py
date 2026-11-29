@@ -23,6 +23,7 @@ from . import pattern_codec
 from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_TOY
 from .library import LibraryFullError, get_library
 from .pattern_model import Pattern, PatternError, valid_track_name
+from .permissions import require_control, require_library
 from .runtime import ToyRuntime, runtime_for_device
 from .services import EXPORT_FORMATS, async_fetch, export
 from .studio_lock import get_studio_lock, valid_pin
@@ -111,6 +112,7 @@ async def ws_get(
 def ws_save(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
+    require_library(connection.user)
     try:
         pattern = Pattern.from_dict(msg["pattern"])
         item = get_library(hass).async_save(pattern, msg.get("pattern_id"))
@@ -138,6 +140,7 @@ def ws_rename(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Rename one of the user's patterns; the answer has the final (unique) name."""
+    require_library(connection.user)
     try:
         item = get_library(hass).async_rename(msg["pattern_id"], msg["name"])
     except KeyError:
@@ -156,6 +159,7 @@ def ws_rename(
 def ws_delete(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
+    require_library(connection.user)
     try:
         get_library(hass).async_delete(msg["pattern_id"])
     except KeyError:
@@ -325,6 +329,7 @@ def ws_preview(
     Sending it again (after an edit) continues from ``position_ms``; playback
     stops 30 seconds after the last call.
     """
+    require_control(hass, connection.user, [msg["device_id"]])
     runtime = runtime_for_device(hass, msg["device_id"])
     if runtime is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
@@ -376,6 +381,7 @@ def ws_live(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Drive a toy live while recording; it stops by itself 2 s after the last call."""
+    require_control(hass, connection.user, [msg["device_id"]])
     runtime = runtime_for_device(hass, msg["device_id"])
     if runtime is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
@@ -577,6 +583,7 @@ def ws_play_queue(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Play a playlist (or the favourites): next/previous go through it."""
+    require_control(hass, connection.user, [msg["device_id"]])
     runtime = runtime_for_device(hass, msg["device_id"])
     if runtime is None:
         connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
@@ -615,6 +622,7 @@ def ws_together_level(
     start level, so one share feels right to each person. Rotation keeps its
     direction.
     """
+    require_control(hass, connection.user, msg["device_ids"])
     runtimes = [runtime for _id, runtime in _together(hass, msg["device_ids"])]
     for runtime in runtimes:
         toy, player = runtime.toy, runtime.player
@@ -646,6 +654,7 @@ def ws_together_play(
     A group (media_player.join) under the hood: every member plays the same
     moment through its own channels, pattern strength, power and start level.
     """
+    require_control(hass, connection.user, msg["device_ids"])
     chosen = _together(hass, msg["device_ids"])
     if not chosen:
         connection.send_error(msg["id"], "not_connected", "none of the toys is connected")
@@ -698,6 +707,7 @@ async def ws_together_members(
     joins it at the same moment. If the leader itself is removed, the next
     chosen toy takes over the pattern where it was.
     """
+    require_control(hass, connection.user, msg["device_ids"])
     chosen = [runtime.player for _id, runtime in _together(hass, msg["device_ids"])]
     removed = [runtime.player for _id, runtime in _together(hass, msg["removed"])]
     # the shared pattern, if one is playing: a leader with members, or a lone player

@@ -161,9 +161,9 @@ it in *Developer tools → Actions*, move the toy, and look at
 
 ## How strong is strong
 
-Every level on its way to the toy is multiplied: the pattern's value × the
-pattern intensity × the player volume, on the range left by the maximum
-level. Two things decide how that feels:
+Every level on its way to the toy is multiplied: the pattern's value ×
+**Pattern strength** × **Overall power** (the player's volume), on the range
+left by the maximum level. Two things decide how that feels:
 
 - **Feeling has a threshold.** Perceived strength grows roughly with the
   stimulus itself (Stevens' power law: for vibration the exponent is close to
@@ -320,7 +320,18 @@ logbook:
   (e.g. "pause every media player").
 - Pattern Studio is in every user's sidebar; each user can hide it for
   themselves (Profile → *Change the order and hide items from the sidebar*).
-  Importing from a link is admin-only.
+  What each user may do:
+  - **administrators** — everything, including the PIN, importing from a
+    link (`import_pattern` with a `url`) and the toys' configuration;
+  - **regular users** — drive the toys (Remote, patterns, Together,
+    recording, the integration's actions) and keep the shared library
+    (save, rename, delete, import a file or a code);
+  - **read-only users** — look, and stop: they cannot drive a toy or change
+    the library, but *Stop all* and every stop always work.
+
+  Pattern Studio's commands and the integration's own actions check this
+  per toy (the right to control one of its entities), like Home Assistant
+  does for entity actions.
 - Music Assistant shows its players to everyone who uses it — add only the
   toys you want there.
 - Nothing leaves your network: no cloud, no account, no telemetry.

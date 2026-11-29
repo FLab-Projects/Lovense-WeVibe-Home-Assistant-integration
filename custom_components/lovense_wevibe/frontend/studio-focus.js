@@ -155,9 +155,4 @@ button.cap:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-c
 .audio-label b { font-weight: 500; font-variant-numeric: tabular-nums; color: var(--secondary-text-color); }
 @media (max-width: 720px) { .audio-grid { grid-template-columns: minmax(0, 1fr); } .audio-chart { min-height: 160px; } .audio-curve { min-height: 150px; } }
 
-/* the start page: back to the pattern you left */
-.picker-head .resume { --c: var(--accent-a); height: 40px; border-radius: 999px; padding: 0 16px 0 12px; display: inline-flex; align-items: center; gap: 8px; max-width: 50%; border-color: color-mix(in srgb, var(--c) 45%, var(--divider-color)); background: color-mix(in srgb, var(--c) 8%, var(--card-background-color)); }
-.picker-head .resume span { overflow: hidden; text-overflow: ellipsis; }
-.picker-head .resume .unsaved { width: 8px; height: 8px; border-radius: 50%; background: #EF9F27; flex: none; }
-@media (max-width: 640px) { .picker-head .resume { max-width: 60%; } }
 `;

@@ -59,6 +59,11 @@ ${CONTROL_STYLE}
 .ctl .orb .orb-value { font-size: 16px; }
 .ctl-grid, .ctl-grid.two { grid-template-columns: 1fr; gap: 0; }
 .ctl .libcard { min-height: 0; }
+/* the card is narrow: player, its settings, then the library */
+.ctl-grid.two { display: contents; }
+.ctl .card.now { order: 1; }
+.ctl .card.settings { order: 2; border-top: 1px solid var(--divider-color); }
+.ctl .card.libcard { order: 3; border-top: 1px solid var(--divider-color); }
 .now-clear { top: 22px; right: 8px; }
 .chan { gap: 6px; }
 .slider-line, .slider-line:has(.lbl) { grid-template-columns: 116px minmax(0, 1fr) 44px; gap: 10px; }
@@ -68,7 +73,6 @@ ${CONTROL_STYLE}
 .now-art { height: 90px; }
 .transport { gap: 8px; }
 .lib { max-height: 260px; }
-.lib-row .hover-only { opacity: 1; }
 `;
 
 class LovenseToyCard extends HTMLElement {

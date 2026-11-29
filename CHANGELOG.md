@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.18.0
+
+A review before publishing: permissions, leftovers, documentation.
+
+- **Permissions**: Pattern Studio's commands and the integration's own
+  actions now check who is asking, per toy. Regular users drive toys and
+  keep the shared library as before; **read-only users** can look and stop,
+  but no longer drive a toy or change the library (they could before);
+  importing from a link stays admin-only, now in the `import_pattern`
+  action too. Stopping is never refused. See *Privacy checklist* in the
+  advanced docs.
+- **Phones**: in Patterns, the sliders that shape the playing pattern sit
+  right under the player, the library below (the dashboard card too).
+- No more "Unable to remove unknown job listener" when Home Assistant stops,
+  and no deprecated device-registry call.
+- Cleanup: the old sidebar-library styles, unused strings and the
+  leftover "back to the editor" pill are gone; the frontend passes ESLint
+  (no unused or undefined names).
+- Docs: screenshots as WebP (12 MB → 2 MB), current entity names, a
+  *who may do what* list, every link checked.
+- The credits link to the author's GitHub.
+
 ## 0.17.0
 
 - **Smooth playhead**: the player's position was sent with a stale

@@ -29,7 +29,9 @@ def runtime_for_device(hass: HomeAssistant, device_id: str) -> ToyRuntime | None
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
         return None
-    for entry_id in device.config_entries:
+    # a device belongs to one config entry (config_entries is deprecated)
+    own = getattr(device, "config_entry_id", None)
+    for entry_id in [own] if own else device.config_entries:
         entry = hass.config_entries.async_get_entry(entry_id)
         if (
             entry is not None

@@ -41,7 +41,7 @@ export function focusIcon(name, size = 20) {
 export const FOCUS_STYLE = `
 /* -- focus mode: only what the pattern needs -- */
 .toolbar .back-button { flex: none; }
-:host(.focus) .toolbar .menu, :host(.focus) .toolbar .logo, :host(.focus) .toolbar .palette, :host(.focus) .toolbar .lock-button { display: none !important; }
+:host(.focus) .toolbar .menu, :host(.focus) .toolbar .logo, :host(.focus) .toolbar .gear { display: none !important; }
 :host(.focus) .modes { display: none !important; }
 :host(.focus) main { padding-top: 16px; display: flex; flex-direction: column; }
 /* the work takes the whole window: no page to scroll */

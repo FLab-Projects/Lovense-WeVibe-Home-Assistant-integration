@@ -38,10 +38,11 @@ import { DIALOG_STYLE, confirmDialog, openDialog, toast } from "./studio-dialogs
 import { RECORDER_STYLE, Recorder } from "./studio-recorder.js";
 import { SELECT_STYLE, createSelect } from "./studio-select.js";
 import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
-import { LOCK_STYLE, StudioLock, lockIcon } from "./studio-lock.js";
+import { LOCK_STYLE, StudioLock } from "./studio-lock.js";
 import { PICKER_STYLE, Picker } from "./studio-picker.js";
-import { THEME_STYLE, applyTheme, haptic, themeForm } from "./studio-theme.js";
+import { THEME_STYLE, applyTheme, haptic } from "./studio-theme.js";
 import { FOCUS_STYLE, focusIcon } from "./studio-focus.js";
+import { GEAR_ICON, SETTINGS_STYLE, openSettings } from "./studio-settings.js";
 import { TOGETHER_MODE_ICON, TOGETHER_STYLE, Together } from "./studio-together.js";
 
 const GRID_MS = 50;
@@ -67,8 +68,6 @@ const svgIcon = (path, size = 22) =>
 // the sidebar's mdi:sine-wave
 const LOGO_ICON =
   "M16.5,21C13.5,21 12.31,16.76 11.05,12.28C10.14,9.04 9,5 7.5,5C4.11,5 4,11.93 4,12H2C2,11.63 2.06,3 7.5,3C10.5,3 11.71,7.25 12.97,11.74C13.83,14.8 15,19 16.5,19C19.94,19 20.03,12.07 20.03,12H22.03C22.03,12.37 21.97,21 16.5,21Z";
-const PALETTE_ICON =
-  "M17.5,12A1.5,1.5 0 0,1 16,10.5A1.5,1.5 0 0,1 17.5,9A1.5,1.5 0 0,1 19,10.5A1.5,1.5 0 0,1 17.5,12M14.5,8A1.5,1.5 0 0,1 13,6.5A1.5,1.5 0 0,1 14.5,5A1.5,1.5 0 0,1 16,6.5A1.5,1.5 0 0,1 14.5,8M9.5,8A1.5,1.5 0 0,1 8,6.5A1.5,1.5 0 0,1 9.5,5A1.5,1.5 0 0,1 11,6.5A1.5,1.5 0 0,1 9.5,8M6.5,12A1.5,1.5 0 0,1 5,10.5A1.5,1.5 0 0,1 6.5,9A1.5,1.5 0 0,1 8,10.5A1.5,1.5 0 0,1 6.5,12M12,3A9,9 0 0,0 3,12A9,9 0 0,0 12,21A1.5,1.5 0 0,0 13.5,19.5C13.5,19.11 13.35,18.76 13.11,18.5C12.88,18.23 12.73,17.88 12.73,17.5A1.5,1.5 0 0,1 14.23,16H16A5,5 0 0,0 21,11C21,6.58 16.97,3 12,3Z";
 const FULLSCREEN_ICON = "M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V17H17V14M10,17V19H5V14H7V17H10Z";
 const EXIT_FULLSCREEN_ICON = "M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z";
 
@@ -81,10 +80,6 @@ const STYLE = `
 .toolbar .logo { display: inline-flex; color: var(--accent-a); }
 .toolbar .title { font-size: 20px; font-weight: 700; letter-spacing: -.02em; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toolbar .title .accent { background: linear-gradient(100deg, var(--accent-a), var(--accent-b)); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.credits { margin: 28px 0 4px; text-align: center; font-size: 12px; color: var(--secondary-text-color); }
-.credits a { color: inherit; text-decoration: none; border-bottom: 1px dotted currentColor; }
-.credits a:hover { color: var(--accent-a); }
-:host(.focus) .credits { display: none; }
 .toolbar button, .toolbar .sel-button { color: inherit; background: transparent; border-color: var(--divider-color); }
 .toolbar .toy-select { max-width: 40vw; }
 .toolbar .toy-select .sel-button { border-radius: 999px; }
@@ -209,6 +204,7 @@ ${LOCK_STYLE}
 ${PICKER_STYLE}
 ${THEME_STYLE}
 ${FOCUS_STYLE}
+${SETTINGS_STYLE}
 ${TOGETHER_STYLE}
 .content.swipe-next { animation: swipe-next .32s var(--ease); }
 .content.swipe-prev { animation: swipe-prev .32s var(--ease); }
@@ -232,13 +228,6 @@ ${TOGETHER_STYLE}
 @media (max-width: 420px) { .toolbar .logo { display: none; } }
 :host(.calm) *, :host(.calm) *::before, :host(.calm) *::after { animation: none !important; transition: none !important; }
 `;
-
-const REPO_URL = "https://github.com/FLab-Projects/Lovense-WeVibe-Home-Assistant-integration";
-const AUTHOR_URL = "https://github.com/FLab-Projects";
-
-function creditsHtml(version) {
-  return `With ❤️ for ❤️ by <a href="${AUTHOR_URL}" target="_blank" rel="noopener">f1x6r</a> · <a href="${REPO_URL}" target="_blank" rel="noopener">GitHub</a>${version ? ` · v${escapeHtml(version)}` : ""}`;
-}
 
 function readMode() {
   try {
@@ -378,8 +367,6 @@ class LovensePatternStudio extends HTMLElement {
 
   set panel(panel) {
     this._panel = panel;
-    const credits = this.shadowRoot.querySelector(".credits");
-    if (credits) credits.innerHTML = creditsHtml(panel?.config?.version);
   }
 
   set route(route) {
@@ -449,7 +436,6 @@ class LovensePatternStudio extends HTMLElement {
     this._renderShell();
     await this._lock.load();
     if (!this._lock.locked) this.classList.remove("locked");
-    this._renderLockButton();
     this._control.userLoaded = true;
     await Promise.all([this._loadLibrary(), this._loadToys(), this._control.loadUser()]);
     this._renderLibrary();
@@ -537,8 +523,7 @@ class LovensePatternStudio extends HTMLElement {
         <span class="title">Pattern <span class="accent">Studio</span></span>
         <span class="toy-slot"></span>
         <span class="status"></span>
-        <button class="icon-button palette" title="${escapeHtml(t("theme_title"))}" aria-label="${escapeHtml(t("theme_title"))}">${svgIcon(PALETTE_ICON, 20)}</button>
-        <button class="icon-button lock-button" hidden></button>
+        <button class="icon-button gear" title="${escapeHtml(t("settings_title"))}" aria-label="${escapeHtml(t("settings_title"))}">${svgIcon(GEAR_ICON, 22)}</button>
         <button class="icon-button fullscreen" title="${escapeHtml(t("fullscreen"))}" aria-label="${escapeHtml(t("fullscreen"))}"></button>
         <button class="panic small" title="${escapeHtml(t("stop_all_hint"))}">■<span class="label"> ${escapeHtml(t("stop_all"))}</span></button>
       </div>
@@ -557,7 +542,6 @@ class LovensePatternStudio extends HTMLElement {
             <div class="picker-slot"></div>
             <div class="editor"></div>
           </div>
-          <footer class="credits">${creditsHtml(this._panel?.config?.version)}</footer>
         </div></main>
       </div>
       <div class="drop">${escapeHtml(t("import_drop"))}</div>`;
@@ -579,7 +563,6 @@ class LovensePatternStudio extends HTMLElement {
 
     root.querySelector(".panic").addEventListener("click", () => this._stopAll());
     root.querySelector(".fullscreen").addEventListener("click", () => this._toggleFullscreen());
-    root.querySelector(".lock-button").addEventListener("click", () => (this._isAdmin ? this._pinDialog() : this._lock.lock()));
     root.querySelector(".modes").addEventListener("click", (event) => {
       const button = event.target.closest("[data-view]");
       if (!button) return;
@@ -594,7 +577,7 @@ class LovensePatternStudio extends HTMLElement {
       this._setView(button.dataset.view);
     });
     root.querySelector(".back-button").addEventListener("click", () => this._goBack());
-    root.querySelector(".palette").addEventListener("click", () => this._themeDialog());
+    root.querySelector(".gear").addEventListener("click", () => this._settings());
     this._bindSwipe(root.querySelector("main"));
 
     // drop a pattern file anywhere on the panel
@@ -782,15 +765,23 @@ class LovensePatternStudio extends HTMLElement {
     main.addEventListener("pointercancel", () => (start = null));
   }
 
-  async _themeDialog() {
-    const t = this._t;
-    const form = themeForm(t, this, () => this._control.drawArt?.());
-    await openDialog(this.shadowRoot, {
-      title: t("theme_title"),
-      content: `<p class="hint" style="margin-top:0">${escapeHtml(t("theme_hint"))}</p>${form.html}<p class="credits" style="margin:18px 0 0">${creditsHtml(this._panel?.config?.version)}</p>`,
-      actions: [{ id: "done", label: t("close"), kind: "primary" }],
-      onOpen: (dialog) => form.bind(dialog),
-    });
+  /** The gear: appearance, security (the PIN) and about, in one dialog. */
+  _settings(tab = "theme") {
+    return openSettings(
+      {
+        t: this._t,
+        root: this.shadowRoot,
+        host: this,
+        lang: (this._hass?.locale?.language || this._hass?.language || "en").slice(0, 2),
+        version: this._panel?.config?.version,
+        isAdmin: this._isAdmin,
+        lock: this._lock,
+        ws: (type, data) => this._ws(type, data),
+        toast: (message) => this._toast(message),
+        onTheme: () => this._control.drawArt?.(),
+      },
+      tab
+    );
   }
 
   _renderToySelect() {
@@ -828,69 +819,6 @@ class LovensePatternStudio extends HTMLElement {
     box.innerHTML = `<span class="led"></span><span class="status-text">${escapeHtml(this._t(connected ? "connected" : "disconnected"))}</span>${
       hasBattery ? `<span class="battery"><span class="battery-icon"><i style="width:${clamp(battery, 0, 100) * 0.13}px"></i></span>${Math.round(battery)}%</span>` : ""
     }`;
-  }
-
-  _renderLockButton() {
-    const button = this.shadowRoot.querySelector(".lock-button");
-    if (!button) return;
-    const enabled = this._lock.status.enabled;
-    const label = this._t(this._isAdmin ? "pin_settings" : "lock_now");
-    button.hidden = !enabled && !this._isAdmin;
-    button.innerHTML = lockIcon(20);
-    button.title = label;
-    button.setAttribute("aria-label", label);
-    button.style.opacity = enabled ? "1" : ".6";
-  }
-
-  /** Admin: set, change or remove the PIN; lock right away. */
-  async _pinDialog() {
-    const t = this._t;
-    const status = this._lock.status;
-    const content = `
-      <p class="hint" style="margin-top:0;line-height:1.5">${escapeHtml(t("pin_hint"))}</p>
-      <label class="field">${escapeHtml(t("pin_new"))}</label>
-      <input class="pin-1" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8">
-      <label class="field">${escapeHtml(t("pin_repeat"))}</label>
-      <input class="pin-2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8">
-      <label class="field">${escapeHtml(t("pin_auto"))}</label>
-      <input class="pin-minutes" type="number" min="1" max="240" step="1" value="${status.lock_minutes || 5}">`;
-    const actions = [];
-    if (status.enabled) actions.push({ id: "remove", label: t("pin_remove") });
-    actions.push({ id: "cancel", label: t("cancel") });
-    if (status.enabled) actions.push({ id: "lock", label: t("lock_now") });
-    actions.push({ id: "save", label: t("pin_save"), kind: "primary" });
-    const { action } = await openDialog(this.shadowRoot, {
-      title: t("pin_title"),
-      content,
-      actions,
-      validate: async (dialog, chosen) => {
-        if (chosen === "lock") return "";
-        const minutes = clamp(Math.round(Number(dialog.querySelector(".pin-minutes").value) || 5), 1, 240);
-        try {
-          if (chosen === "remove") {
-            await this._lock.setStatus(await this._ws("studio/set_pin", { pin: null, lock_minutes: minutes }));
-            this._toast(t("pin_removed"));
-            return "";
-          }
-          const pin = dialog.querySelector(".pin-1").value.trim();
-          const again = dialog.querySelector(".pin-2").value.trim();
-          if (!pin && !again && status.enabled) {
-            // only the minutes changed: no "pin" keeps the PIN
-            await this._lock.setStatus(await this._ws("studio/set_pin", { lock_minutes: minutes }));
-            return "";
-          }
-          if (!/^\d{4,8}$/.test(pin)) return t("pin_bad");
-          if (pin !== again) return t("pin_mismatch");
-          await this._lock.setStatus(await this._ws("studio/set_pin", { pin, lock_minutes: minutes }));
-          this._toast(t("pin_saved"));
-        } catch (err) {
-          return err?.message || t("error");
-        }
-        return "";
-      },
-    });
-    this._renderLockButton();
-    if (action === "lock") this._lock.lock();
   }
 
   _toggleFullscreen() {

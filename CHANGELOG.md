@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.0
+
+- **Settings** — one gear in the header instead of the palette and the
+  padlock, with three tabs: **Appearance** (themes, haptics, reduce
+  motion), **Security** (set, change or remove the PIN, auto-lock minutes,
+  *Lock now*; non-admins see the state and can lock) and **About** — the
+  Pattern Studio logo in your accent colours (a light runs along the wave,
+  still under *Reduce motion*), the version, links to the source code,
+  documentation, what's new and reporting a problem, the licence and
+  *For ❤️ by f1x6r*.
+- The credits line is gone from the bottom of the pages; it lives in
+  *About*.
+
 ## 0.18.0
 
 A review before publishing: permissions, leftovers, documentation.

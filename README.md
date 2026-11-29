@@ -307,22 +307,32 @@ changes.
   <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-recorder-en-dark.webp"><img src="images/studio-recorder-en.webp" alt="Recording: one capsule per channel and a live graph" width="800"></picture>
 </p>
 
-**Light or dark** follows the Home Assistant theme; the palette button picks
-the accent colours. **On a phone** the modes move to a bar at the bottom, controls grow for
+**Light or dark** follows the Home Assistant theme; *Settings* picks the
+accent colours. **On a phone** the modes move to a bar at the bottom, controls grow for
 thumbs, and the full-screen button hides the browser — like a music app.
 
 <p align="center">
   <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-mobile-en-dark.webp"><img src="images/studio-mobile-en.webp" alt="Pattern Studio on a phone: Remote, Together and recording" width="900"></picture>
 </p>
 
-**Look and feel** — the palette button in the header: eight colour themes
-or two colours of your own, haptic ticks on phones that can (sliders,
-switches, hearts), and *Reduce motion*, which switches animations off. Saved in the
-browser, so everyone keeps their own. On a phone, swipe left or right to
-change modes.
+**Settings** — the gear in the header, three tabs:
+
+- **Appearance** — eight colour themes or two colours of your own, haptic
+  ticks on phones that can (sliders, switches, hearts), and *Reduce
+  motion*, which switches animations off. Saved in the browser, so everyone
+  keeps their own.
+- **Security** — the PIN lock (below), and *Lock now* once a PIN is set.
+- **About** — the version, links to the source code, documentation, what's
+  new and reporting a problem, the licence and the author.
+
+On a phone, swipe left or right to change modes.
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="images/studio-about-en-dark.webp"><img src="images/studio-about-en.webp" alt="Settings → About: the Pattern Studio logo, version and links" width="520"></picture>
+</p>
 
 **PIN lock** — for a tablet the whole household uses. An administrator sets
-a 4–8 digit PIN with the padlock in the header; then the studio asks for it
+a 4–8 digit PIN in *Settings → Security*; then the studio asks for it
 when opened and after some minutes without touches, like a phone. **Stop
 all** works on the lock screen too. It is a curtain, not a safe: anyone who
 can use Home Assistant still reaches the toy's entities and the dashboard

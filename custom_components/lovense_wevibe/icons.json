@@ -78,6 +78,18 @@
       },
       "adapt_patterns": {
         "default": "mdi:shape-plus"
+      },
+      "light_indicator": {
+        "default": "mdi:led-on",
+        "state": {
+          "off": "mdi:led-off"
+        }
+      },
+      "light_ring": {
+        "default": "mdi:circle-outline",
+        "state": {
+          "off": "mdi:circle-off-outline"
+        }
       }
     },
     "text": {

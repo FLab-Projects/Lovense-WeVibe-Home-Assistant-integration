@@ -34,7 +34,7 @@ import {
   trackColor,
 } from "./studio-model.js";
 import { translator } from "./studio-strings.js";
-import { DIALOG_STYLE, confirmDialog, openDialog, toast } from "./studio-dialogs.js";
+import { DIALOG_STYLE, POWER_ICON, confirmDialog, openDialog, powerOff, toast } from "./studio-dialogs.js";
 import { RECORDER_STYLE, Recorder } from "./studio-recorder.js";
 import { SELECT_STYLE, createSelect } from "./studio-select.js";
 import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
@@ -72,7 +72,7 @@ const FULLSCREEN_ICON = "M5,5H10V7H7V10H5V5M14,5H19V10H17V7H14V5M17,14H19V19H14V
 const EXIT_FULLSCREEN_ICON = "M14,14H19V16H16V19H14V14M5,14H10V19H8V16H5V14M8,5H10V10H5V8H8V5M19,8V10H14V5H16V8H19Z";
 
 const STYLE = `
-:host { display: block; height: 100%; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; --primary-color: var(--accent-a); }
+:host { display: block; height: 100vh; height: 100dvh; background: var(--primary-background-color); color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); font-size: 14px; position: relative; --radius: 16px; --radius-small: 12px; --soft-shadow: 0 1px 2px rgba(0, 0, 0, .05), 0 6px 20px rgba(0, 0, 0, .06); --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); --accent-a: ${CATEGORY_COLORS.user}; --accent-b: #D4537E; --primary-color: var(--accent-a); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 /* one surface: the header is the page's own colour */
@@ -85,6 +85,7 @@ const STYLE = `
 .toolbar .toy-select .sel-button { border-radius: 999px; }
 .toolbar button:hover:not(:disabled), .toolbar .sel-button:hover:not(:disabled) { background: var(--secondary-background-color); border-color: var(--divider-color); }
 .toolbar button.icon-button { width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 50%; }
+.toolbar .power-off:hover:not(:disabled) { color: #E24B4A; }
 .toolbar button.panic { background: #E24B4A; border-color: #E24B4A; color: white; font-weight: 500; border-radius: 999px; box-shadow: 0 2px 10px rgba(226, 75, 74, .35); }
 .toolbar button.panic:hover:not(:disabled) { background: #c93b3a; border-color: #c93b3a; }
 .status { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border-radius: 999px; background: var(--secondary-background-color); color: var(--secondary-text-color); font-size: 13px; white-space: nowrap; }
@@ -525,6 +526,7 @@ class LovensePatternStudio extends HTMLElement {
         <span class="status"></span>
         <button class="icon-button gear" title="${escapeHtml(t("settings_title"))}" aria-label="${escapeHtml(t("settings_title"))}">${svgIcon(GEAR_ICON, 22)}</button>
         <button class="icon-button fullscreen" title="${escapeHtml(t("fullscreen"))}" aria-label="${escapeHtml(t("fullscreen"))}"></button>
+        <button class="icon-button power-off" hidden title="${escapeHtml(t("power_off_hint"))}" aria-label="${escapeHtml(t("power_off_hint"))}">${svgIcon(POWER_ICON, 22)}</button>
         <button class="panic small" title="${escapeHtml(t("stop_all_hint"))}">■<span class="label"> ${escapeHtml(t("stop_all"))}</span></button>
       </div>
       <div class="body">
@@ -562,6 +564,16 @@ class LovensePatternStudio extends HTMLElement {
     root.querySelector(".toy-slot").append(this._toySelect);
 
     root.querySelector(".panic").addEventListener("click", () => this._stopAll());
+    root.querySelector(".power-off").addEventListener("click", async () => {
+      const toy = this._toy();
+      const entity = this._control.map?.entities?.power_off;
+      if (!toy || !entity) return;
+      try {
+        await powerOff(this.shadowRoot, this._t, this._hass, toy.name, entity);
+      } catch (err) {
+        this._fail(err);
+      }
+    });
     root.querySelector(".fullscreen").addEventListener("click", () => this._toggleFullscreen());
     root.querySelector(".modes").addEventListener("click", (event) => {
       const button = event.target.closest("[data-view]");
@@ -816,6 +828,9 @@ class LovensePatternStudio extends HTMLElement {
     box.classList.toggle("on", connected);
     box.classList.toggle("low", hasBattery && battery <= 20);
     box.title = this._t(connected ? "connected" : "disconnected");
+    // switching off needs a toy that is on and can be switched off
+    const power = this.shadowRoot.querySelector(".power-off");
+    if (power) power.hidden = !(connected && entities.power_off);
     box.innerHTML = `<span class="led"></span><span class="status-text">${escapeHtml(this._t(connected ? "connected" : "disconnected"))}</span>${
       hasBattery ? `<span class="battery"><span class="battery-icon"><i style="width:${clamp(battery, 0, 100) * 0.13}px"></i></span>${Math.round(battery)}%</span>` : ""
     }`;
@@ -1102,14 +1117,18 @@ class LovensePatternStudio extends HTMLElement {
     const main = root.querySelector("main");
     const lanes = root.querySelector(".lanes");
     if (!main || !lanes || !main.clientHeight) return narrow ? 260 : 340;
+    // what is visible of the page, never more: measuring a container that
+    // grows with its content would let the chart grow at every redraw
+    const mainTop = main.getBoundingClientRect().top;
+    const visible = Math.min(main.clientHeight, window.innerHeight - Math.max(0, mainTop));
     const foot = (root.querySelector(".ed-foot")?.offsetHeight || 52) + 12;
     if (window.matchMedia?.(LANDSCAPE_PHONE).matches) {
       const tools = root.querySelector(".ed-tools")?.offsetHeight || 44;
-      return Math.max(140, main.clientHeight - tools - foot - 40);
+      return Math.max(140, visible - tools - foot - 40);
     }
-    const top = lanes.getBoundingClientRect().top - main.getBoundingClientRect().top + main.scrollTop;
-    const fill = main.clientHeight - top - foot - 36;
-    return Math.round(clamp(fill, narrow ? 240 : 260, narrow ? window.innerHeight * 0.6 : 2000));
+    const top = lanes.getBoundingClientRect().top - mainTop + main.scrollTop;
+    const fill = visible - top - foot - 36;
+    return Math.round(clamp(fill, narrow ? 180 : 240, narrow ? window.innerHeight * 0.6 : window.innerHeight));
   }
 
   _chartWidth() {

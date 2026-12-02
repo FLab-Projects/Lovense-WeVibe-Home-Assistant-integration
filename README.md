@@ -205,14 +205,19 @@ levels into **Pattern sequence** (`5,10,15,10`) and pressing **Save pattern**.
 
 A panel in the sidebar, open to every user (read-only users can look and
 stop; [who may do what](docs/advanced.md#privacy-checklist)). Pick the toy at the top — next
-to it are its connection and battery, a full-screen button and the red
-**Stop all**. The controls adapt to the toy: a Nora gets vibration and
+to it are its connection and battery, a full-screen button, the power button
+and the red **Stop all**. The power button asks first and then switches the
+toy off completely, like holding its own button: it leaves Bluetooth and
+only that button turns it back on (the integration picks it up by itself).
+The dashboard card has the same button. The controls adapt to the toy: a Nora gets vibration and
 rotation, a Max vibration and air, a Lapis three motors. Four modes:
 
 **Remote** — one card per channel: a slider for its power, a switch to turn
 it on and off, and *Off / Soft / Medium / Strong* for all at once. The orb
 breathes with the strongest channel — and it is made of jelly: drag it up
-or down to set every channel at once, tap it and it wobbles.
+or down to set every channel at once, tap it and it wobbles. Below,
+**Lights**: the toy's indicator (and the Domi's light ring), as in the
+Lovense app; the toy remembers it itself.
 
 **Patterns** — the player: what is playing with its curve and progress,
 previous / play-pause / next, shuffle and repeat; the ✕ clears it. Beside

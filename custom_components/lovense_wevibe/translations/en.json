@@ -186,6 +186,12 @@
       },
       "adapt_patterns": {
         "name": "Adapt patterns"
+      },
+      "light_indicator": {
+        "name": "Indicator light"
+      },
+      "light_ring": {
+        "name": "Light ring"
       }
     },
     "text": {

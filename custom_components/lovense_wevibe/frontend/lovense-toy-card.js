@@ -12,7 +12,7 @@ import { CATEGORY_COLORS, DOMAIN, escapeHtml } from "./studio-model.js";
 import { translator } from "./studio-strings.js";
 import { SELECT_STYLE } from "./studio-select.js";
 import { CONTROL_STYLE, ToyControl } from "./studio-control.js";
-import { DIALOG_STYLE, toast } from "./studio-dialogs.js";
+import { DIALOG_STYLE, POWER_ICON, powerOff, toast } from "./studio-dialogs.js";
 import { applyTheme } from "./studio-theme.js";
 
 const CARD = "lovense-toy-card";
@@ -28,6 +28,9 @@ ha-card { overflow: hidden; }
 .pill.on .led { background: #5BD08A; }
 .stop { height: 30px; padding: 0 12px; border-radius: 999px; border: none; background: #E24B4A; color: white; font: inherit; font-size: 13px; cursor: pointer; }
 .stop:active { transform: scale(.96); }
+.power { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid var(--divider-color); background: transparent; color: var(--secondary-text-color); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.power:hover { color: #E24B4A; border-color: #E24B4A; }
+.power svg { pointer-events: none; }
 .body { padding: 12px 16px 16px; }
 .note { color: var(--secondary-text-color); padding: 8px 0; }
 input, button, .sel-button { font: inherit; color: var(--primary-text-color); background: var(--card-background-color); border: 1px solid var(--divider-color); border-radius: var(--radius-small); height: 36px; padding: 0 12px; transition: border-color .15s, background-color .15s, transform .1s; }
@@ -153,6 +156,9 @@ class LovenseToyCard extends HTMLElement {
       this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="head"></div><div class="body"></div></ha-card>`;
       this.shadowRoot.querySelector(".head").addEventListener("click", (event) => {
         if (event.target.closest(".stop")) this._hass.callService(DOMAIN, "stop", { device_id: this._toy.device_id }).catch((err) => this._fail(err));
+        const entity = this._control?.map?.entities?.power_off;
+        if (event.target.closest(".power") && entity)
+          powerOff(this.shadowRoot, this._t, this._hass, this._toy.name, entity).catch((err) => this._fail(err));
       });
     }
     let toys = [];
@@ -214,6 +220,7 @@ class LovenseToyCard extends HTMLElement {
       <span class="pill ${connected ? "on" : ""}" title="${escapeHtml(this._t(connected ? "connected" : "disconnected"))}"><span class="led"></span>${
         Number.isFinite(battery) ? `${Math.round(battery)}%` : escapeHtml(this._t(connected ? "connected" : "disconnected"))
       }</span>
+      ${connected && entities.power_off ? `<button class="power" title="${escapeHtml(this._t("power_off_hint"))}" aria-label="${escapeHtml(this._t("power_off_hint"))}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="${POWER_ICON}"/></svg></button>` : ""}
       <button class="stop" title="${escapeHtml(this._t("stop"))}">■</button>`;
   }
 

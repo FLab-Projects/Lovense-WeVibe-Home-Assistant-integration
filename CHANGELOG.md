@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.20.0
+
+- **Power off** next to *Stop* in Pattern Studio's header and on the
+  dashboard card. It asks first, then switches the toy off completely, as
+  holding its button does: the toy leaves Bluetooth and only its own button
+  turns it back on.
+- **Lights**: the indicator of Lovense toys (and the Domi's light ring) is a
+  switch now, as in the Lovense app — on the device page, in *Remote* and on
+  the card. The toy keeps the setting itself.
+- **Battery**: a toy that answers 0 % right after waking up (seen on the
+  Max 2) is asked again a few seconds later instead of showing 0 % for a
+  minute or until a reload; an unanswered reading is retried sooner too.
+- **Draw** no longer stretches past the screen: the chart is sized to what
+  is visible, also where Home Assistant does not give the panel a fixed
+  height. On short phones the hint gives its lines to the chart.
+
 ## 0.19.0
 
 - **Settings** — one gear in the header instead of the palette and the

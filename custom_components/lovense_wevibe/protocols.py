@@ -28,6 +28,15 @@ class Request:
     accepts: Callable[[str], bool]
 
 
+@dataclass(frozen=True)
+class Light:
+    """A light on the toy that the toy itself remembers (indicator LED, ring)."""
+
+    read: Request
+    parse: Callable[[str], bool | None]
+    command: Callable[[bool], bytes]
+
+
 class ButtplugProtocol:
     """Base class for vendor protocol implementations.
 
@@ -88,6 +97,10 @@ class ButtplugProtocol:
     def power_off_command(self) -> bytes | None:
         """Power-off command, or None when unsupported."""
         return None
+
+    def lights(self) -> dict[str, Light]:
+        """The toy's own lights that can be read and switched (key -> light)."""
+        return {}
 
     def supports_linear_movement(self) -> bool:
         """True when the stroker position loop applies."""

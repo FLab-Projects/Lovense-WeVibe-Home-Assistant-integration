@@ -1,4 +1,5 @@
-"""Switches: which outputs take part in patterns, and whether patterns adapt."""
+"""Switches: the toy's own lights, which outputs take part in patterns, and
+whether patterns adapt."""
 
 from __future__ import annotations
 
@@ -10,8 +11,10 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
-from .entity import ToyEntity
+from .entity import ToyEntity, not_connected_error
+from .protocols import ButtplugProtocolError
 from .runtime import ToyConfigEntry, ToyRuntime
+from .toy import ToyNotConnectedError
 
 PARALLEL_UPDATES = 0
 
@@ -22,6 +25,41 @@ PATTERN_OUTPUT_KEYS = {
     "constrict": "pattern_output_air",
     "oscillate": "pattern_output_oscillation",
 }
+
+
+class ToyLightSwitch(ToyEntity, SwitchEntity):
+    """One of the toy's own lights (the indicator LED, the Domi's ring).
+
+    The toy remembers it itself, so its state is read from the toy at every
+    connection; until the toy has answered, the switch is unavailable.
+    """
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, runtime: ToyRuntime, key: str) -> None:
+        super().__init__(runtime, f"light_{key}")
+        self._key = key
+        self._attr_translation_key = f"light_{key}"
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._key in self.toy.lights
+
+    @property
+    def is_on(self) -> bool | None:
+        return self.toy.lights.get(self._key)
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._async_set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._async_set(False)
+
+    async def _async_set(self, on: bool) -> None:
+        try:
+            await self.toy.async_set_light(self._key, on)
+        except (ToyNotConnectedError, ButtplugProtocolError) as err:
+            raise not_connected_error(err) from err
 
 
 class PatternOutputSwitch(ToyEntity, SwitchEntity, RestoreEntity):
@@ -89,9 +127,13 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     runtime = entry.runtime_data
+    entities: list[SwitchEntity] = [
+        ToyLightSwitch(runtime, key) for key in runtime.toy.protocol.lights()
+    ]
     if not runtime.player.supported:
+        async_add_entities(entities)
         return
-    entities: list[SwitchEntity] = [AdaptPatternsSwitch(runtime)]
+    entities.append(AdaptPatternsSwitch(runtime))
     types = sorted({output[0] for output in runtime.player.pattern_outputs()})
     if len(types) > 1:  # a single output type always takes part
         entities += [

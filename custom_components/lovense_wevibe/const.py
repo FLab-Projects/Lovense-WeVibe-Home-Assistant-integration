@@ -42,6 +42,10 @@ REQUEST_TIMEOUT: Final = 3.0
 PING_INTERVAL: Final = 30.0
 PING_MAX_FAILURES: Final = 2
 BATTERY_INTERVAL: Final = 60.0
+#: a missed or doubtful battery reading is asked again after this many seconds
+BATTERY_RETRY: Final = 5.0
+#: a 0% reading is believed only after this many repeats
+BATTERY_ZERO_CHECKS: Final = 3
 
 #: minimum gap between output flushes: rapid commands coalesce (latest wins)
 MIN_WRITE_INTERVAL: Final = 0.05

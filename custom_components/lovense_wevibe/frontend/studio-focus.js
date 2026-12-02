@@ -104,6 +104,10 @@ button.cap:hover:not(:disabled) { background: color-mix(in srgb, var(--primary-c
   .ed-foot .p-interp button { padding: 0 8px; }
 }
 @media (max-width: 640px) and (orientation: portrait) { .ed-foot .rotate { display: inline-flex; } }
+/* a short phone: the hint gives its lines to the chart */
+@media (max-width: 640px) and (max-height: 760px) and (orientation: portrait) {
+  :host(.focus-edit) .ed-hint { display: none; }
+}
 /* a phone on its side: the chart takes the whole screen */
 @media (max-height: 500px) and (orientation: landscape) {
   :host(.focus-edit) .toolbar { height: 44px; }

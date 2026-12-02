@@ -66,13 +66,17 @@ async def test_vibrate_for_stops_on_time(hass: HomeAssistant, radio: FakeRadio) 
         {"device_id": _device_id(hass), "level": 9, "minutes": 2},
         blocking=True,
     )
-    await wait_for(lambda: client.writes[-1] == b"Vibrate:9;")
+
+    def last_level() -> bytes:  # battery and light queries may come in between
+        return [w for w in client.writes if w.startswith(b"Vibrate")][-1]
+
+    await wait_for(lambda: last_level() == b"Vibrate:9;")
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=1))
     await hass.async_block_till_done()
-    assert client.writes[-1] == b"Vibrate:9;"
+    assert last_level() == b"Vibrate:9;"
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=2, seconds=1))
     await hass.async_block_till_done()
-    assert client.writes[-1] == b"Vibrate:0;"
+    assert last_level() == b"Vibrate:0;"
     assert entry.runtime_data.toy.requested_level("vibrate", 0) == 0
 
 

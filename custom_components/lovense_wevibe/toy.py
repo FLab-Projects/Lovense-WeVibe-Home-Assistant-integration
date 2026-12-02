@@ -37,6 +37,8 @@ from . import catalog
 from .connection import History, ToyLink, async_open_link
 from .const import (
     BATTERY_INTERVAL,
+    BATTERY_RETRY,
+    BATTERY_ZERO_CHECKS,
     CONNECT_TIMEOUT,
     DEFAULT_MAX_LEVEL,
     DOMAIN,
@@ -107,6 +109,8 @@ class Toy:
         self.model_name = catalog.model_name(brand, model_key, adv_name)
         self.firmware: int | None = None
         self.battery: int | None = None
+        #: the toy's own lights as it last reported them (key -> on); empty until read
+        self.lights: dict[str, bool] = {}
 
         #: called after a successful identification: (model_key, firmware)
         self.on_identified: Callable[[str | None, int | None], None] | None = None
@@ -488,16 +492,29 @@ class Toy:
         if battery_request is None and keepalive is None:
             return
         failures = 0
+        zeros = 0
         next_battery = time.monotonic()
+        await self._async_read_lights(link)
         while True:
             now = time.monotonic()
             reply: str | None
             if battery_request is not None and now >= next_battery:
                 next_battery = now + BATTERY_INTERVAL
                 reply = await self._async_safe_request(link, battery_request)
-                if reply is not None:
-                    level = self.protocol.parse_battery(reply)
-                    if level is not None and level != self.battery:
+                level = None if reply is None else self.protocol.parse_battery(reply)
+                if level is None:
+                    # no answer, or one we could not read: ask again soon,
+                    # not in a minute — the sensor must not stay empty
+                    next_battery = now + (BATTERY_RETRY if reply is not None else 3 * BATTERY_RETRY)
+                elif level == 0 and zeros < BATTERY_ZERO_CHECKS:
+                    # a toy that answers is not empty: some report 0 right
+                    # after waking up, so a 0 is believed only when it repeats
+                    zeros += 1
+                    next_battery = now + BATTERY_RETRY
+                    _LOGGER.debug("%s: battery reads 0, asking again", self.address)
+                else:
+                    zeros = 0
+                    if level != self.battery:
                         self.battery = level
                         self.async_notify()
             elif keepalive is not None and now - self._last_activity >= PING_INTERVAL:
@@ -515,6 +532,28 @@ class Toy:
             else:
                 failures = 0
                 self._last_activity = time.monotonic()
+
+    async def _async_read_lights(self, link: ToyLink) -> None:
+        """Ask the toy how its lights are set (it keeps them across power cycles)."""
+        changed = False
+        for key, light in self.protocol.lights().items():
+            reply = await self._async_safe_request(link, light.read)
+            state = None if reply is None else light.parse(reply)
+            if state is not None:
+                self.lights[key] = state
+                changed = True
+        if changed:
+            self.async_notify()
+
+    async def async_set_light(self, key: str, on: bool) -> None:
+        """Switch one of the toy's own lights on or off."""
+        light = self.protocol.lights().get(key)
+        if light is None:
+            raise ButtplugProtocolError(f"{self.model_name} has no {key} light")
+        link = self.require_link()
+        await link.async_write(light.command(on))
+        self.lights[key] = on
+        self.async_notify()
 
     async def _async_safe_request(self, link: ToyLink, request: Any) -> str | None:
         try:

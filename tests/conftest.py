@@ -117,6 +117,8 @@ class ToyProfile:
     services: Callable[[], FakeServices]
     model_letter: str | None = None  # Lovense DeviceType answer
     battery: int = 85
+    battery_first: list[int] = field(default_factory=list)  # readings before `battery`
+    light: bool | None = True  # the indicator LED; None: the toy does not answer
     replies: bool = True
     fail_connect: Exception | None = None
     motion: bool = False  # streams accelerometer readings after StartMove:1;
@@ -166,7 +168,13 @@ class FakeClient:
         if data == b"DeviceType;":
             return f"{self.profile.model_letter}:11:0082059AD3BD;".encode()
         if data == b"Battery;":
+            if self.profile.battery_first:
+                return f"{self.profile.battery_first.pop(0)};".encode()
             return f"{self.profile.battery};".encode()
+        if data == b"GetLight;" and self.profile.light is not None:
+            return f"Light:{int(self.profile.light)};".encode()
+        if data in (b"Light:on;", b"Light:off;"):
+            self.profile.light = data == b"Light:on;"
         return b"OK;"
 
     async def disconnect(self) -> bool:

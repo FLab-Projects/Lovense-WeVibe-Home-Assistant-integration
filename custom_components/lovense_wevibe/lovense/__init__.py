@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from ..protocols import ButtplugProtocol, ButtplugProtocolError, Request
+from ..protocols import ButtplugProtocol, ButtplugProtocolError, Light, Request
 
 # Matches BLE names like "LVS-EDGE36", "LVS-Lush3" (uppercase token + digits).
 _BLE_NAME_RE = re.compile(r"LVS-([A-Z]+)\d+")
@@ -42,6 +42,20 @@ def variable_tx_rx(service_uuid: str) -> dict[str, str] | None:
 DEVICE_TYPE_CMD = b"DeviceType;"
 BATTERY_CMD = b"Battery;"
 POWER_OFF_CMD = b"PowerOff;"
+
+#: the toy's own lights, remembered by the toy (STPIHKAL "Configure Toy Settings"):
+#: the power/connection indicator on every toy, the white ring on the Domi
+_LIGHT_RE = re.compile(r"^Light:([01])$")
+_RING_RE = re.compile(r"^Alight:([01])$", re.IGNORECASE)
+DOMI = "W"
+
+
+def _flag(pattern: re.Pattern[str]) -> Any:
+    def parse(reply: str) -> bool | None:
+        match = pattern.match(reply.strip())
+        return None if match is None else match.group(1) == "1"
+
+    return parse
 
 
 class LovenseProtocolError(ButtplugProtocolError):
@@ -224,6 +238,22 @@ class LovenseProtocol(ButtplugProtocol):
 
     def power_off_command(self) -> bytes:
         return POWER_OFF_CMD
+
+    def lights(self) -> dict[str, Light]:
+        lights = {
+            "indicator": Light(
+                Request(b"GetLight;", lambda reply: _LIGHT_RE.match(reply.strip()) is not None),
+                _flag(_LIGHT_RE),
+                lambda on: b"Light:on;" if on else b"Light:off;",
+            )
+        }
+        if self.model_letter == DOMI:
+            lights["ring"] = Light(
+                Request(b"GetAlight;", lambda reply: _RING_RE.match(reply.strip()) is not None),
+                _flag(_RING_RE),
+                lambda on: b"ALight:On;" if on else b"ALight:Off;",
+            )
+        return lights
 
     def supports_linear_movement(self) -> bool:
         return self.variant == "stroker"

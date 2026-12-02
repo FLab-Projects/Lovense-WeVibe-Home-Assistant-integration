@@ -186,6 +186,12 @@
       },
       "adapt_patterns": {
         "name": "Адаптация паттернов"
+      },
+      "light_indicator": {
+        "name": "Индикатор"
+      },
+      "light_ring": {
+        "name": "Кольцо подсветки"
       }
     },
     "text": {

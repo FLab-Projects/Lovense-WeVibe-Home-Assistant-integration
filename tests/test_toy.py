@@ -268,3 +268,36 @@ async def test_probe_motion(hass: HomeAssistant, radio: FakeRadio) -> None:
     assert b"StartMove:1;" in client.writes
     assert b"StopMove:1;" in client.writes
     assert parse_motion("GEF008312ED00;") == [0x00EF, 0x1283, 0x00ED]
+
+
+async def test_battery_zero_after_waking_is_asked_again(
+    hass: HomeAssistant, radio: FakeRadio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Some toys answer 0% right after connecting: the sensor waits for a real reading."""
+    monkeypatch.setattr(toy_module, "BATTERY_RETRY", 0.0)  # ask again at once (1 s apart)
+    profile = replace(LUSH, battery_first=[0, 0], battery=100)
+    entry = await setup_toy(hass, radio, profile)
+    toy = entry.runtime_data.toy
+    assert toy.battery is None  # a 0 is not believed at once
+    await wait_for(lambda: toy.battery == 100, timeout=6)
+    assert radio.client(LOVENSE_ADDRESS).writes.count(b"Battery;") == 3
+
+
+async def test_indicator_light(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """The toy's indicator LED: read at connect, switched on and off."""
+    entry = await setup_toy(hass, radio)
+    client = radio.client(LOVENSE_ADDRESS)
+    toy = entry.runtime_data.toy
+    await wait_for(lambda: toy.lights.get("indicator") is True)
+    entity_id = "switch.lovense_lush_indicator_light"
+    assert hass.states.get(entity_id).state == "on"
+    await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
+    assert client.writes[-1] == b"Light:off;"
+    assert hass.states.get(entity_id).state == "off"
+
+
+async def test_indicator_light_unanswered(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """A toy that does not answer about its light leaves the switch unavailable."""
+    await setup_toy(hass, radio, replace(LUSH, light=None))
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.lovense_lush_indicator_light").state == "unavailable"

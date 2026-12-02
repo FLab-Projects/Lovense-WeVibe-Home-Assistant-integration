@@ -77,6 +77,11 @@ export const CONTROL_STYLE = `
 .chan-head { display: flex; align-items: center; gap: 10px; }
 .chan-head .dot { width: 12px; height: 12px; box-shadow: 0 0 0 4px color-mix(in srgb, var(--c) 22%, transparent); }
 .chan-head .title { flex: 1; font-weight: 500; }
+.chan-head .title small { display: block; font-weight: 400; font-size: 12px; color: var(--secondary-text-color); margin-top: 2px; }
+.toy-lights { display: grid; gap: 12px; }
+.toy-lights .light-row { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.toy-lights .light { display: flex; align-items: center; gap: 12px; }
+.tog:disabled { opacity: .45; }
 .chan-head .value { font-variant-numeric: tabular-nums; color: var(--secondary-text-color); min-width: 48px; text-align: right; }
 /* range sliders */
 .rng { --c: var(--primary-color); --track: linear-gradient(90deg, var(--c) var(--fill, 0%), var(--secondary-background-color) var(--fill, 0%)); -webkit-appearance: none; appearance: none; width: 100%; height: 30px; padding: 0; margin: 0; border: none; background: transparent; cursor: pointer; box-shadow: none; }
@@ -484,6 +489,20 @@ export class ToyControl {
       </div>
       <div class="offline-note">${escapeHtml(t("connecting_hint"))}</div>
       <div class="ctl-grid">${cards}</div>
+      ${this.lightsHtml()}
+    </div>`;
+  }
+
+  /** The toy's own lights (indicator LED, Domi ring), as in the vendor's app. */
+  lightsHtml() {
+    const lights = ["indicator", "ring"].map((key) => [key, this.ent(`light_${key}`)]).filter(([, id]) => id);
+    if (!lights.length) return "";
+    const t = this.t;
+    return `<div class="card toy-lights">
+      <div class="chan-head"><span class="title">${escapeHtml(t("lights"))}<small>${escapeHtml(t("lights_hint"))}</small></span></div>
+      <div class="light-row">${lights
+        .map(([key, id]) => `<div class="light"><span>${escapeHtml(t(`light_${key}`))}</span><button class="tog" role="switch" data-switch="${escapeHtml(id)}" style="--c: var(--accent-a, var(--primary-color))" aria-label="${escapeHtml(t(`light_${key}`))}"></button></div>`)
+        .join("")}</div>
     </div>`;
   }
 
@@ -1180,7 +1199,9 @@ export class ToyControl {
       button.setAttribute("aria-checked", String(Number(this.st(button.dataset.toggleLevel)?.state) !== 0 && this.st(button.dataset.toggleLevel)?.state !== "unavailable"));
     });
     root.querySelectorAll("[data-switch]").forEach((button) => {
-      button.setAttribute("aria-checked", String(this.st(button.dataset.switch)?.state === "on"));
+      const state = this.st(button.dataset.switch)?.state;
+      button.setAttribute("aria-checked", String(state === "on"));
+      button.disabled = state !== "on" && state !== "off"; // e.g. a light the toy has not reported yet
     });
     // the orb breathes with the strongest output
     const orb = root.querySelector(".orb");

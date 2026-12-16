@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from ..protocols import ButtplugProtocol, ButtplugProtocolError, Light, Request
+from ..protocols import ButtplugProtocol, ButtplugProtocolError, Request, Setting
 
 # Matches BLE names like "LVS-EDGE36", "LVS-Lush3" (uppercase token + digits).
 _BLE_NAME_RE = re.compile(r"LVS-([A-Z]+)\d+")
@@ -49,13 +49,31 @@ _LIGHT_RE = re.compile(r"^Light:([01])$")
 _RING_RE = re.compile(r"^Alight:([01])$", re.IGNORECASE)
 DOMI = "W"
 
+# Read from Lovense Remote's own traffic (a PacketLogger trace):
+#: Gemini's LED colour: GetColor; -> GetColor:1, SetColor:1|2|3; (red, green, blue)
+_COLOR_RE = re.compile(r"^GetColor:(\d+)$")
+COLORS = ("red", "green", "blue")
+COLOR_MODELS = frozenset({"N"})
+#: Spinel's heating: Heat:1;/Heat:0; -> HeatS:<state>:<on>; the toy also sends
+#: HeatS on its own (e.g. when an attachment is changed)
+_HEAT_RE = re.compile(r"^HeatS:(\d+):([01])$")
+HEAT_MODELS = frozenset({"WD"})
 
-def _flag(pattern: re.Pattern[str]) -> Any:
+
+def _flag(pattern: re.Pattern[str], group: int = 1) -> Any:
     def parse(reply: str) -> bool | None:
         match = pattern.match(reply.strip())
-        return None if match is None else match.group(1) == "1"
+        return None if match is None else match.group(group) == "1"
 
     return parse
+
+
+def _color(reply: str) -> str | None:
+    match = _COLOR_RE.match(reply.strip())
+    if match is None:
+        return None
+    index = int(match.group(1)) - 1
+    return COLORS[index] if 0 <= index < len(COLORS) else None
 
 
 class LovenseProtocolError(ButtplugProtocolError):
@@ -239,26 +257,53 @@ class LovenseProtocol(ButtplugProtocol):
     def power_off_command(self) -> bytes:
         return POWER_OFF_CMD
 
-    def lights(self) -> dict[str, Light]:
-        lights = {
-            "indicator": Light(
+    def settings(self) -> dict[str, Setting]:
+        settings = {
+            "light_indicator": Setting(
                 Request(b"GetLight;", lambda reply: _LIGHT_RE.match(reply.strip()) is not None),
                 _flag(_LIGHT_RE),
                 lambda on: b"Light:on;" if on else b"Light:off;",
             )
         }
         if self.model_letter == DOMI:
-            lights["ring"] = Light(
+            settings["light_ring"] = Setting(
                 Request(b"GetAlight;", lambda reply: _RING_RE.match(reply.strip()) is not None),
                 _flag(_RING_RE),
                 lambda on: b"ALight:On;" if on else b"ALight:Off;",
             )
-        return lights
+        if self.model_letter in COLOR_MODELS:
+            settings["light_color"] = Setting(
+                Request(b"GetColor;", lambda reply: _COLOR_RE.match(reply.strip()) is not None),
+                _color,
+                lambda color: f"SetColor:{COLORS.index(color) + 1};".encode(),
+                options=COLORS,
+            )
+        if self.model_letter in HEAT_MODELS:
+            settings["heating"] = Setting(
+                Request(b"HeatS;", lambda reply: _HEAT_RE.match(reply.strip()) is not None),
+                _flag(_HEAT_RE, 2),
+                lambda on: b"Heat:1;" if on else b"Heat:0;",
+                off_on_stop=True,
+            )
+        return settings
 
     def diagnostic_queries(self) -> tuple[bytes, ...]:
         # all read-only: identity, capabilities, programs stored on the toy,
         # lights, Domi's auto-switch
-        return (b"DeviceType;", b"GetCap;", b"GetPatten;", b"GetLight;", b"GetAlight;", b"GetAS;")
+        return (
+            b"DeviceType;",
+            b"GetCap;",
+            b"DeviceInfo;",
+            b"GetParts;",
+            b"GetPatten;",
+            b"GetLight;",
+            b"GetAlight;",
+            b"GetColor;",
+            b"HeatS;",
+            b"BurstMode;",
+            b"BurstTime;",
+            b"GetAS;",
+        )
 
     def supports_linear_movement(self) -> bool:
         return self.variant == "stroker"

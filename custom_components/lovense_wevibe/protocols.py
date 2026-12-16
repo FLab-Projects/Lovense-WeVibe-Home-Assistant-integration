@@ -29,12 +29,21 @@ class Request:
 
 
 @dataclass(frozen=True)
-class Light:
-    """A light on the toy that the toy itself remembers (indicator LED, ring)."""
+class Setting:
+    """Something the toy keeps and reports itself: a light, its colour, heating.
+
+    ``parse`` turns a reply into the value (None: not about this setting); it
+    sees the answer to ``read`` and also replies nobody asked for, since some
+    toys report a change on their own. Without ``options`` the value is on/off
+    (a switch); with them it is one of the named options (a select).
+    """
 
     read: Request
-    parse: Callable[[str], bool | None]
-    command: Callable[[bool], bytes]
+    parse: Callable[[str], Any]
+    command: Callable[[Any], bytes]
+    options: tuple[str, ...] = ()
+    #: switched off by "Stop all" (heating) and never left on by a panic
+    off_on_stop: bool = False
 
 
 class ButtplugProtocol:
@@ -98,8 +107,8 @@ class ButtplugProtocol:
         """Power-off command, or None when unsupported."""
         return None
 
-    def lights(self) -> dict[str, Light]:
-        """The toy's own lights that can be read and switched (key -> light)."""
+    def settings(self) -> dict[str, Setting]:
+        """What the toy keeps itself and can be read and changed (key -> setting)."""
         return {}
 
     def diagnostic_queries(self) -> tuple[bytes, ...]:

@@ -90,6 +90,12 @@
         "state": {
           "off": "mdi:circle-off-outline"
         }
+      },
+      "heating": {
+        "default": "mdi:heat-wave",
+        "state": {
+          "off": "mdi:thermometer-off"
+        }
       }
     },
     "text": {
@@ -100,6 +106,9 @@
     "select": {
       "pattern": {
         "default": "mdi:playlist-music"
+      },
+      "light_color": {
+        "default": "mdi:palette"
       }
     }
   },

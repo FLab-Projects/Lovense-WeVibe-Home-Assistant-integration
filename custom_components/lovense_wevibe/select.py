@@ -1,14 +1,17 @@
-"""Select entity: pick a pattern from the library (starts playing it)."""
+"""Selects: the pattern (choosing one plays it) and settings the toy keeps
+itself with a few named values (the Gemini's light colour)."""
 
 from __future__ import annotations
 
 from homeassistant.components.select import SelectEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .const import DOMAIN
 from .entity import ToyEntity, not_connected_error
+from .protocols import ButtplugProtocolError
 from .runtime import ToyConfigEntry, ToyRuntime
 from .toy import ToyNotConnectedError
 
@@ -50,10 +53,43 @@ class PatternSelect(ToyEntity, SelectEntity):
             raise not_connected_error(err) from err
 
 
+class ToySettingSelect(ToyEntity, SelectEntity):
+    """A setting the toy keeps itself with named values; unavailable until read."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, runtime: ToyRuntime, key: str, options: tuple[str, ...]) -> None:
+        super().__init__(runtime, key)
+        self._key = key
+        self._attr_translation_key = key
+        self._attr_options = list(options)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._key in self.toy.settings
+
+    @property
+    def current_option(self) -> str | None:
+        return self.toy.settings.get(self._key)
+
+    async def async_select_option(self, option: str) -> None:
+        try:
+            await self.toy.async_set_setting(self._key, option)
+        except (ToyNotConnectedError, ButtplugProtocolError) as err:
+            raise not_connected_error(err) from err
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ToyConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    if entry.runtime_data.player.supported:
-        async_add_entities([PatternSelect(entry.runtime_data)])
+    runtime = entry.runtime_data
+    entities: list[SelectEntity] = [
+        ToySettingSelect(runtime, key, setting.options)
+        for key, setting in runtime.toy.protocol.settings().items()
+        if setting.options
+    ]
+    if runtime.player.supported:
+        entities.append(PatternSelect(runtime))
+    async_add_entities(entities)

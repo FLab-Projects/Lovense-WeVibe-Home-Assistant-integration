@@ -119,6 +119,8 @@ class ToyProfile:
     battery: int = 85
     battery_first: list[int] = field(default_factory=list)  # readings before `battery`
     light: bool | None = True  # the indicator LED; None: the toy does not answer
+    color: int | None = None  # Gemini's LED colour (1-3); None: not a colour toy
+    heat: tuple[int, int] | None = None  # Spinel's HeatS:<state>:<on>; None: no heater
     replies: bool = True
     fail_connect: Exception | None = None
     motion: bool = False  # streams accelerometer readings after StartMove:1;
@@ -175,7 +177,22 @@ class FakeClient:
             return f"Light:{int(self.profile.light)};".encode()
         if data in (b"Light:on;", b"Light:off;"):
             self.profile.light = data == b"Light:on;"
+        if data == b"GetColor;" and self.profile.color is not None:
+            return f"GetColor:{self.profile.color};".encode()
+        if data.startswith(b"SetColor:") and self.profile.color is not None:
+            self.profile.color = int(data[9:-1])
+        if self.profile.heat is not None:
+            if data == b"HeatS;":
+                return "HeatS:{}:{};".format(*self.profile.heat).encode()
+            if data in (b"Heat:1;", b"Heat:0;"):  # answered with the new state
+                self.profile.heat = (1, int(data == b"Heat:1;"))
+                return "HeatS:{}:{};".format(*self.profile.heat).encode()
         return b"OK;"
+
+    def push(self, packet: bytes) -> None:
+        """The toy sends something on its own."""
+        assert self._notify is not None
+        self._notify(None, bytearray(packet))
 
     async def disconnect(self) -> bool:
         self.drop()
@@ -314,6 +331,8 @@ EDGE = ToyProfile(name="LVS-Edge2", services=lovense_services, model_letter="P")
 NORA = ToyProfile(name="LVS-Nora", services=lovense_services, model_letter="A")
 MAX = ToyProfile(name="LVS-Max", services=lovense_services, model_letter="B")
 SOLACE_PRO = ToyProfile(name="LVS-SolacePro", services=lovense_services, model_letter="BA")
+GEMINI = ToyProfile(name="LVS-Gemini", services=lovense_services, model_letter="N", color=1)
+SPINEL = ToyProfile(name="LVS-Spinel", services=lovense_services, model_letter="WD", heat=(2, 0))
 BLOOM = ToyProfile(name="Bloom", services=wevibe_services)
 
 

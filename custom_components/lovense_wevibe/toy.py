@@ -113,8 +113,9 @@ class Toy:
         self.model_name = catalog.model_name(brand, model_key, adv_name)
         self.firmware: int | None = None
         self.battery: int | None = None
-        #: the toy's own lights as it last reported them (key -> on); empty until read
-        self.lights: dict[str, bool] = {}
+        #: what the toy keeps itself (lights, colour, heating) as it last reported
+        #: it (key -> value); a key is missing until the toy has answered
+        self.settings: dict[str, Any] = {}
 
         #: called after a successful identification: (model_key, firmware)
         self.on_identified: Callable[[str | None, int | None], None] | None = None
@@ -366,6 +367,7 @@ class Toy:
             self.async_notify()
             return
 
+        link.listener = self._async_on_unsolicited
         self._link = link
         self.connected = True
         self._failures = 0
@@ -516,7 +518,7 @@ class Toy:
         failures = 0
         zeros = 0
         next_battery = time.monotonic()
-        await self._async_read_lights(link)
+        await self._async_read_settings(link)
         while True:
             now = time.monotonic()
             reply: str | None
@@ -555,17 +557,29 @@ class Toy:
                 failures = 0
                 self._last_activity = time.monotonic()
 
-    async def _async_read_lights(self, link: ToyLink) -> None:
-        """Ask the toy how its lights are set (it keeps them across power cycles)."""
+    async def _async_read_settings(self, link: ToyLink) -> None:
+        """Ask the toy how it is set up (it keeps this across power cycles)."""
         changed = False
-        for key, light in self.protocol.lights().items():
-            reply = await self._async_safe_request(link, light.read)
-            state = None if reply is None else light.parse(reply)
-            if state is not None:
-                self.lights[key] = state
+        for key, setting in self.protocol.settings().items():
+            reply = await self._async_safe_request(link, setting.read)
+            value = None if reply is None else setting.parse(reply)
+            if value is not None:
+                self.settings[key] = value
                 changed = True
         if changed:
             self.async_notify()
+
+    @callback
+    def _async_on_unsolicited(self, reply: str) -> None:
+        """A reply nobody asked for: some toys report a setting change on their own."""
+        for key, setting in self.protocol.settings().items():
+            value = setting.parse(reply)
+            if value is not None:
+                if self.settings.get(key) != value:
+                    self.settings[key] = value
+                    self.async_notify()
+                return
+        _LOGGER.debug("%s: unsolicited reply ignored: %r", self.address, reply)
 
     async def async_diagnostic_replies(self) -> dict[str, str | None]:
         """Raw answers to the protocol's read-only questions (for diagnostics)."""
@@ -580,14 +594,16 @@ class Toy:
             )
         return replies
 
-    async def async_set_light(self, key: str, on: bool) -> None:
-        """Switch one of the toy's own lights on or off."""
-        light = self.protocol.lights().get(key)
-        if light is None:
-            raise ButtplugProtocolError(f"{self.model_name} has no {key} light")
+    async def async_set_setting(self, key: str, value: Any) -> None:
+        """Change something the toy keeps itself (a light, its colour, heating)."""
+        setting = self.protocol.settings().get(key)
+        if setting is None:
+            raise ButtplugProtocolError(f"{self.model_name} has no {key} setting")
+        if setting.options and value not in setting.options:
+            raise ButtplugProtocolError(f"{value!r} is not one of {setting.options}")
         link = self.require_link()
-        await link.async_write(light.command(on))
-        self.lights[key] = on
+        await link.async_write(setting.command(value))
+        self.settings[key] = value
         self.async_notify()
 
     async def _async_safe_request(
@@ -632,14 +648,14 @@ class Toy:
         """
         link = self.require_link()
         replies: list[str] = []
-        link.listener = replies.append
+        previous, link.listener = link.listener, replies.append
         try:
             await link.async_write(b"StartMove:1;")
             await asyncio.sleep(seconds)
             await link.async_write(b"StopMove:1;")
             await asyncio.sleep(0.3)
         finally:
-            link.listener = None
+            link.listener = previous
         motion = [reply for reply in replies if reply.startswith("G")]
         return {
             "model": self.model_name,
@@ -782,6 +798,11 @@ class Toy:
             try:
                 for command in self.protocol.stop_all():
                     await link.async_write(command)
+                # a panic leaves nothing warming up either
+                for key, setting in self.protocol.settings().items():
+                    if setting.off_on_stop and self.settings.get(key) is not False:
+                        await link.async_write(setting.command(False))
+                        self.settings[key] = False
             except BleakError as err:
                 _LOGGER.debug("%s: stop failed: %s", self.address, err)
         self.async_notify()

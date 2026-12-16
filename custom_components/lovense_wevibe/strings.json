@@ -192,6 +192,9 @@
       },
       "light_ring": {
         "name": "Light ring"
+      },
+      "heating": {
+        "name": "Heating"
       }
     },
     "text": {
@@ -202,6 +205,14 @@
     "select": {
       "pattern": {
         "name": "Pattern"
+      },
+      "light_color": {
+        "name": "Light colour",
+        "state": {
+          "red": "Red",
+          "green": "Green",
+          "blue": "Blue"
+        }
       }
     }
   },

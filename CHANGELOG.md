@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.22.0
+
+Learned from the Lovense app's own Bluetooth traffic.
+
+- **Spinel: heating** — a switch on the device page, in *Remote* and on the
+  card. The toy reports changes on its own (e.g. when the attachment is
+  swapped) and the switch follows. *Stop all* switches heating off too.
+- **Gemini: light colour** — red, green or blue, next to the indicator in
+  *Lights* and as a select on the device page.
+- Diagnostics ask a few more read-only questions (parts, heating, turbo,
+  colour).
+
 ## 0.21.0
 
 - **Faster reconnects**: a toy that is switched on again is picked up within

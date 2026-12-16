@@ -216,8 +216,9 @@ rotation, a Max vibration and air, a Lapis three motors. Four modes:
 it on and off, and *Off / Soft / Medium / Strong* for all at once. The orb
 breathes with the strongest channel — and it is made of jelly: drag it up
 or down to set every channel at once, tap it and it wobbles. Below,
-**Lights**: the toy's indicator (and the Domi's light ring), as in the
-Lovense app; the toy remembers it itself.
+**Lights**: the toy's indicator (the Domi's light ring, the Gemini's
+colour), as in the Lovense app; the toy remembers it itself. A Spinel also
+gets **Heating** — *Stop all* switches it off.
 
 **Patterns** — the player: what is playing with its curve and progress,
 previous / play-pause / next, shuffle and repeat; the ✕ clears it. Beside

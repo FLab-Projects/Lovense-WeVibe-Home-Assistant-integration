@@ -27,10 +27,12 @@ from custom_components.lovense_wevibe.toy import parse_motion
 
 from .conftest import (
     EDGE,
+    GEMINI,
     LOVENSE_ADDRESS,
     LUSH,
     MAX,
     NORA,
+    SPINEL,
     FakeRadio,
     setup_toy,
     toy_entry,
@@ -309,7 +311,7 @@ async def test_indicator_light(hass: HomeAssistant, radio: FakeRadio) -> None:
     entry = await setup_toy(hass, radio)
     client = radio.client(LOVENSE_ADDRESS)
     toy = entry.runtime_data.toy
-    await wait_for(lambda: toy.lights.get("indicator") is True)
+    await wait_for(lambda: toy.settings.get("light_indicator") is True)
     entity_id = "switch.lovense_lush_indicator_light"
     assert hass.states.get(entity_id).state == "on"
     await hass.services.async_call("switch", "turn_off", {"entity_id": entity_id}, blocking=True)
@@ -322,3 +324,55 @@ async def test_indicator_light_unanswered(hass: HomeAssistant, radio: FakeRadio)
     await setup_toy(hass, radio, replace(LUSH, light=None))
     await hass.async_block_till_done()
     assert hass.states.get("switch.lovense_lush_indicator_light").state == "unavailable"
+
+
+async def test_gemini_light_colour(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Gemini's LED colour: read at connect, chosen from red, green and blue."""
+    entry = await setup_toy(hass, radio, GEMINI, model_key="N", adv_name="LVS-Gemini")
+    client = radio.client(LOVENSE_ADDRESS)
+    toy = entry.runtime_data.toy
+    await wait_for(lambda: toy.settings.get("light_color") == "red")
+    await hass.async_block_till_done()
+    entity_id = "select.lovense_gemini_light_colour"
+    state = hass.states.get(entity_id)
+    assert state.state == "red"
+    assert state.attributes["options"] == ["red", "green", "blue"]
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": entity_id, "option": "green"}, blocking=True
+    )
+    assert client.writes[-1] == b"SetColor:2;"
+    assert hass.states.get(entity_id).state == "green"
+
+
+async def test_colour_only_where_the_toy_has_it(hass: HomeAssistant, radio: FakeRadio) -> None:
+    await setup_toy(hass, radio)
+    await hass.async_block_till_done()
+    assert not [s for s in hass.states.async_entity_ids("select") if "colour" in s]
+    assert not [s for s in hass.states.async_entity_ids("switch") if "heating" in s]
+
+
+async def test_spinel_heating(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Heating: read at connect, switched, reported by the toy, off on Stop all."""
+    entry = await setup_toy(hass, radio, SPINEL, model_key="WD", adv_name="LVS-Spinel")
+    client = radio.client(LOVENSE_ADDRESS)
+    toy = entry.runtime_data.toy
+    await wait_for(lambda: toy.settings.get("heating") is False)
+    await hass.async_block_till_done()
+    entity_id = "switch.lovense_spinel_heating"
+    assert hass.states.get(entity_id).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": entity_id}, blocking=True)
+    assert client.writes[-1] == b"Heat:1;"
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "on"
+    # the toy reports a change on its own (e.g. the attachment was swapped)
+    client.push(b"HeatS:2:0;")
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "off"
+    client.push(b"HeatS:1:1;")
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "on"
+    # a panic leaves nothing warming up
+    await toy.async_stop_all()
+    assert b"Heat:0;" in client.writes[-3:]
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "off"

@@ -24,12 +24,12 @@ Every toy is a device with these entities (only those its model has):
 | Platform | Entities |
 |---|---|
 | `number` | Vibration, Rotation, Air level, Oscillation (one per output), Position and Position move time (strokers), Pattern strength / speed / smoothness, Music delay, Start level; Vibration / Rotation / Air / Oscillation power — how strongly each motion plays patterns (toys with several kinds of outputs) |
-| `select` | Pattern — choosing one plays it |
+| `select` | Pattern — choosing one plays it; Light colour (Gemini: red, green, blue) |
 | `media_player` | Patterns — patterns and music: play/pause/stop, volume = overall power, next/previous, shuffle, repeat, media browser |
 | `button` | Stop, Power off (switches the toy off completely, like holding its button: it leaves Bluetooth and only its own button turns it back on), Save pattern |
 | `sensor` | Battery (keeps the last value while the toy is off) |
 | `binary_sensor` | Connected |
-| `switch` | Adapt patterns; «… in patterns» per output type (toys with several kinds of outputs); Indicator light (Lovense), Light ring (Domi) — the toy remembers these itself |
+| `switch` | Adapt patterns; «… in patterns» per output type (toys with several kinds of outputs); Indicator light (Lovense), Light ring (Domi) — the toy remembers these itself; Heating (Spinel; *Stop all* switches it off) |
 | `text` | Pattern sequence (e.g. `5,0,10,0`) |
 
 Output sliders always start at 0 and return to 0 when the toy disconnects.

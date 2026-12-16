@@ -1,5 +1,5 @@
-"""Switches: the toy's own lights, which outputs take part in patterns, and
-whether patterns adapt."""
+"""Switches: what the toy keeps itself (lights, heating), which outputs take
+part in patterns, and whether patterns adapt."""
 
 from __future__ import annotations
 
@@ -27,27 +27,27 @@ PATTERN_OUTPUT_KEYS = {
 }
 
 
-class ToyLightSwitch(ToyEntity, SwitchEntity):
-    """One of the toy's own lights (the indicator LED, the Domi's ring).
+class ToySettingSwitch(ToyEntity, SwitchEntity):
+    """An on/off setting the toy keeps itself: a light, heating.
 
-    The toy remembers it itself, so its state is read from the toy at every
-    connection; until the toy has answered, the switch is unavailable.
+    Its state is read from the toy at every connection (and the toy may report
+    a change on its own); until the toy has answered, it is unavailable.
     """
 
-    _attr_entity_category = EntityCategory.CONFIG
-
     def __init__(self, runtime: ToyRuntime, key: str) -> None:
-        super().__init__(runtime, f"light_{key}")
+        super().__init__(runtime, key)
         self._key = key
-        self._attr_translation_key = f"light_{key}"
+        self._attr_translation_key = key
+        if key.startswith("light_"):
+            self._attr_entity_category = EntityCategory.CONFIG
 
     @property
     def available(self) -> bool:
-        return super().available and self._key in self.toy.lights
+        return super().available and self._key in self.toy.settings
 
     @property
     def is_on(self) -> bool | None:
-        return self.toy.lights.get(self._key)
+        return self.toy.settings.get(self._key)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         await self._async_set(True)
@@ -57,7 +57,7 @@ class ToyLightSwitch(ToyEntity, SwitchEntity):
 
     async def _async_set(self, on: bool) -> None:
         try:
-            await self.toy.async_set_light(self._key, on)
+            await self.toy.async_set_setting(self._key, on)
         except (ToyNotConnectedError, ButtplugProtocolError) as err:
             raise not_connected_error(err) from err
 
@@ -128,7 +128,9 @@ async def async_setup_entry(
 ) -> None:
     runtime = entry.runtime_data
     entities: list[SwitchEntity] = [
-        ToyLightSwitch(runtime, key) for key in runtime.toy.protocol.lights()
+        ToySettingSwitch(runtime, key)
+        for key, setting in runtime.toy.protocol.settings().items()
+        if not setting.options
     ]
     if not runtime.player.supported:
         async_add_entities(entities)

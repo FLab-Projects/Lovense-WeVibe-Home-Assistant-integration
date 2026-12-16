@@ -81,6 +81,12 @@ export const CONTROL_STYLE = `
 .toy-lights { display: grid; gap: 12px; }
 .toy-lights .light-row { display: flex; flex-wrap: wrap; gap: 10px 28px; }
 .toy-lights .light { display: flex; align-items: center; gap: 12px; }
+.toy-heat .chan-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.lcolors { display: flex; gap: 8px; }
+.lcolor { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--card-background-color, #fff); background: var(--sw);
+  box-shadow: 0 0 0 1px var(--divider-color, rgba(0,0,0,.15)); cursor: pointer; padding: 0; transition: box-shadow .15s, transform .15s; }
+.lcolor[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--sw); transform: scale(1.08); }
+.lcolor:disabled { opacity: .45; cursor: default; }
 .tog:disabled { opacity: .45; }
 .chan-head .value { font-variant-numeric: tabular-nums; color: var(--secondary-text-color); min-width: 48px; text-align: right; }
 /* range sliders */
@@ -207,6 +213,9 @@ button svg, .row-btn svg { pointer-events: none; }
   .ctl .card.libcard { order: 3; }
 }
 `;
+
+/** the Gemini's LED colours, in the toy's order */
+const LIGHT_COLORS = { red: "#E5484D", green: "#30A46C", blue: "#3E63DD" };
 
 const fmt = (seconds) => {
   if (!Number.isFinite(seconds)) return "–:––";
@@ -489,20 +498,38 @@ export class ToyControl {
       </div>
       <div class="offline-note">${escapeHtml(t("connecting_hint"))}</div>
       <div class="ctl-grid">${cards}</div>
+      ${this.heatingHtml()}
       ${this.lightsHtml()}
     </div>`;
   }
 
-  /** The toy's own lights (indicator LED, Domi ring), as in the vendor's app. */
+  /** The toy's heater (Spinel); "Stop all" switches it off. */
+  heatingHtml() {
+    const id = this.ent("heating");
+    if (!id) return "";
+    const t = this.t;
+    return `<div class="card toy-lights toy-heat">
+      <div class="chan-head"><span class="title">${escapeHtml(t("heating"))}<small>${escapeHtml(t("heating_hint"))}</small></span>
+        <button class="tog" role="switch" data-switch="${escapeHtml(id)}" style="--c: #E8833A" aria-label="${escapeHtml(t("heating"))}"></button></div>
+    </div>`;
+  }
+
+  /** The toy's own lights (indicator LED, Domi ring, Gemini colour), as in the vendor's app. */
   lightsHtml() {
     const lights = ["indicator", "ring"].map((key) => [key, this.ent(`light_${key}`)]).filter(([, id]) => id);
-    if (!lights.length) return "";
+    const color = this.ent("light_color");
+    if (!lights.length && !color) return "";
     const t = this.t;
+    const swatches = color
+      ? `<div class="light"><span>${escapeHtml(t("light_color"))}</span><div class="lcolors">${Object.entries(LIGHT_COLORS)
+          .map(([option, css]) => `<button class="lcolor" data-pick="${escapeHtml(color)}" data-option="${option}" style="--sw: ${css}" aria-label="${escapeHtml(t(`color_${option}`))}" title="${escapeHtml(t(`color_${option}`))}"></button>`)
+          .join("")}</div></div>`
+      : "";
     return `<div class="card toy-lights">
       <div class="chan-head"><span class="title">${escapeHtml(t("lights"))}<small>${escapeHtml(t("lights_hint"))}</small></span></div>
       <div class="light-row">${lights
         .map(([key, id]) => `<div class="light"><span>${escapeHtml(t(`light_${key}`))}</span><button class="tog" role="switch" data-switch="${escapeHtml(id)}" style="--c: var(--accent-a, var(--primary-color))" aria-label="${escapeHtml(t(`light_${key}`))}"></button></div>`)
-        .join("")}</div>
+        .join("")}${swatches}</div>
     </div>`;
   }
 
@@ -1054,6 +1081,9 @@ export class ToyControl {
         const on = this.st(el.dataset.switch)?.state === "on";
         haptic(6);
         this.call("switch", on ? "turn_off" : "turn_on", { entity_id: el.dataset.switch });
+      } else if (el.dataset.pick) {
+        haptic(6);
+        this.call("select", "select_option", { entity_id: el.dataset.pick, option: el.dataset.option });
       } else if (el.dataset.quick) {
         const share = { off: 0, soft: 0.25, medium: 0.5, strong: 1 }[el.dataset.quick];
         haptic(share ? Math.round(6 + share * 14) : 6);
@@ -1202,6 +1232,11 @@ export class ToyControl {
       const state = this.st(button.dataset.switch)?.state;
       button.setAttribute("aria-checked", String(state === "on"));
       button.disabled = state !== "on" && state !== "off"; // e.g. a light the toy has not reported yet
+    });
+    root.querySelectorAll("[data-pick]").forEach((button) => {
+      const state = this.st(button.dataset.pick);
+      button.setAttribute("aria-pressed", String(state?.state === button.dataset.option));
+      button.disabled = !(state?.attributes?.options || []).includes(state?.state);
     });
     // the orb breathes with the strongest output
     const orb = root.querySelector(".orb");

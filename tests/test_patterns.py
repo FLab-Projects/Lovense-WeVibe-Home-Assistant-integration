@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 import json
 from unittest.mock import patch
@@ -28,7 +29,7 @@ from custom_components.lovense_wevibe.pattern_model import (
     simplify,
 )
 
-from .conftest import LOVENSE_ADDRESS, NORA, FakeRadio, setup_toy, wait_for
+from .conftest import GEMINI, LOVENSE_ADDRESS, NORA, FakeRadio, setup_toy, wait_for
 
 PLAYER = "media_player.lovense_lush_patterns"
 SELECT = "select.lovense_lush_pattern"
@@ -564,6 +565,7 @@ async def test_studio_api_for_regular_users(
             "tracks": ["vibrate"],
             "levels": {"vibrate": 20},
             "start_level": 0.0,
+            "programs": False,
             "power_scale": 1.0,
             "intensity": 100.0,
         }
@@ -779,7 +781,10 @@ async def test_sleep_timer_survives_manual_control(hass: HomeAssistant, radio: F
     await wait_for(lambda: b"Vibrate:7;" in client.writes)
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=5, seconds=1))
     await hass.async_block_till_done()
-    await wait_for(lambda: client.writes[-1] == b"Vibrate:0;")
+    # queries (battery, settings) may come in between: the last level counts
+    await wait_for(
+        lambda: [w for w in client.writes if w.startswith(b"Vibrate")][-1] == b"Vibrate:0;"
+    )
 
 
 async def test_studio_pin_lock(
@@ -946,3 +951,79 @@ async def test_rename_pattern(hass: HomeAssistant, radio: FakeRadio, hass_ws_cli
     assert not built_in["success"]
     got = await ask(type=f"{DOMAIN}/patterns/get", pattern_id=evening)
     assert got["result"]["pattern"]["name"] == "Morning (2)"
+
+
+# -- programs on the toy ------------------------------------------------------------------
+
+
+async def test_programs_on_the_toy(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """List, upload a library pattern, delete: as Lovense Remote does it."""
+    monkeypatch.setattr("custom_components.lovense_wevibe.toy.PROGRAM_CHUNK_INTERVAL", 0)
+    entry = await setup_toy(hass, radio, GEMINI, model_key="N", adv_name="LVS-Gemini")
+    toy = entry.runtime_data.toy
+    await wait_for(lambda: toy.programs == [0, 1, 2])
+    # learnt once, remembered by the entry for the next start
+    assert entry.data["programs"] is True
+    client = await hass_ws_client(hass)
+    device_id = _device_id(hass)
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/toys"})
+    assert (await client.receive_json())["result"]["toys"][0]["programs"] is True
+
+    await client.send_json_auto_id({"type": f"{DOMAIN}/programs/list", "device_id": device_id})
+    result = (await client.receive_json())["result"]
+    assert result["programs"][1] == {"index": 1, "digits": "346797643"}  # two replies
+    assert result["slots"] == 10
+
+    pattern = from_levels([6, 17, 18, 18, 18, 18, 18, 18, 15, 1], 100).to_dict()
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/programs/upload", "device_id": device_id, "pattern": pattern}
+    )
+    response = await client.receive_json()
+    assert response["result"]["digits"] == "2788888861"  # what the app stores
+    events = []
+    while not events or "slot" not in events[-1]:
+        events.append((await client.receive_json())["event"])
+    assert events[-1] == {"slot": 3}
+    assert events[0] == {"done": 1, "total": 2}
+    sent = radio.client(LOVENSE_ADDRESS).writes
+    assert b"Pl3:1/2:27888;" in sent
+    assert b"Pl3:2/2:88861;" in sent
+    assert radio.profiles[LOVENSE_ADDRESS].programs[3] == "2788888861"
+    assert toy.programs == [0, 1, 2, 3]
+
+    await client.send_json_auto_id(
+        {"type": f"{DOMAIN}/programs/delete", "device_id": device_id, "index": 0}
+    )
+    assert (await client.receive_json())["result"]["programs"] == [1, 2, 3]
+
+
+async def test_programs_full_and_unsupported(
+    hass: HomeAssistant, radio: FakeRadio, hass_ws_client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("custom_components.lovense_wevibe.toy.PROGRAM_CHUNK_INTERVAL", 0)
+    full = replace(GEMINI, programs={i: "9" for i in range(10)})
+    entry = await setup_toy(hass, radio, full, model_key="N", adv_name="LVS-Gemini")
+    await wait_for(lambda: entry.runtime_data.toy.programs is not None)
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id(
+        {
+            "type": f"{DOMAIN}/programs/upload",
+            "device_id": _device_id(hass),
+            "pattern": from_levels([20], 100).to_dict(),
+        }
+    )
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"] == {"error": "programs_full"}
+
+
+async def test_toy_without_programs(hass: HomeAssistant, radio: FakeRadio) -> None:
+    entry = await setup_toy(hass, radio)
+    toy = entry.runtime_data.toy
+    await wait_for(lambda: b"GetPatten;" in radio.client(LOVENSE_ADDRESS).writes)
+    await hass.async_block_till_done()
+    assert toy.programs is None
+    assert not toy.programs_supported
+    assert not entry.data.get("programs")

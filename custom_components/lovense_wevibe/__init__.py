@@ -18,6 +18,7 @@ from .const import (
     CONF_LOCAL_ONLY,
     CONF_MAX_LEVEL,
     CONF_MODEL_KEY,
+    CONF_PROGRAMS,
     CONF_REQUIRE_TOKEN,
     CONF_TOKEN,
     DEFAULT_MAX_LEVEL,
@@ -92,6 +93,14 @@ async def _async_setup_toy(hass: HomeAssistant, entry: ToyConfigEntry) -> bool:
     )
     player = PatternPlayer(hass, toy, get_library(hass))
     toy.on_identified = _identified_handler(hass, entry, toy)
+    toy.programs_supported = bool(entry.data.get(CONF_PROGRAMS))
+
+    @callback
+    def _programs(supported: bool) -> None:
+        # remembered so the studio knows before the toy connects; no reload needed
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_PROGRAMS: supported})
+
+    toy.on_programs = _programs
     entry.runtime_data = ToyRuntime(toy=toy, player=player)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

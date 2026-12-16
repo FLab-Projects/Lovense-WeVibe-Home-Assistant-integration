@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from ..protocols import ButtplugProtocol, ButtplugProtocolError, Request, Setting
+from ..protocols import ButtplugProtocol, ButtplugProtocolError, ProgramStore, Request, Setting
 
 # Matches BLE names like "LVS-EDGE36", "LVS-Lush3" (uppercase token + digits).
 _BLE_NAME_RE = re.compile(r"LVS-([A-Z]+)\d+")
@@ -92,6 +92,53 @@ def _color(reply: str) -> str | None:
         return None
     index = int(match.group(1)) - 1
     return COLORS[index] if 0 <= index < len(COLORS) else None
+
+
+#: programs on the toy (Gemini, read from Lovense Remote's traffic): GetPatten; ->
+#: P:0123 (the indexes); GetPatten:<n>; -> P<n>:<part>/<parts>:<digits>;
+#: Pl<slot>:<part>/<parts>:<5 digits>; uploads, the last part is answered OK;
+#: Remove:<n>; -> <free bytes>b
+_PROGRAM_LIST_RE = re.compile(r"^P:(\d*)$")
+_PROGRAM_PART_RE = re.compile(r"^P(\d):(\d+)/(\d+):(\d*)$")
+_PROGRAM_REMOVED_RE = re.compile(r"^\d+b$")
+PROGRAM_CHUNK = 5
+
+
+class LovensePrograms(ProgramStore):
+    def list_request(self) -> Request:
+        return Request(b"GetPatten;", _matches(_PROGRAM_LIST_RE))
+
+    def parse_list(self, reply: str) -> list[int] | None:
+        match = _PROGRAM_LIST_RE.match(reply.strip())
+        return None if match is None else sorted({int(digit) for digit in match.group(1)})
+
+    def read_request(self, index: int) -> Request:
+        return Request(
+            f"GetPatten:{index};".encode(), lambda reply: self.parse_part(index, reply) is not None
+        )
+
+    def parse_part(self, index: int, reply: str) -> tuple[int, int, str] | None:
+        match = _PROGRAM_PART_RE.match(reply.strip())
+        if match is None or int(match.group(1)) != index:
+            return None
+        return int(match.group(2)), int(match.group(3)), match.group(4)
+
+    def upload_commands(self, slot: int, digits: str) -> list[bytes]:
+        if not 0 <= slot < self.slots:
+            raise LovenseProtocolError(f"no program slot {slot}")
+        if not digits or not digits.isdigit():
+            raise LovenseProtocolError("a program is a string of digits 0-9")
+        chunks = [digits[i : i + PROGRAM_CHUNK] for i in range(0, len(digits), PROGRAM_CHUNK)]
+        return [
+            f"Pl{slot}:{part}/{len(chunks)}:{chunk};".encode()
+            for part, chunk in enumerate(chunks, start=1)
+        ]
+
+    def upload_done(self, reply: str) -> bool:
+        return reply.strip().startswith("OK")
+
+    def remove_request(self, index: int) -> Request:
+        return Request(f"Remove:{index};".encode(), _matches(_PROGRAM_REMOVED_RE))
 
 
 class LovenseProtocolError(ButtplugProtocolError):
@@ -328,6 +375,10 @@ class LovenseProtocol(ButtplugProtocol):
                 options=TURBO_TIMES,
             )
         return settings
+
+    def programs(self) -> ProgramStore | None:
+        # whether a model keeps programs shows when it answers GetPatten;
+        return LovensePrograms()
 
     def diagnostic_queries(self) -> tuple[bytes, ...]:
         # all read-only: identity, capabilities, programs stored on the toy,

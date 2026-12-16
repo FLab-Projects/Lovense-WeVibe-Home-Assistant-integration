@@ -494,6 +494,7 @@ class LovensePatternStudio extends HTMLElement {
     }
     this._renderToySelect();
     if (changed || !this._control.map) await this._control.setToy(this._toy());
+    else this._control.toy = this._toy(); // same toy, fresh facts (e.g. it keeps programs)
     this._renderStatus();
     this._renderView();
     this._renderChart(); // the toy's steps, volume or start level may have changed
@@ -823,6 +824,9 @@ class LovensePatternStudio extends HTMLElement {
     const entities = this._control.map?.entities || {};
     const connectedState = states[entities.connected]?.state;
     const connected = connectedState ? connectedState === "on" : toy.connected;
+    // a toy that has just connected may have told what it keeps (programs)
+    if (connected && this._connectedToy !== toy.device_id) setTimeout(() => this._loadToys(), 4000);
+    this._connectedToy = connected ? toy.device_id : null;
     const battery = Number(states[entities.battery]?.state);
     const hasBattery = Number.isFinite(battery);
     box.classList.toggle("on", connected);

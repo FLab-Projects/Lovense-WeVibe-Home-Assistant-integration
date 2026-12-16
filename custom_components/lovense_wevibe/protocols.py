@@ -46,6 +46,38 @@ class Setting:
     off_on_stop: bool = False
 
 
+class ProgramStore:
+    """Patterns stored on the toy itself, which its own button plays.
+
+    A program is a string of digits 0-9 (strength), one per PROGRAM_STEP_MS.
+    """
+
+    #: how many programs a toy keeps
+    slots = 10
+
+    def list_request(self) -> Request:
+        raise NotImplementedError
+
+    def parse_list(self, reply: str) -> list[int] | None:
+        raise NotImplementedError
+
+    def read_request(self, index: int) -> Request:
+        raise NotImplementedError
+
+    def parse_part(self, index: int, reply: str) -> tuple[int, int, str] | None:
+        """(part, parts, digits) of one piece of a program, or None."""
+        raise NotImplementedError
+
+    def upload_commands(self, slot: int, digits: str) -> list[bytes]:
+        raise NotImplementedError
+
+    def upload_done(self, reply: str) -> bool:
+        raise NotImplementedError
+
+    def remove_request(self, index: int) -> Request:
+        raise NotImplementedError
+
+
 class ButtplugProtocol:
     """Base class for vendor protocol implementations.
 
@@ -110,6 +142,10 @@ class ButtplugProtocol:
     def settings(self) -> dict[str, Setting]:
         """What the toy keeps itself and can be read and changed (key -> setting)."""
         return {}
+
+    def programs(self) -> ProgramStore | None:
+        """Patterns the toy can keep itself (None: not this brand)."""
+        return None
 
     def diagnostic_queries(self) -> tuple[bytes, ...]:
         """Read-only questions whose raw answers help support new models."""

@@ -115,6 +115,8 @@ class ToyLink:
         self._write_lock = asyncio.Lock()
         self._request_lock = asyncio.Lock()
         self._waiter: tuple[Callable[[str], bool], asyncio.Future[str]] | None = None
+        #: a request answered in several replies: (accepts, take)
+        self._collector: tuple[Callable[[str], bool], Callable[[str], None]] | None = None
         #: gets replies no request asked for (sensor streams); None ignores them
         self.listener: Callable[[str], None] | None = None
 
@@ -146,6 +148,10 @@ class ToyLink:
 
     def _deliver(self, reply: str) -> None:
         self._record("rx", reply)
+        collector = self._collector
+        if collector is not None and collector[0](reply):
+            collector[1](reply)
+            return
         waiter = self._waiter
         if waiter is not None and not waiter[1].done() and waiter[0](reply):
             waiter[1].set_result(reply)
@@ -173,6 +179,31 @@ class ToyLink:
                 return None
             finally:
                 self._waiter = None
+
+    async def async_request_all(
+        self, request: Request, complete: Callable[[list[str]], bool], timeout: float
+    ) -> list[str]:
+        """Write a command whose answer comes in several replies; collect them
+        until ``complete`` says so (or the timeout, returning what came)."""
+        async with self._request_lock:
+            replies: list[str] = []
+            done: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+            def take(reply: str) -> None:
+                replies.append(reply)
+                if not done.done() and complete(replies):
+                    done.set_result(None)
+
+            self._collector = (request.accepts, take)
+            try:
+                await self.async_write(request.command)
+                async with asyncio.timeout(timeout):
+                    await done
+            except TimeoutError:
+                pass
+            finally:
+                self._collector = None
+            return replies
 
     async def async_close(self) -> None:
         if self._flush_handle is not None:

@@ -20,14 +20,21 @@ from homeassistant.helpers import (
 import voluptuous as vol
 
 from . import pattern_codec
-from .const import CONF_ENTRY_TYPE, DOMAIN, ENTRY_TYPE_TOY
+from .const import (
+    CONF_ENTRY_TYPE,
+    DOMAIN,
+    ENTRY_TYPE_TOY,
+    PROGRAM_MAX_SECONDS,
+    PROGRAM_STEP_MS,
+)
 from .library import LibraryFullError, get_library
-from .pattern_model import Pattern, PatternError, valid_track_name
+from .pattern_model import Pattern, PatternError, to_program, valid_track_name
 from .permissions import require_control, require_library
+from .protocols import ButtplugProtocolError
 from .runtime import ToyRuntime, runtime_for_device
 from .services import EXPORT_FORMATS, async_fetch, export
 from .studio_lock import get_studio_lock, valid_pin
-from .toy import ToyNotConnectedError
+from .toy import ProgramsFullError, ToyNotConnectedError
 from .user_data import get_user_data
 
 MAX_PREVIEW_MINUTES = 0.5
@@ -63,6 +70,9 @@ def async_setup_websocket(hass: HomeAssistant) -> None:
         ws_together_play,
         ws_together_stop,
         ws_together_members,
+        ws_programs,
+        ws_program_upload,
+        ws_program_delete,
     ):
         websocket_api.async_register_command(hass, command)
 
@@ -305,6 +315,8 @@ def ws_toys(
                     for kind, _index, low, high in runtime.player.pattern_outputs()
                 },
                 "start_level": toy.start_level,
+                # keeps programs that its own button plays (see programs/*)
+                "programs": toy.programs_supported,
                 "power_scale": toy.power_scale,
                 "intensity": runtime.player.intensity,
             }
@@ -739,3 +751,132 @@ async def ws_together_members(
         if newcomers:
             leader.async_join(newcomers)
     connection.send_result(msg["id"])
+
+
+# -- programs stored on the toy ------------------------------------------------------
+
+
+def _toy_error(connection: websocket_api.ActiveConnection, msg_id: int, err: Exception) -> None:
+    if isinstance(err, ToyNotConnectedError):
+        connection.send_error(msg_id, "not_connected", "the toy is not connected")
+    elif isinstance(err, ProgramsFullError):
+        connection.send_error(msg_id, "programs_full", "every program slot on the toy is taken")
+    else:
+        connection.send_error(msg_id, "toy_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/programs/list", vol.Required("device_id"): str}
+)
+@websocket_api.async_response
+async def ws_programs(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The programs on a toy, each as digits 0-9, one per ``step_ms``."""
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
+        return
+    try:
+        programs = await runtime.toy.async_programs()
+    except (ToyNotConnectedError, ButtplugProtocolError) as err:
+        _toy_error(connection, msg["id"], err)
+        return
+    store = runtime.toy.protocol.programs()
+    connection.send_result(
+        msg["id"],
+        {
+            "programs": programs,
+            "slots": store.slots if store else 0,
+            "step_ms": PROGRAM_STEP_MS,
+            "max_seconds": PROGRAM_MAX_SECONDS,
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/programs/upload",
+        vol.Required("device_id"): str,
+        vol.Exclusive("pattern_id", "source"): str,
+        vol.Exclusive("pattern", "source"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_program_upload(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Write a pattern to the toy as a program (a subscription).
+
+    Answers at once, then sends ``{"done", "total"}`` events while the pieces
+    go out and a last ``{"slot"}`` (or ``{"error"}``) event. The upload takes
+    about as long as the program plays.
+    """
+    require_control(hass, connection.user, [msg["device_id"]])
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
+        return
+    try:
+        if "pattern_id" in msg:
+            library = get_library(hass)
+            item = library.get(msg["pattern_id"])
+            if item is None:
+                connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such pattern")
+                return
+            pattern = await library.async_prepare(item)
+        else:
+            pattern = Pattern.from_dict(msg.get("pattern") or {})
+    except PatternError as err:
+        _pattern_error(connection, msg["id"], err)
+        return
+    digits = to_program(pattern, PROGRAM_STEP_MS, PROGRAM_MAX_SECONDS * 1000)
+    msg_id = msg["id"]
+    connection.send_result(msg_id, {"digits": digits})
+
+    def progress(done: int, total: int) -> None:
+        connection.send_message(websocket_api.event_message(msg_id, {"done": done, "total": total}))
+
+    async def upload() -> None:
+        try:
+            slot = await runtime.toy.async_program_upload(digits, progress)
+        except (ToyNotConnectedError, ProgramsFullError, ButtplugProtocolError) as err:
+            code = (
+                "not_connected"
+                if isinstance(err, ToyNotConnectedError)
+                else "programs_full"
+                if isinstance(err, ProgramsFullError)
+                else "toy_error"
+            )
+            connection.send_message(websocket_api.event_message(msg_id, {"error": code}))
+            return
+        connection.send_message(websocket_api.event_message(msg_id, {"slot": slot}))
+
+    # leaving the page does not cut a program in half on the toy: the upload
+    # finishes, it only stops reporting
+    connection.subscriptions[msg_id] = lambda: None
+    hass.async_create_task(upload(), f"{DOMAIN} program upload")
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/programs/delete",
+        vol.Required("device_id"): str,
+        vol.Required("index"): vol.All(int, vol.Range(min=0, max=9)),
+    }
+)
+@websocket_api.async_response
+async def ws_program_delete(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    require_control(hass, connection.user, [msg["device_id"]])
+    runtime = runtime_for_device(hass, msg["device_id"])
+    if runtime is None:
+        connection.send_error(msg["id"], websocket_api.ERR_NOT_FOUND, "no such toy")
+        return
+    try:
+        await runtime.toy.async_program_remove(msg["index"])
+    except (ToyNotConnectedError, ButtplugProtocolError) as err:
+        _toy_error(connection, msg["id"], err)
+        return
+    connection.send_result(msg["id"], {"programs": runtime.toy.programs or []})

@@ -1,37 +1,37 @@
 # Changelog
 
-## 0.23.0
-
-- **Spinel: turbo** — a switch next to heating, with its duration (15, 30,
-  45 or 60 s). The toy ends the burst by itself and the switch follows;
-  *Stop all* ends it too. Turbo needs the straight attachment.
-- Replies that a toy sends without the closing `;` (the Spinel's turbo
-  state) no longer get stuck or swallow the next reply.
-
-## 0.22.0
-
-Learned from the Lovense app's own Bluetooth traffic.
-
-- **Spinel: heating** — a switch on the device page, in *Remote* and on the
-  card. The toy reports changes on its own (e.g. when the attachment is
-  swapped) and the switch follows. *Stop all* switches heating off too.
-- **Gemini: light colour** — red, green or blue, next to the indicator in
-  *Lights* and as a select on the device page.
-- Diagnostics ask a few more read-only questions (parts, heating, turbo,
-  colour).
-
 ## 0.21.0
 
-- **Faster reconnects**: a toy that is switched on again is picked up within
-  a couple of seconds — no more waiting up to a minute or reloading the
+New toys, learnt from the Lovense app's own Bluetooth traffic, and faster
+reconnects.
+
+- **Programs on the toy** (Gemini, Edge and other Lovense toys that keep
+  patterns): a new **On the toy** tab in Pattern Studio and on the card
+  lists what the toy's own button plays, with thumbnails read from the toy;
+  keep a copy in *Mine* or remove one. **Write to the toy** in any
+  pattern's ⋯ menu stores it as a program — one channel (the strongest
+  vibration), 10 strength steps, 10 a second, up to a minute — with a
+  progress bar; hiding it does not stop the upload. The integration finds
+  out by itself whether a toy keeps programs.
+- **Spinel: heating and turbo** — switches on the device page, in *Remote*
+  and on the card, plus the turbo's duration (15–60 s). The toy reports
+  changes on its own (a swapped attachment, a burst that ended) and the
+  switches follow. *Stop all* switches both off.
+- **Gemini: light colour** — red, green or blue, next to the indicator in
+  *Lights* and as a select on the device page.
+- **Faster reconnects**: a toy switched on again is picked up within a
+  couple of seconds — no more waiting up to a minute or reloading the
   device. Home Assistant only reports advertisements that changed, so a toy
-  coming back with the same advertisement used to be noticed only by a slow
-  retry timer. Now the integration watches when the toy was last heard and
-  connects as soon as it advertises again; while it is off, it makes no
-  attempts at all, so proxies are not kept busy.
+  coming back with the same one used to be noticed only by a slow retry
+  timer. Now the integration watches when the toy was last heard; while it
+  is off, it makes no attempts at all, so proxies are not kept busy.
+- Replies that a toy sends without the closing `;` (the Spinel's turbo
+  state) no longer get stuck or swallow the next reply.
 - **Diagnostics** hold the toy's raw answers to a few read-only questions
-  (model, capabilities, programs stored on the toy, lights), to help
-  support new models and features.
+  (model, capabilities, parts, programs, lights, heating, turbo), to help
+  support new models.
+- **Supported devices** list an *Extras* column (light ring and colour,
+  heating, turbo, programs); Gemini and Spinel are confirmed.
 
 ## 0.20.0
 

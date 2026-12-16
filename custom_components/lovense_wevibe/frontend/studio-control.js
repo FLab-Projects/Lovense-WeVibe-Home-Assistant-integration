@@ -34,6 +34,8 @@ const ICONS = {
   back: "M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z",
   playlist: "M15,6H3V8H15V6M15,10H3V12H15V10M3,16H11V14H3V16M17,6V14.18C16.69,14.07 16.35,14 16,14A3,3 0 0,0 13,17A3,3 0 0,0 16,20A3,3 0 0,0 19,17V8H22V6H17Z",
   delete: "M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z",
+  chip: "M6,4H18V5H21V7H18V9H21V11H18V13H21V15H18V17H21V19H18V20H6V19H3V17H6V15H3V13H6V11H3V9H6V7H3V5H6V4M11,15V18H12V15H11M13,15V18H14V15H13M15,15V18H16V15H15Z",
+  upload: "M9,16V10H5L12,3L19,10H15V16H9M5,20V18H19V20H5Z",
   rename: "M14.06,9L15,9.94L5.92,19H5V18.08L14.06,9M17.66,3C17.41,3 17.15,3.1 16.96,3.29L15.13,5.12L18.88,8.87L20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18.17,3.09 17.92,3 17.66,3M14.06,6.19L3,17.25V21H6.75L17.81,9.94L14.06,6.19Z",
 };
 
@@ -154,6 +156,14 @@ export const CONTROL_STYLE = `
 .lib-tabs button { flex: 1; height: 34px; border: none; border-radius: 999px; background: transparent; color: var(--secondary-text-color); display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background-color .25s, color .25s, transform .3s var(--spring); }
 .lib-tabs button.on { background: var(--card-background-color); color: var(--primary-text-color); box-shadow: 0 1px 4px rgba(0, 0, 0, .15); font-weight: 500; }
 .lib-tabs .count { font-size: 11px; color: var(--secondary-text-color); }
+.lib-tabs { container-type: inline-size; }
+.lib-tabs.four button { min-width: 0; }
+.lib-tabs .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* four tabs in a narrow column: the others shrink to their icons */
+@container (max-width: 460px) { .lib-tabs.four button:not(.on) .lbl { display: none; } .lib-tabs.four button.on { flex: 0 0 auto; padding: 0 14px; } }
+.prog-row { cursor: default; }
+.upload .bar { height: 8px; border-radius: 999px; background: var(--secondary-background-color); overflow: hidden; margin: 8px 0 10px; }
+.upload .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent-a, var(--primary-color)), var(--accent-b, var(--accent-a))); transition: width .4s var(--ease, ease); }
 .lib-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 0 0 10px; }
 .lib-tools .search { flex: 1; min-width: 140px; margin: 0; }
 .lib-tools .grow { flex: 1; }
@@ -220,6 +230,32 @@ button svg, .row-btn svg { pointer-events: none; }
 
 /** the Gemini's LED colours, in the toy's order */
 const LIGHT_COLORS = { red: "#E5484D", green: "#30A46C", blue: "#3E63DD" };
+
+/** A program (digits 0-9) as a thumbnail line in the preview alphabet. */
+const PREVIEW_ALPHABET = "0123456789abcdefghijklmnopqrstuv";
+export function programPreview(digits, points = 48) {
+  if (!digits) return "0".repeat(points);
+  let out = "";
+  for (let i = 0; i < points; i++) {
+    const from = Math.floor((i * digits.length) / points);
+    const to = Math.max(from + 1, Math.floor(((i + 1) * digits.length) / points));
+    let peak = 0;
+    for (let j = from; j < to && j < digits.length; j++) peak = Math.max(peak, Number(digits[j]) || 0);
+    out += PREVIEW_ALPHABET[Math.round((peak / 9) * 31)];
+  }
+  return out;
+}
+
+/** A program as a library pattern: one vibration track, a step per digit. */
+export function programPattern(digits, name, stepMs = 100) {
+  const frames = [];
+  for (let i = 0; i < digits.length; i++) {
+    if (i && digits[i] === digits[i - 1]) continue;
+    frames.push([i * stepMs, Number(digits[i]) / 9, "step"]);
+  }
+  frames.push([digits.length * stepMs, Number(digits[digits.length - 1] || 0) / 9, "step"]);
+  return { format: "lovense_wevibe.pattern", version: 2, name: name.slice(0, 60), loop: true, tracks: { vibrate: frames } };
+}
 
 const fmt = (seconds) => {
   if (!Number.isFinite(seconds)) return "–:––";
@@ -358,6 +394,8 @@ export class ToyControl {
     this.openPlaylist = null;
     this.user = { favorites: [], playlists: [] };
     this.art = { id: undefined, pattern: null };
+    // programs kept by the toy itself (its button plays them): list loads on demand
+    this.programs = { device: null, list: null, loading: false, error: null };
     this.head = null;
     this.raf = null;
   }
@@ -367,6 +405,8 @@ export class ToyControl {
   async setToy(toy) {
     this.toy = toy;
     this.map = null;
+    this.programs = { device: null, list: null, loading: false, error: null };
+    if (this.tab === "toy" && !toy?.programs) this.tab = "all";
     this.art = { id: undefined, pattern: null }; // another toy, another player
     if (!toy) return;
     try {
@@ -631,14 +671,20 @@ export class ToyControl {
     if (!list) return;
     const t = this.t;
     const playing = this.st(this.ent("pattern_player"));
-    this.libraryKey = `${playing?.attributes?.media_content_id}|${playing?.state}`;
+    this.libraryKey = `${playing?.attributes?.media_content_id}|${playing?.state}|${this.tab === "toy" && this.connected}`;
     const favorites = this.user.favorites.map((id) => this.item(id)).filter(Boolean);
-    root.querySelector(".lib-tabs").innerHTML = [
-      ["favorites", `${icon("heart", 16)}${escapeHtml(t("favorites"))}${favorites.length ? ` <span class="count">${favorites.length}</span>` : ""}`],
-      ["playlists", `${icon("playlist", 16)}${escapeHtml(t("playlists"))}`],
-      ["all", `${icon("grid", 16)}${escapeHtml(t("all_patterns"))}`],
+    const tabs = root.querySelector(".lib-tabs");
+    tabs.classList.toggle("four", !!this.toy?.programs);
+    tabs.innerHTML = [
+      ["favorites", "heart", t("favorites"), favorites.length ? ` <span class="count">${favorites.length}</span>` : ""],
+      ["playlists", "playlist", t("playlists"), ""],
+      ["all", "grid", t("all_patterns"), ""],
+      ...(this.toy?.programs ? [["toy", "chip", t("on_toy"), ""]] : []),
     ]
-      .map(([tab, html]) => `<button role="tab" data-tab="${tab}" class="${this.tab === tab ? "on" : ""}" aria-selected="${this.tab === tab}">${html}</button>`)
+      .map(
+        ([tab, glyph, label, extra]) =>
+          `<button role="tab" data-tab="${tab}" class="${this.tab === tab ? "on" : ""}" aria-selected="${this.tab === tab}" title="${escapeHtml(label)}">${icon(glyph, 16)}<span class="lbl">${escapeHtml(label)}</span>${extra}</button>`
+      )
       .join("");
     const tools = root.querySelector(".lib-tools");
     if (this.tab === "favorites") {
@@ -675,6 +721,8 @@ export class ToyControl {
               .join("")
           : `<div class="lib-empty"><div class="big-icon">${icon("playlist", 36)}</div>${escapeHtml(t("playlists_empty"))}<div style="margin-top:12px"><button class="small" data-new-playlist>+ ${escapeHtml(t("playlist_new"))}</button></div></div>`;
       }
+    } else if (this.tab === "toy") {
+      this.renderPrograms(tools, list);
     } else {
       if (!tools.querySelector(".lib-search")) {
         const chips = ["all", "user", "generated", "pack"]
@@ -691,6 +739,164 @@ export class ToyControl {
         list.innerHTML = `<div class="lib-empty"><div class="big-icon">${icon("edit", 34)}</div>${escapeHtml(t("mine_empty"))}<div style="margin-top:12px"><button class="small" data-go-create>${escapeHtml(t("mine_create"))}</button></div></div>`;
       } else list.innerHTML = `<div class="lib-empty"><div class="big-icon">${icon("grid", 34)}</div>${escapeHtml(t("nothing_found"))}</div>`;
     }
+  }
+
+  // -- programs kept by the toy -------------------------------------------------------
+
+  /** The "On the toy" tab: what the toy's own button plays. */
+  renderPrograms(tools, list) {
+    const t = this.t;
+    const state = this.programs;
+    const id = this.toy?.device_id;
+    tools.innerHTML = `<span class="sub grow">${escapeHtml(t("on_toy_hint"))}</span>`;
+    if (!this.connected) {
+      list.innerHTML = `<div class="lib-empty"><div class="big-icon">${icon("chip", 34)}</div>${escapeHtml(t("on_toy_offline"))}</div>`;
+      return;
+    }
+    if (state.device !== id) {
+      this.loadPrograms();
+      list.innerHTML = `<div class="lib-empty"><div class="big-icon">${icon("chip", 34)}</div>${escapeHtml(t("on_toy_loading"))}</div>`;
+      return;
+    }
+    if (state.error) {
+      list.innerHTML = `<div class="lib-empty"><div class="big-icon">${icon("chip", 34)}</div>${escapeHtml(state.error)}<div style="margin-top:12px"><button class="small" data-programs-reload>${escapeHtml(t("retry"))}</button></div></div>`;
+      return;
+    }
+    if (!state.list) return;
+    list.innerHTML = state.list.length
+      ? state.list
+          .map(
+            (program) => `<div class="lib-row prog-row" style="--row-color:var(--accent-a)">
+              ${previewSvg({ vibrate: programPreview(program.digits) }, { width: 56, height: 26, colors: trackColor })}
+              <span class="name">${escapeHtml(t("program_n", { n: program.index + 1 }))}</span>
+              <span class="len">${fmt(program.digits.length * (state.step_ms || 100) / 1000)}</span>
+              <button class="row-btn" data-program="${program.index}" title="${escapeHtml(t("more"))}" aria-label="${escapeHtml(t("more"))}">${icon("more", 20)}</button>
+            </div>`
+          )
+          .join("")
+      : `<div class="lib-empty"><div class="big-icon">${icon("chip", 34)}</div>${escapeHtml(t("on_toy_empty"))}</div>`;
+  }
+
+  async loadPrograms() {
+    const id = this.toy?.device_id;
+    if (!id || this.programs.loading) return;
+    this.programs = { ...this.programs, loading: true };
+    let next;
+    try {
+      const result = await this.ws("programs/list", { device_id: id });
+      next = { device: id, list: result.programs, step_ms: result.step_ms, slots: result.slots, loading: false, error: null };
+    } catch (err) {
+      next = { device: id, list: null, loading: false, error: err?.message || String(err) };
+    }
+    if (this.toy?.device_id !== id) return; // another toy by now
+    this.programs = next;
+    if (this.tab === "toy") this.renderLibrary();
+  }
+
+  /** A program's actions: keep a copy in "Mine", or remove it from the toy. */
+  async programMenu(index) {
+    const t = this.t;
+    const program = this.programs.list?.find((p) => p.index === index);
+    if (!program) return;
+    const name = t("program_n", { n: index + 1 });
+    const { action } = await openDialog(this.dialogRoot(), {
+      title: name,
+      content: `<div class="add-list">
+        <button data-choose="copy">${icon("copy", 20)}<span>${escapeHtml(t("program_copy"))}</span></button>
+        <button data-choose="delete" style="color:var(--error-color, #db4437)">${icon("delete", 20)}<span>${escapeHtml(t("program_delete"))}</span></button>
+      </div>`,
+      actions: [{ id: "cancel", label: t("cancel") }],
+      onOpen: (dialog, close) => {
+        dialog.querySelector(".add-list").addEventListener("click", (event) => {
+          const button = event.target.closest("[data-choose]");
+          if (button) close(button.dataset.choose);
+        });
+      },
+    });
+    if (action === "copy") {
+      try {
+        await this.ws("patterns/save", { pattern: programPattern(program.digits, `${this.toy.name} · ${name}`, this.programs.step_ms || 100) });
+        this.toast(t("copy_saved"));
+        this.onLibraryChanged?.();
+      } catch (err) {
+        this.fail(err);
+      }
+    } else if (action === "delete") {
+      const ok = await confirmDialog(this.dialogRoot(), {
+        title: t("program_delete_title", { name }),
+        text: t("program_delete_text"),
+        confirm: t("delete"),
+        cancel: t("cancel"),
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await this.ws("programs/delete", { device_id: this.toy.device_id, index });
+        haptic([6, 30, 6]);
+      } catch (err) {
+        this.fail(err);
+      }
+      this.programs = { ...this.programs, device: null };
+      this.renderLibrary();
+    }
+  }
+
+  /** Write a library pattern to the toy, with the upload's progress. */
+  async uploadToToy(id) {
+    const t = this.t;
+    const item = this.item(id);
+    const toy = this.toy;
+    if (!item || !toy) return;
+    const ok = await confirmDialog(this.dialogRoot(), {
+      title: t("to_toy_title", { name: item.name }),
+      text: t("to_toy_text", { toy: toy.name }),
+      confirm: t("to_toy"),
+      cancel: t("cancel"),
+    });
+    if (!ok) return;
+    let unsubscribe = null;
+    let finish;
+    const finished = new Promise((resolve) => (finish = resolve));
+    const dialog = openDialog(this.dialogRoot(), {
+      title: t("to_toy_progress", { name: item.name }),
+      content: `<div class="upload"><div class="bar"><i></i></div><div class="sub" data-upload-text>${escapeHtml(t("to_toy_starting"))}</div></div>`,
+      actions: [{ id: "cancel", label: t("to_toy_hide") }],
+      onOpen: (element, close) => finished.then((result) => result === "done" && close("done")),
+    });
+    const root = this.dialogRoot();
+    const paint = (share, text) => {
+      const bar = root.querySelector(".upload .bar i");
+      if (bar) bar.style.width = `${Math.round(share * 100)}%`;
+      const label = root.querySelector("[data-upload-text]");
+      if (label && text) label.textContent = text;
+    };
+    try {
+      unsubscribe = await this.hass().connection.subscribeMessage(
+        (event) => {
+          if (event.total) {
+            const left = Math.ceil(((event.total - event.done) * 500) / 1000);
+            paint(event.done / event.total, t("to_toy_left", { seconds: left }));
+          } else if (event.slot !== undefined) {
+            paint(1);
+            haptic([6, 40, 10]);
+            this.toast(t("to_toy_done", { n: event.slot + 1, toy: toy.name }));
+            this.programs = { ...this.programs, device: null };
+            if (this.tab === "toy") this.renderLibrary();
+            unsubscribe?.();
+            finish("done");
+          } else if (event.error) {
+            paint(0, t(`to_toy_${event.error}`));
+            unsubscribe?.();
+            finish("error");
+          }
+        },
+        { type: `${DOMAIN}/programs/upload`, device_id: toy.device_id, pattern_id: id }
+      );
+    } catch (err) {
+      paint(0, err?.message || String(err));
+      finish("error");
+    }
+    await dialog;
   }
 
   async setFavorite(id, favorite) {
@@ -813,6 +1019,7 @@ export class ToyControl {
     const actions = [
       ["add", "playlist_add", t("playlist_add")],
       ["edit", "open", t("open_in_editor")],
+      ...(this.toy?.programs ? [["to_toy", "upload", t("to_toy")]] : []),
       ...(item.editable
         ? [
             ["rename", "rename", t("rename")],
@@ -835,6 +1042,7 @@ export class ToyControl {
     });
     if (action === "add") await this.addToPlaylist(id);
     else if (action === "edit") this.onEdit?.(id);
+    else if (action === "to_toy") await this.uploadToToy(id);
     else if (action === "rename") await this.renamePattern(id);
     else if (action === "copy") await this.copyPattern(id);
     else if (action === "delete") await this.deletePattern(id);
@@ -918,6 +1126,12 @@ export class ToyControl {
     } else if (el.dataset.more) {
       event.stopPropagation();
       await this.moreMenu(el.dataset.more);
+    } else if (el.dataset.program !== undefined) {
+      event.stopPropagation();
+      await this.programMenu(Number(el.dataset.program));
+    } else if (el.dataset.programsReload !== undefined) {
+      this.programs = { ...this.programs, device: null, error: null };
+      this.renderLibrary();
     } else if (el.dataset.unlist) {
       event.stopPropagation();
       const playlist = this.user.playlists.find((p) => p.id === this.openPlaylist);
@@ -1293,7 +1507,7 @@ export class ToyControl {
         this.paintSlider(volume);
       }
       if (id !== this.art.id) this.loadArt(id);
-      const key = `${id}|${player.state}`;
+      const key = `${id}|${player.state}|${this.tab === "toy" && this.connected}`;
       if (key !== this.libraryKey) this.renderLibrary();
     }
   }

@@ -223,16 +223,23 @@ switches both off.
 
 **Patterns** — the player: what is playing with its curve and progress,
 previous / play-pause / next, shuffle and repeat; the ✕ clears it. Beside
-it, the library in three tabs:
+it, the library in tabs:
 
 - **Favourites** — every pattern with a ♥, yours alone (each Home Assistant
   user has their own). *Play all* plays them in turn.
 - **Playlists** — your own lists: make one, add patterns with the list-plus
   button on any row, play it; next / previous follow the playlist.
 - **All** — the whole library with thumbnails, search and folders.
+- **On the toy** — for toys that keep patterns themselves (Gemini, Edge…):
+  the programs its own button plays, even with no Home Assistant around.
+  Keep a copy in *Mine* or remove one from the toy.
 
-The ⋯ on any pattern: add to a playlist, open in the editor, and for your
-own patterns rename or delete.
+The ⋯ on any pattern: add to a playlist, open in the editor, **write to the
+toy** (when it keeps programs), and for your own patterns rename or delete.
+Any pattern can go to the toy; it keeps one channel (the strongest
+vibration) with 10 strength steps, 10 a second, up to a minute. Writing
+takes about as long as the pattern plays — the window can be hidden, it
+carries on.
 
 Below: **Pattern strength** (how strongly patterns play), **Speed**,
 **Smoothness** and **Overall power** (a ceiling for everything — patterns,

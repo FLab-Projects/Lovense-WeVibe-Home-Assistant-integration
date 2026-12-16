@@ -285,3 +285,22 @@ def from_levels(
     # hold the last value for one step so every level lasts step_ms
     frames.append(Keyframe(len(values) * step_ms, values[-1], "step"))
     return Pattern(name=name, tracks={"vibrate": frames})
+
+
+def to_program(pattern: Pattern, step_ms: int, max_ms: int) -> str:
+    """A pattern as a toy program: one strength digit (0-9) per ``step_ms``.
+
+    A program has one channel: the strongest vibration at each moment (or of
+    any track when the pattern has no vibration). Longer patterns are cut at
+    ``max_ms``; the toy plays a program in a loop.
+    """
+    vibration = [track for track in pattern.tracks if track_kind(track) == "vibrate"]
+    tracks = vibration or list(pattern.tracks)
+    steps = max(1, min(pattern.duration_ms, max_ms) // step_ms)
+    digits = []
+    for step in range(steps):
+        value = max(abs(pattern.value_at(track, step * step_ms) or 0.0) for track in tracks)
+        level = round(min(1.0, value) * 20)
+        # as Lovense Remote stores 0-20: anything above 0 stays audible
+        digits.append("0" if level == 0 else str(max(1, level * 9 // 20)))
+    return "".join(digits)

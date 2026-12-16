@@ -327,8 +327,9 @@ logbook:
   - **administrators** — everything, including the PIN, importing from a
     link (`import_pattern` with a `url`) and the toys' configuration;
   - **regular users** — drive the toys (Remote, patterns, Together,
-    recording, the integration's actions) and keep the shared library
-    (save, rename, delete, import a file or a code);
+    recording, the integration's actions, writing and removing programs on
+    the toy) and keep the shared library (save, rename, delete, import a
+    file or a code);
   - **read-only users** — look, and stop: they cannot drive a toy or change
     the library, but *Stop all* and every stop always work.
 

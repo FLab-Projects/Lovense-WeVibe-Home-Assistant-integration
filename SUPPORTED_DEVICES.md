@@ -5,6 +5,12 @@ automatically: by its Bluetooth advertisement and — for Lovense — by the
 model code the toy reports when it connects.
 ✅ marks models confirmed on real hardware with this integration.
 
+Every Lovense toy also gets its **indicator light** switch. *Extras* lists
+what a model has on top: the Domi's light ring, the Gemini's light colour,
+the Spinel's heating and turbo, and **programs** — patterns kept on the toy
+and played by its own button, which Pattern Studio can write. Programs are
+detected when the toy connects, so a model not marked here may have them too.
+
 A toy that is missing here usually still works as a plain vibrator (the
 brand's default). Want it supported properly? See
 [Add your toy](CONTRIBUTING.md#add-your-toy) — it is usually one entry and
@@ -14,44 +20,44 @@ a test.
 
 ## Lovense
 
-| Model | Outputs | Code |
-|---|---|---|
-| Loveai Dolp | vibration | `ToyS` |
-| Loveai Fizz | vibration | `QB` |
-| Lovense Ambi | vibration | `L` |
-| Lovense Calor | vibration | `T` |
-| Lovense Diamo | vibration | `R` |
-| Lovense Dolce | vibration ×2 | `J` |
-| Lovense Domi | vibration | `W` |
-| Lovense Edge | vibration ×2 | `P` |
-| Lovense Ferri | vibration | `X` |
-| Lovense Flexer | vibration ×2, rotation | `EI-FW3` |
-| Lovense Flexer (Firmware update needed) | vibration | `EI` |
-| Lovense Gemini | vibration ×2 | `N` |
-| Lovense Gravity | vibration, thrusting (oscillation) | `EA` |
-| Lovense Gush | vibration | `ED` |
-| Lovense Gush 2 | vibration | `EZ` |
-| Lovense Hush | vibration | `Z` |
-| Lovense Hyphy | vibration ×2 | `EB` |
-| Lovense Lapis | vibration ×3 | `U` |
-| Lovense Lush | vibration | `S` |
-| Lovense Lush Anal | vibration | `AN` |
-| Lovense Max ✅ | vibration, air (constriction) | `B` |
-| Lovense Mini Sex Machine | thrusting (oscillation) | `FS` |
-| Lovense Mission | vibration | `V` |
-| Lovense Mission 2 | vibration | `CA` |
-| Lovense Nora ✅ | vibration, rotation | `A`, `C` |
-| Lovense Osci | vibration | `O` |
-| Lovense Osci 3 | vibration ×2 | `OC` |
-| Lovense Ridge | vibration, rotation | `EL` |
-| Lovense Sex Machine | thrusting (oscillation) | `F` |
-| Lovense Solace | thrusting (oscillation) | `H` |
-| Lovense Solace Pro | thrusting (oscillation), stroker position | `BA` |
-| Lovense Spinel | vibration, thrusting (oscillation) | `WD` |
-| Lovense Synth | vibration | `ZA` |
-| Lovense Tenera | vibration | `Q` |
-| Lovense Velvo | vibration, rotation | `CB` |
-| Lovense Vulse | vibration | `SD` |
+| Model | Outputs | Extras | Code |
+|---|---|---|---|
+| Loveai Dolp | vibration |  | `ToyS` |
+| Loveai Fizz | vibration |  | `QB` |
+| Lovense Ambi | vibration |  | `L` |
+| Lovense Calor | vibration |  | `T` |
+| Lovense Diamo | vibration |  | `R` |
+| Lovense Dolce | vibration ×2 |  | `J` |
+| Lovense Domi | vibration | light ring | `W` |
+| Lovense Edge | vibration ×2 | programs | `P` |
+| Lovense Ferri | vibration |  | `X` |
+| Lovense Flexer | vibration ×2, rotation |  | `EI-FW3` |
+| Lovense Flexer (Firmware update needed) | vibration |  | `EI` |
+| Lovense Gemini ✅ | vibration ×2 | light colour, programs | `N` |
+| Lovense Gravity | vibration, thrusting (oscillation) |  | `EA` |
+| Lovense Gush | vibration |  | `ED` |
+| Lovense Gush 2 | vibration |  | `EZ` |
+| Lovense Hush | vibration |  | `Z` |
+| Lovense Hyphy | vibration ×2 |  | `EB` |
+| Lovense Lapis | vibration ×3 |  | `U` |
+| Lovense Lush | vibration |  | `S` |
+| Lovense Lush Anal | vibration |  | `AN` |
+| Lovense Max ✅ | vibration, air (constriction) |  | `B` |
+| Lovense Mini Sex Machine | thrusting (oscillation) |  | `FS` |
+| Lovense Mission | vibration |  | `V` |
+| Lovense Mission 2 | vibration |  | `CA` |
+| Lovense Nora ✅ | vibration, rotation |  | `A`, `C` |
+| Lovense Osci | vibration |  | `O` |
+| Lovense Osci 3 | vibration ×2 |  | `OC` |
+| Lovense Ridge | vibration, rotation |  | `EL` |
+| Lovense Sex Machine | thrusting (oscillation) |  | `F` |
+| Lovense Solace | thrusting (oscillation) |  | `H` |
+| Lovense Solace Pro | thrusting (oscillation), stroker position |  | `BA` |
+| Lovense Spinel ✅ | vibration, thrusting (oscillation) | heating, turbo | `WD` |
+| Lovense Synth | vibration |  | `ZA` |
+| Lovense Tenera | vibration |  | `Q` |
+| Lovense Velvo | vibration, rotation |  | `CB` |
+| Lovense Vulse | vibration |  | `SD` |
 
 ## We-Vibe (16-bit protocol)
 

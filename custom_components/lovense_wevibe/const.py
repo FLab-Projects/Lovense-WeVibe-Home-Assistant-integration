@@ -60,3 +60,14 @@ MOVEMENT_TICK: Final = 0.1
 
 #: dispatcher signal sent when a toy connects or disconnects
 SIGNAL_TOY_CONNECTION: Final = f"{DOMAIN}_toy_connection"
+
+# -- programs on the toy ------------------------------------------------------------
+
+#: entry data: the toy keeps programs (learnt when it first answers about them)
+CONF_PROGRAMS: Final = "programs"
+#: one digit of a program lasts this long (the toy plays 10 a second)
+PROGRAM_STEP_MS: Final = 100
+#: the longest program written to a toy (it plays it in a loop)
+PROGRAM_MAX_SECONDS: Final = 60
+#: pause between the pieces of an upload, as Lovense Remote does
+PROGRAM_CHUNK_INTERVAL: Final = 0.5

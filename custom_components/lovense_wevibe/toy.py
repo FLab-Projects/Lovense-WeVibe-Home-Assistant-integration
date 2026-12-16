@@ -52,6 +52,7 @@ from .const import (
     MOVEMENT_TICK,
     PING_INTERVAL,
     PING_MAX_FAILURES,
+    PROGRAM_CHUNK_INTERVAL,
     RECONNECT_BACKOFF,
     REQUEST_TIMEOUT,
     SIGNAL_TOY_CONNECTION,
@@ -89,6 +90,10 @@ class ToyNotConnectedError(Exception):
     """A command needs a live connection."""
 
 
+class ProgramsFullError(Exception):
+    """Every program slot on the toy is taken."""
+
+
 class Toy:
     """A configured toy and its (optional) live BLE link."""
 
@@ -116,6 +121,14 @@ class Toy:
         #: what the toy keeps itself (lights, colour, heating) as it last reported
         #: it (key -> value); a key is missing until the toy has answered
         self.settings: dict[str, Any] = {}
+
+        #: programs stored on the toy (indexes); None until the toy has answered
+        self.programs: list[int] | None = None
+        #: the toy keeps programs (remembered across restarts by the entry)
+        self.programs_supported = False
+        #: called when the toy turns out to keep programs (or not)
+        self.on_programs: Callable[[bool], None] | None = None
+        self._program_lock = asyncio.Lock()
 
         #: called after a successful identification: (model_key, firmware)
         self.on_identified: Callable[[str | None, int | None], None] | None = None
@@ -519,6 +532,7 @@ class Toy:
         zeros = 0
         next_battery = time.monotonic()
         await self._async_read_settings(link)
+        await self._async_read_program_list(link)
         while True:
             now = time.monotonic()
             reply: str | None
@@ -568,6 +582,93 @@ class Toy:
                 changed = True
         if changed:
             self.async_notify()
+
+    # -- programs on the toy --------------------------------------------------------
+
+    async def _async_read_program_list(self, link: ToyLink) -> list[int] | None:
+        store = self.protocol.programs()
+        if store is None:
+            return None
+        reply = await self._async_safe_request(link, store.list_request(), IDENTIFY_TIMEOUT)
+        programs = None if reply is None else store.parse_list(reply)
+        supported = programs is not None
+        if supported or reply is not None:  # silence proves nothing
+            if supported != self.programs_supported and self.on_programs is not None:
+                self.on_programs(supported)
+            self.programs_supported = supported
+        self.programs = programs
+        self.async_notify()
+        return programs
+
+    async def async_programs(self) -> list[dict[str, Any]]:
+        """Every program on the toy with its digits (one per PROGRAM_STEP_MS)."""
+        store = self.protocol.programs()
+        if store is None:
+            raise ButtplugProtocolError(f"{self.model_name} keeps no programs")
+        async with self._program_lock:
+            link = self.require_link()
+            indexes = await self._async_read_program_list(link)
+            if indexes is None:
+                raise ButtplugProtocolError(f"{self.model_name} did not list its programs")
+            programs = []
+            for index in indexes:
+                parts: dict[int, str] = {}
+
+                def complete(replies: list[str], index: int = index, parts: dict = parts) -> bool:
+                    part, total, digits = store.parse_part(index, replies[-1]) or (0, 0, "")
+                    parts[part] = digits
+                    return len(parts) >= total
+
+                await link.async_request_all(store.read_request(index), complete, REQUEST_TIMEOUT)
+                programs.append(
+                    {"index": index, "digits": "".join(parts[key] for key in sorted(parts))}
+                )
+            return programs
+
+    async def async_program_upload(
+        self, digits: str, progress: Callable[[int, int], None] | None = None
+    ) -> int:
+        """Store a program on the toy in its first free slot; returns the slot."""
+        store = self.protocol.programs()
+        if store is None:
+            raise ButtplugProtocolError(f"{self.model_name} keeps no programs")
+        async with self._program_lock:
+            link = self.require_link()
+            indexes = await self._async_read_program_list(link)
+            if indexes is None:
+                raise ButtplugProtocolError(f"{self.model_name} did not list its programs")
+            slot = next((i for i in range(store.slots) if i not in indexes), None)
+            if slot is None:
+                raise ProgramsFullError(self.model_name)
+            commands = store.upload_commands(slot, digits)
+            for number, command in enumerate(commands, start=1):
+                if number < len(commands):
+                    await link.async_write(command)
+                    if progress is not None:
+                        progress(number, len(commands))
+                    # the toy writes each piece to its memory: give it the time
+                    # Lovense Remote gives it
+                    await asyncio.sleep(PROGRAM_CHUNK_INTERVAL)
+                    continue
+                reply = await link.async_request(
+                    Request(command, store.upload_done), REQUEST_TIMEOUT
+                )
+                if reply is None:
+                    raise ButtplugProtocolError("the toy did not confirm the program")
+            if progress is not None:
+                progress(len(commands), len(commands))
+            await self._async_read_program_list(link)
+            return slot
+
+    async def async_program_remove(self, index: int) -> None:
+        store = self.protocol.programs()
+        if store is None:
+            raise ButtplugProtocolError(f"{self.model_name} keeps no programs")
+        async with self._program_lock:
+            link = self.require_link()
+            if await link.async_request(store.remove_request(index), REQUEST_TIMEOUT) is None:
+                raise ButtplugProtocolError("the toy did not confirm the removal")
+            await self._async_read_program_list(link)
 
     @callback
     def _async_on_unsolicited(self, reply: str) -> None:

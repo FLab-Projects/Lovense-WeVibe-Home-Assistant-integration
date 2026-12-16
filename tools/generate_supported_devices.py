@@ -19,11 +19,24 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from custom_components.lovense_wevibe.catalog import BRAND_CONFIGS  # noqa: E402
+from custom_components.lovense_wevibe.lovense import (  # noqa: E402
+    COLOR_MODELS,
+    DOMI,
+    HEAT_MODELS,
+    TURBO_MODELS,
+)
 
 DST = ROOT / "SUPPORTED_DEVICES.md"
 
 #: models confirmed on real hardware with this integration (add yours!)
-TESTED = {"Lovense Nora", "Lovense Max"}
+TESTED = {"Lovense Nora", "Lovense Max", "Lovense Gemini", "Lovense Spinel"}
+
+#: Lovense models known to keep programs (the integration finds out by itself
+#: for every model: a toy that answers about its programs gets them)
+PROGRAM_MODELS = {
+    "N",  # Gemini: read from Lovense Remote's traffic
+    "P",  # Edge: a Program section in Lovense Remote
+}
 
 SECTIONS = {
     "lovense": "Lovense",
@@ -47,6 +60,12 @@ automatically: by its Bluetooth advertisement and — for Lovense — by the
 model code the toy reports when it connects.
 ✅ marks models confirmed on real hardware with this integration.
 
+Every Lovense toy also gets its **indicator light** switch. *Extras* lists
+what a model has on top: the Domi's light ring, the Gemini's light colour,
+the Spinel's heating and turbo, and **programs** — patterns kept on the toy
+and played by its own button, which Pattern Studio can write. Programs are
+detected when the toy connects, so a model not marked here may have them too.
+
 A toy that is missing here usually still works as a plain vibrator (the
 brand's default). Want it supported properly? See
 [Add your toy](CONTRIBUTING.md#add-your-toy) — it is usually one entry and
@@ -66,6 +85,20 @@ def describe(outputs: list[dict]) -> str:
     return ", ".join(parts)
 
 
+def extras(brand: str, keys: list[str]) -> str:
+    if brand != "lovense":
+        return ""
+    codes = set(keys)
+    features = (
+        ({DOMI}, "light ring"),
+        (COLOR_MODELS, "light colour"),
+        (HEAT_MODELS, "heating"),
+        (TURBO_MODELS, "turbo"),
+        (PROGRAM_MODELS, "programs"),
+    )
+    return ", ".join(label for models, label in features if codes & models)
+
+
 def render() -> str:
     lines = [HEADER]
     total = 0
@@ -76,12 +109,16 @@ def render() -> str:
             entry = models.setdefault(device["name"], {"keys": [], "outputs": device["outputs"]})
             entry["keys"].append(key)
         column = CODE_COLUMN.get(brand.split("-")[0], "Code")
-        lines += [f"## {title}", "", f"| Model | Outputs | {column} |", "|---|---|---|"]
+        lovense = brand == "lovense"
+        extras_head = " Extras |" if lovense else ""
+        rule = "|---|---|---|---|" if lovense else "|---|---|---|"
+        lines += [f"## {title}", "", f"| Model | Outputs |{extras_head} {column} |", rule]
         for name in sorted(models, key=str.casefold):
             entry = models[name]
             mark = " ✅" if name in TESTED else ""
             keys = ", ".join(f"`{key}`" for key in entry["keys"])
-            lines.append(f"| {name}{mark} | {describe(entry['outputs'])} | {keys} |")
+            extra = f" {extras(brand, entry['keys'])} |" if lovense else ""
+            lines.append(f"| {name}{mark} | {describe(entry['outputs'])} |{extra} {keys} |")
         lines.append("")
         total += len(models)
     return "\n".join(lines).replace("@TOTAL@", str(total))

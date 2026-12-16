@@ -122,6 +122,7 @@ class ToyProfile:
     color: int | None = None  # Gemini's LED colour (1-3); None: not a colour toy
     heat: tuple[int, int] | None = None  # Spinel's HeatS:<state>:<on>; None: no heater
     burst_time: int | None = None  # Spinel's turbo length (s); None: no turbo
+    programs: dict[int, str] | None = None  # programs kept by the toy; None: none
     replies: bool = True
     fail_connect: Exception | None = None
     motion: bool = False  # streams accelerometer readings after StartMove:1;
@@ -139,6 +140,7 @@ class FakeClient:
         self._notify: Callable[[Any, bytearray], None] | None = None
         self.connected = True
         self.writes: list[bytes] = []
+        self.uploading = ""
         self.write_flags: list[bool] = []
 
     @property
@@ -188,6 +190,10 @@ class FakeClient:
             if data in (b"Heat:1;", b"Heat:0;"):  # answered with the new state
                 self.profile.heat = (1, int(data == b"Heat:1;"))
                 return "HeatS:{}:{};".format(*self.profile.heat).encode()
+        if self.profile.programs is not None:
+            reply = self._program_reply(data)
+            if reply is not None:
+                return reply or None  # b"": the toy says nothing
         if self.profile.burst_time is not None:
             if data == b"BurstMode;":
                 return b"BurstMode:0:0;"
@@ -198,6 +204,34 @@ class FakeClient:
             if data.startswith(b"BurstTime:"):
                 self.profile.burst_time = int(data[10:-1])
         return b"OK;"
+
+    def _program_reply(self, data: bytes) -> bytes | None:
+        programs = self.profile.programs
+        assert programs is not None
+        text = data.decode()
+        if text == "GetPatten;":
+            return f"P:{''.join(str(i) for i in sorted(programs))};".encode()
+        if text.startswith("GetPatten:"):
+            index = int(text[10:-1])
+            digits = programs[index]
+            parts = [digits[i : i + 8] for i in range(0, len(digits), 8)] or [""]
+            # a long program comes in several replies
+            return "".join(
+                f"P{index}:{n:02d}/{len(parts):02d}:{part};" for n, part in enumerate(parts, 1)
+            ).encode()
+        if text.startswith("Pl"):
+            slot, rest = text[2:-1].split(":", 1)
+            position, chunk = rest.split(":")
+            part, total = map(int, position.split("/"))
+            self.uploading = (self.uploading if part > 1 else "") + chunk
+            if part == total:
+                programs[int(slot)] = self.uploading
+                return b"OK;"
+            return b""
+        if text.startswith("Remove:"):
+            programs.pop(int(text[7:-1]), None)
+            return b"2500b;"
+        return None
 
     def push(self, packet: bytes) -> None:
         """The toy sends something on its own."""
@@ -341,7 +375,13 @@ EDGE = ToyProfile(name="LVS-Edge2", services=lovense_services, model_letter="P")
 NORA = ToyProfile(name="LVS-Nora", services=lovense_services, model_letter="A")
 MAX = ToyProfile(name="LVS-Max", services=lovense_services, model_letter="B")
 SOLACE_PRO = ToyProfile(name="LVS-SolacePro", services=lovense_services, model_letter="BA")
-GEMINI = ToyProfile(name="LVS-Gemini", services=lovense_services, model_letter="N", color=1)
+GEMINI = ToyProfile(
+    name="LVS-Gemini",
+    services=lovense_services,
+    model_letter="N",
+    color=1,
+    programs={0: "90", 1: "346797643", 2: "3456990"},
+)
 SPINEL = ToyProfile(
     name="LVS-Spinel",
     services=lovense_services,

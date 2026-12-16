@@ -218,7 +218,8 @@ breathes with the strongest channel — and it is made of jelly: drag it up
 or down to set every channel at once, tap it and it wobbles. Below,
 **Lights**: the toy's indicator (the Domi's light ring, the Gemini's
 colour), as in the Lovense app; the toy remembers it itself. A Spinel also
-gets **Heating** — *Stop all* switches it off.
+gets **Heating** and **Turbo** (15–60 s, ends by itself) — *Stop all*
+switches both off.
 
 **Patterns** — the player: what is playing with its curve and progress,
 previous / play-pause / next, shuffle and repeat; the ✕ clears it. Beside

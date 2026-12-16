@@ -376,3 +376,44 @@ async def test_spinel_heating(hass: HomeAssistant, radio: FakeRadio) -> None:
     assert b"Heat:0;" in client.writes[-3:]
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).state == "off"
+
+
+async def test_spinel_turbo(hass: HomeAssistant, radio: FakeRadio) -> None:
+    """Turbo: on until the toy ends it by itself; its duration is a select."""
+    entry = await setup_toy(hass, radio, SPINEL, model_key="WD", adv_name="LVS-Spinel")
+    client = radio.client(LOVENSE_ADDRESS)
+    toy = entry.runtime_data.toy
+    await wait_for(lambda: toy.settings.get("turbo_time") == "15")  # 1 s rounds to 15
+    await hass.async_block_till_done()
+    duration = "select.lovense_spinel_turbo_duration"
+    assert hass.states.get(duration).state == "15"
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": duration, "option": "45"}, blocking=True
+    )
+    assert client.writes[-1] == b"BurstTime:45;"
+    turbo = "switch.lovense_spinel_turbo"
+    assert hass.states.get(turbo).state == "off"
+    await hass.services.async_call("switch", "turn_on", {"entity_id": turbo}, blocking=True)
+    assert client.writes[-1] == b"BurstMode:1;"
+    await asyncio.sleep(0.4)  # the unterminated "BurstMode:2:1" is taken as it is
+    assert toy.settings["turbo"] is True
+    assert ("rx", "BurstMode:2:1") in [(d, p) for _, d, p in toy.history]
+    # the toy ends the burst by itself, again without a ';'
+    client.push(b"BurstMode:0:0")
+    await wait_for(lambda: toy.settings["turbo"] is False)
+    await hass.async_block_till_done()
+    assert hass.states.get(turbo).state == "off"
+
+
+async def test_unterminated_reply_does_not_swallow_the_next(
+    hass: HomeAssistant, radio: FakeRadio
+) -> None:
+    entry = await setup_toy(hass, radio, SPINEL, model_key="WD", adv_name="LVS-Spinel")
+    client = radio.client(LOVENSE_ADDRESS)
+    toy = entry.runtime_data.toy
+    await wait_for(lambda: "heating" in toy.settings)
+    client.push(b"BurstMode:2:1")
+    await asyncio.sleep(0.4)
+    client.push(b"HeatS:1:1;")
+    await wait_for(lambda: toy.settings.get("heating") is True)
+    assert toy.settings["turbo"] is True

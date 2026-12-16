@@ -96,6 +96,12 @@
         "state": {
           "off": "mdi:thermometer-off"
         }
+      },
+      "turbo": {
+        "default": "mdi:rocket-launch",
+        "state": {
+          "off": "mdi:rocket-outline"
+        }
       }
     },
     "text": {
@@ -109,6 +115,9 @@
       },
       "light_color": {
         "default": "mdi:palette"
+      },
+      "turbo_time": {
+        "default": "mdi:timer-outline"
       }
     }
   },

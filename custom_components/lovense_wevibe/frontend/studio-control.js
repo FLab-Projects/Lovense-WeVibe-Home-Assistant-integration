@@ -81,7 +81,11 @@ export const CONTROL_STYLE = `
 .toy-lights { display: grid; gap: 12px; }
 .toy-lights .light-row { display: flex; flex-wrap: wrap; gap: 10px 28px; }
 .toy-lights .light { display: flex; align-items: center; gap: 12px; }
-.toy-heat .chan-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.toy-extras .extra { flex-wrap: wrap; row-gap: 10px; }
+.toy-extras .extra + .extra { padding-top: 12px; border-top: 1px solid var(--divider-color, rgba(0,0,0,.08)); }
+.turbo-time { display: flex; gap: 6px; order: 3; flex-basis: 100%; }
+.turbo-time button[aria-pressed="true"] { background: var(--accent-a, var(--primary-color)); border-color: transparent; color: #fff; }
+.turbo-time button:disabled { opacity: .45; }
 .lcolors { display: flex; gap: 8px; }
 .lcolor { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--card-background-color, #fff); background: var(--sw);
   box-shadow: 0 0 0 1px var(--divider-color, rgba(0,0,0,.15)); cursor: pointer; padding: 0; transition: box-shadow .15s, transform .15s; }
@@ -498,19 +502,29 @@ export class ToyControl {
       </div>
       <div class="offline-note">${escapeHtml(t("connecting_hint"))}</div>
       <div class="ctl-grid">${cards}</div>
-      ${this.heatingHtml()}
+      ${this.extrasHtml()}
       ${this.lightsHtml()}
     </div>`;
   }
 
-  /** The toy's heater (Spinel); "Stop all" switches it off. */
-  heatingHtml() {
-    const id = this.ent("heating");
-    if (!id) return "";
+  /** What a toy can do besides moving: the Spinel's heating and turbo. "Stop all" ends both. */
+  extrasHtml() {
+    const heat = this.ent("heating");
+    const turbo = this.ent("turbo");
+    const time = this.ent("turbo_time");
+    if (!heat && !turbo) return "";
     const t = this.t;
-    return `<div class="card toy-lights toy-heat">
-      <div class="chan-head"><span class="title">${escapeHtml(t("heating"))}<small>${escapeHtml(t("heating_hint"))}</small></span>
-        <button class="tog" role="switch" data-switch="${escapeHtml(id)}" style="--c: #E8833A" aria-label="${escapeHtml(t("heating"))}"></button></div>
+    const row = (id, key, color, extra = "") => `<div class="chan-head extra">
+        <span class="title">${escapeHtml(t(key))}<small>${escapeHtml(t(`${key}_hint`))}</small></span>${extra}
+        <button class="tog" role="switch" data-switch="${escapeHtml(id)}" style="--c: ${color}" aria-label="${escapeHtml(t(key))}"></button></div>`;
+    const times = time
+      ? `<div class="chips turbo-time" role="group" aria-label="${escapeHtml(t("turbo_time"))}">${["15", "30", "45", "60"]
+          .map((s) => `<button data-pick="${escapeHtml(time)}" data-option="${s}">${s} ${escapeHtml(t("seconds"))}</button>`)
+          .join("")}</div>`
+      : "";
+    return `<div class="card toy-lights toy-extras">
+      ${heat ? row(heat, "heating", "#E8833A") : ""}
+      ${turbo ? row(turbo, "turbo", "#E5484D", times) : ""}
     </div>`;
   }
 

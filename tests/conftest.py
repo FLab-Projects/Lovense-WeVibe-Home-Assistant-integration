@@ -121,6 +121,7 @@ class ToyProfile:
     light: bool | None = True  # the indicator LED; None: the toy does not answer
     color: int | None = None  # Gemini's LED colour (1-3); None: not a colour toy
     heat: tuple[int, int] | None = None  # Spinel's HeatS:<state>:<on>; None: no heater
+    burst_time: int | None = None  # Spinel's turbo length (s); None: no turbo
     replies: bool = True
     fail_connect: Exception | None = None
     motion: bool = False  # streams accelerometer readings after StartMove:1;
@@ -187,6 +188,15 @@ class FakeClient:
             if data in (b"Heat:1;", b"Heat:0;"):  # answered with the new state
                 self.profile.heat = (1, int(data == b"Heat:1;"))
                 return "HeatS:{}:{};".format(*self.profile.heat).encode()
+        if self.profile.burst_time is not None:
+            if data == b"BurstMode;":
+                return b"BurstMode:0:0;"
+            if data == b"BurstMode:1;":
+                return b"BurstMode:2:1"  # really sent without its ';'
+            if data == b"BurstTime;":
+                return f"BurstTime:{self.profile.burst_time};".encode()
+            if data.startswith(b"BurstTime:"):
+                self.profile.burst_time = int(data[10:-1])
         return b"OK;"
 
     def push(self, packet: bytes) -> None:
@@ -332,7 +342,13 @@ NORA = ToyProfile(name="LVS-Nora", services=lovense_services, model_letter="A")
 MAX = ToyProfile(name="LVS-Max", services=lovense_services, model_letter="B")
 SOLACE_PRO = ToyProfile(name="LVS-SolacePro", services=lovense_services, model_letter="BA")
 GEMINI = ToyProfile(name="LVS-Gemini", services=lovense_services, model_letter="N", color=1)
-SPINEL = ToyProfile(name="LVS-Spinel", services=lovense_services, model_letter="WD", heat=(2, 0))
+SPINEL = ToyProfile(
+    name="LVS-Spinel",
+    services=lovense_services,
+    model_letter="WD",
+    heat=(2, 0),
+    burst_time=1,  # the app's slider can leave odd values behind
+)
 BLOOM = ToyProfile(name="Bloom", services=wevibe_services)
 
 

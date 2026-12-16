@@ -1,5 +1,6 @@
 """Selects: the pattern (choosing one plays it) and settings the toy keeps
-itself with a few named values (the Gemini's light colour)."""
+itself with a few named values (the Gemini's light colour, the Spinel's turbo
+duration)."""
 
 from __future__ import annotations
 

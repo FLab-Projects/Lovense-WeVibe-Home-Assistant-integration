@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.0
+
+- **Spinel: turbo** — a switch next to heating, with its duration (15, 30,
+  45 or 60 s). The toy ends the burst by itself and the switch follows;
+  *Stop all* ends it too. Turbo needs the straight attachment.
+- Replies that a toy sends without the closing `;` (the Spinel's turbo
+  state) no longer get stuck or swallow the next reply.
+
 ## 0.22.0
 
 Learned from the Lovense app's own Bluetooth traffic.

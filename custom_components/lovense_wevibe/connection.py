@@ -38,6 +38,8 @@ _LOGGER = logging.getLogger(__name__)
 
 #: connection attempts per establish_connection call (each may use another proxy)
 CONNECT_ATTEMPTS = 3
+#: a reply still without its ';' after this long is taken as complete (seconds)
+UNTERMINATED_REPLY_WAIT = 0.25
 
 History = deque[tuple[str, str, str]]
 
@@ -109,6 +111,7 @@ class ToyLink:
         self.write_ack = write_ack
         self._history = history
         self._accumulator = LovenseResponseAccumulator()
+        self._flush_handle: asyncio.TimerHandle | None = None
         self._write_lock = asyncio.Lock()
         self._request_lock = asyncio.Lock()
         self._waiter: tuple[Callable[[str], bool], asyncio.Future[str]] | None = None
@@ -124,15 +127,32 @@ class ToyLink:
         self._history.append((stamp, direction, payload))
 
     def _on_notification(self, _char: Any, data: bytearray) -> None:
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
+            self._flush_handle = None
         for reply in self._accumulator.feed(bytes(data)):
-            self._record("rx", reply)
-            waiter = self._waiter
-            if waiter is not None and not waiter[1].done() and waiter[0](reply):
-                waiter[1].set_result(reply)
-            elif self.listener is not None:
-                self.listener(reply)
-            else:
-                _LOGGER.debug("unsolicited reply ignored: %r", reply)
+            self._deliver(reply)
+        if self._accumulator.pending:
+            # the rest of a long reply follows within milliseconds; a reply
+            # that never gets its ';' is taken as it is once the toy is quiet
+            self._flush_handle = asyncio.get_running_loop().call_later(
+                UNTERMINATED_REPLY_WAIT, self._flush
+            )
+
+    def _flush(self) -> None:
+        self._flush_handle = None
+        if (reply := self._accumulator.flush()) is not None:
+            self._deliver(reply)
+
+    def _deliver(self, reply: str) -> None:
+        self._record("rx", reply)
+        waiter = self._waiter
+        if waiter is not None and not waiter[1].done() and waiter[0](reply):
+            waiter[1].set_result(reply)
+        elif self.listener is not None:
+            self.listener(reply)
+        else:
+            _LOGGER.debug("unsolicited reply ignored: %r", reply)
 
     async def async_write(self, data: bytes) -> None:
         """Write one packet."""
@@ -155,6 +175,9 @@ class ToyLink:
                 self._waiter = None
 
     async def async_close(self) -> None:
+        if self._flush_handle is not None:
+            self._flush_handle.cancel()
+            self._flush_handle = None
         with contextlib.suppress(BleakError, TimeoutError, EOFError):
             await self.client.disconnect()
 

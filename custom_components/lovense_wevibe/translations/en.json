@@ -195,6 +195,9 @@
       },
       "heating": {
         "name": "Heating"
+      },
+      "turbo": {
+        "name": "Turbo"
       }
     },
     "text": {
@@ -212,6 +215,15 @@
           "red": "Red",
           "green": "Green",
           "blue": "Blue"
+        }
+      },
+      "turbo_time": {
+        "name": "Turbo duration",
+        "state": {
+          "15": "15 s",
+          "30": "30 s",
+          "45": "45 s",
+          "60": "60 s"
         }
       }
     }

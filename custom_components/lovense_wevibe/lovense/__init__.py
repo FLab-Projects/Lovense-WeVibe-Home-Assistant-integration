@@ -58,6 +58,16 @@ COLOR_MODELS = frozenset({"N"})
 #: HeatS on its own (e.g. when an attachment is changed)
 _HEAT_RE = re.compile(r"^HeatS:(\d+):([01])$")
 HEAT_MODELS = frozenset({"WD"})
+#: Spinel's turbo ("burst"): BurstMode:1;/BurstMode:0; -> BurstMode:<state>:<on>;
+#: the toy ends it by itself after BurstTime seconds and says so (BurstMode:0:0)
+_BURST_RE = re.compile(r"^BurstMode:(\d+):([01])$")
+_BURST_TIME_RE = re.compile(r"^BurstTime:(\d+)$")
+TURBO_MODELS = frozenset({"WD"})
+TURBO_TIMES = ("15", "30", "45", "60")
+
+
+def _matches(pattern: re.Pattern[str]) -> Any:
+    return lambda reply: pattern.match(reply.strip()) is not None
 
 
 def _flag(pattern: re.Pattern[str], group: int = 1) -> Any:
@@ -66,6 +76,14 @@ def _flag(pattern: re.Pattern[str], group: int = 1) -> Any:
         return None if match is None else match.group(group) == "1"
 
     return parse
+
+
+def _turbo_time(reply: str) -> str | None:
+    match = _BURST_TIME_RE.match(reply.strip())
+    if match is None:
+        return None
+    seconds = int(match.group(1))  # other values (the app's slider allows them) round
+    return min(TURBO_TIMES, key=lambda option: abs(int(option) - seconds))
 
 
 def _color(reply: str) -> str | None:
@@ -192,6 +210,17 @@ class LovenseResponseAccumulator:
                 replies.append(reply)
         return replies
 
+    @property
+    def pending(self) -> bool:
+        return bool(self._buffer)
+
+    def flush(self) -> str | None:
+        """Give up waiting for the ';': some replies come without one (e.g.
+        Spinel's ``BurstMode:2:1``); the caller flushes once the toy goes quiet."""
+        reply = bytes(self._buffer).decode("utf-8", errors="replace").strip()
+        self._buffer.clear()
+        return reply or None
+
 
 class LovenseProtocol(ButtplugProtocol):
     """Encodes abstract outputs into Lovense wire commands for one device.
@@ -260,30 +289,43 @@ class LovenseProtocol(ButtplugProtocol):
     def settings(self) -> dict[str, Setting]:
         settings = {
             "light_indicator": Setting(
-                Request(b"GetLight;", lambda reply: _LIGHT_RE.match(reply.strip()) is not None),
+                Request(b"GetLight;", _matches(_LIGHT_RE)),
                 _flag(_LIGHT_RE),
                 lambda on: b"Light:on;" if on else b"Light:off;",
             )
         }
         if self.model_letter == DOMI:
             settings["light_ring"] = Setting(
-                Request(b"GetAlight;", lambda reply: _RING_RE.match(reply.strip()) is not None),
+                Request(b"GetAlight;", _matches(_RING_RE)),
                 _flag(_RING_RE),
                 lambda on: b"ALight:On;" if on else b"ALight:Off;",
             )
         if self.model_letter in COLOR_MODELS:
             settings["light_color"] = Setting(
-                Request(b"GetColor;", lambda reply: _COLOR_RE.match(reply.strip()) is not None),
+                Request(b"GetColor;", _matches(_COLOR_RE)),
                 _color,
                 lambda color: f"SetColor:{COLORS.index(color) + 1};".encode(),
                 options=COLORS,
             )
         if self.model_letter in HEAT_MODELS:
             settings["heating"] = Setting(
-                Request(b"HeatS;", lambda reply: _HEAT_RE.match(reply.strip()) is not None),
+                Request(b"HeatS;", _matches(_HEAT_RE)),
                 _flag(_HEAT_RE, 2),
                 lambda on: b"Heat:1;" if on else b"Heat:0;",
                 off_on_stop=True,
+            )
+        if self.model_letter in TURBO_MODELS:
+            settings["turbo"] = Setting(
+                Request(b"BurstMode;", _matches(_BURST_RE)),
+                _flag(_BURST_RE, 2),
+                lambda on: b"BurstMode:1;" if on else b"BurstMode:0;",
+                off_on_stop=True,
+            )
+            settings["turbo_time"] = Setting(
+                Request(b"BurstTime;", _matches(_BURST_TIME_RE)),
+                _turbo_time,
+                lambda seconds: f"BurstTime:{seconds};".encode(),
+                options=TURBO_TIMES,
             )
         return settings
 

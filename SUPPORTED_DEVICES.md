@@ -29,7 +29,7 @@ a test.
 | Lovense Diamo | vibration |  | `R` |
 | Lovense Dolce | vibration ×2 |  | `J` |
 | Lovense Domi | vibration | light ring | `W` |
-| Lovense Edge | vibration ×2 | programs | `P` |
+| Lovense Edge ✅ | vibration ×2 | programs | `P` |
 | Lovense Ferri | vibration |  | `X` |
 | Lovense Flexer | vibration ×2, rotation |  | `EI-FW3` |
 | Lovense Flexer (Firmware update needed) | vibration |  | `EI` |

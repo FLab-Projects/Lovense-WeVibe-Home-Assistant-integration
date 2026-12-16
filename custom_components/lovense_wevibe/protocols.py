@@ -102,6 +102,10 @@ class ButtplugProtocol:
         """The toy's own lights that can be read and switched (key -> light)."""
         return {}
 
+    def diagnostic_queries(self) -> tuple[bytes, ...]:
+        """Read-only questions whose raw answers help support new models."""
+        return ()
+
     def supports_linear_movement(self) -> bool:
         """True when the stroker position loop applies."""
         return False

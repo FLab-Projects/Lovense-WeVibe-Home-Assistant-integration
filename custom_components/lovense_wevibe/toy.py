@@ -6,8 +6,11 @@ waits for the toy to be switched on.
 
 Connection policy
 - An advertisement from the toy (any local adapter or proxy) starts an
-  attempt immediately; failures back off (RECONNECT_BACKOFF) with a timer,
-  because HA does not repeat callbacks for unchanged advertisements.
+  attempt immediately; failures back off (RECONNECT_BACKOFF) with a timer.
+- An attempt is only made when the toy has advertised since the last attempt
+  (or since the link dropped): a toy that is off costs no proxy time, and one
+  that comes back is found within ADVERT_POLL seconds even when HA keeps
+  quiet about it (it only calls back on advertisements that changed).
 - Everything bound to a link (keepalive, battery polling, stroker movement,
   output flushes) runs as a session task and is cancelled when it drops.
 - On disconnect all outputs are considered off: requested levels reset to 0
@@ -36,6 +39,7 @@ from homeassistant.helpers.event import async_call_later
 from . import catalog
 from .connection import History, ToyLink, async_open_link
 from .const import (
+    ADVERT_POLL,
     BATTERY_INTERVAL,
     BATTERY_RETRY,
     BATTERY_ZERO_CHECKS,
@@ -52,7 +56,7 @@ from .const import (
     REQUEST_TIMEOUT,
     SIGNAL_TOY_CONNECTION,
 )
-from .protocols import ButtplugProtocolError
+from .protocols import ButtplugProtocolError, Request
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -121,6 +125,8 @@ class Toy:
         self._closed = False
         self._failures = 0
         self._next_attempt = 0.0
+        #: when the last attempt started or the link dropped (time.monotonic)
+        self._last_try = 0.0
         self._connect_task: asyncio.Task[None] | None = None
         self._retry_unsub: CALLBACK_TYPE | None = None
         self._adv_unsub: CALLBACK_TYPE | None = None
@@ -296,24 +302,36 @@ class Toy:
             self._retry_unsub()
             self._retry_unsub = None
 
+    def _advertised_since(self, moment: float) -> bool:
+        """Whether HA has heard the toy advertise after ``moment``."""
+        info = bluetooth.async_last_service_info(self.hass, self.address, connectable=True)
+        return info is not None and info.time > moment
+
     @callback
-    def _async_schedule_retry(self) -> None:
-        delay = RECONNECT_BACKOFF[min(self._failures, len(RECONNECT_BACKOFF) - 1)]
-        self._next_attempt = time.monotonic() + delay
+    def _async_schedule_retry(self, delay: float | None = None) -> None:
+        if delay is None:
+            delay = RECONNECT_BACKOFF[min(self._failures, len(RECONNECT_BACKOFF) - 1)]
+            self._next_attempt = time.monotonic() + delay
         self._cancel_retry()
 
         @callback
         def _retry(_now: Any) -> None:
             self._retry_unsub = None
-            if bluetooth.async_address_present(self.hass, self.address, connectable=True):
+            if self._closed or self.connected:
+                return
+            if not bluetooth.async_address_present(self.hass, self.address, connectable=True):
+                return  # gone for HA; its next advertisement calls us back
+            if self._advertised_since(self._last_try):
                 self._async_start_connect()
-            # otherwise the next advertisement starts the attempt
+            else:  # still in HA's memory but silent: keep looking
+                self._async_schedule_retry(ADVERT_POLL)
 
         self._retry_unsub = async_call_later(self.hass, max(delay, 0.01), _retry)
 
     async def _async_connect(self) -> None:
         if not bluetooth.async_address_present(self.hass, self.address, connectable=True):
-            return
+            return  # its next advertisement calls us back
+        self._last_try = time.monotonic()
         self._generation += 1
         generation = self._generation
         link: ToyLink | None = None
@@ -451,8 +469,12 @@ class Toy:
         async_dispatcher_send(self.hass, SIGNAL_TOY_CONNECTION, self)
         self.async_notify()
         if not self._closed:
+            # a glitch: the toy advertises again at once; switched off: it
+            # stays silent and costs nothing until it is back
             self._failures = 0
-            self._async_start_connect()
+            self._next_attempt = 0.0
+            self._last_try = time.monotonic()
+            self._async_schedule_retry(0.0)
 
     @callback
     def _drop_link(self) -> None:
@@ -545,6 +567,19 @@ class Toy:
         if changed:
             self.async_notify()
 
+    async def async_diagnostic_replies(self) -> dict[str, str | None]:
+        """Raw answers to the protocol's read-only questions (for diagnostics)."""
+        link = self._link
+        if link is None or not self.connected:
+            return {}
+        replies: dict[str, str | None] = {}
+        for command in self.protocol.diagnostic_queries():
+            request = Request(command, lambda _reply: True)
+            replies[command.decode(errors="replace")] = await self._async_safe_request(
+                link, request, IDENTIFY_TIMEOUT
+            )
+        return replies
+
     async def async_set_light(self, key: str, on: bool) -> None:
         """Switch one of the toy's own lights on or off."""
         light = self.protocol.lights().get(key)
@@ -555,9 +590,11 @@ class Toy:
         self.lights[key] = on
         self.async_notify()
 
-    async def _async_safe_request(self, link: ToyLink, request: Any) -> str | None:
+    async def _async_safe_request(
+        self, link: ToyLink, request: Any, timeout: float | None = None
+    ) -> str | None:
         try:
-            return await link.async_request(request, REQUEST_TIMEOUT)
+            return await link.async_request(request, timeout or REQUEST_TIMEOUT)
         except BleakError as err:
             _LOGGER.debug("%s: request failed: %s", self.address, err)
             return None

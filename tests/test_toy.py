@@ -118,6 +118,27 @@ async def test_disconnect_resets_and_reconnects(hass: HomeAssistant, radio: Fake
     assert not player.playing
 
 
+async def test_switched_off_toy_is_not_hammered_and_returns_quietly(
+    hass: HomeAssistant, radio: FakeRadio
+) -> None:
+    """Off: no attempts. Back on with an unchanged advertisement: found by polling."""
+    entry = await setup_toy(hass, radio)
+    toy = entry.runtime_data.toy
+    attempts = radio.connect_attempts
+    radio.silent.add(LOVENSE_ADDRESS)
+    radio.client(LOVENSE_ADDRESS).drop()
+    for _ in range(3):
+        async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=10))
+        await hass.async_block_till_done()
+    assert radio.connect_attempts == attempts
+    assert not toy.connected
+    # switched on again: HA records the advertisement but does not call back
+    radio.silent.discard(LOVENSE_ADDRESS)
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=3))
+    await wait_for(lambda: toy.connected)
+    assert radio.connect_attempts == attempts + 1
+
+
 async def test_no_duplicate_session_tasks(hass: HomeAssistant, radio: FakeRadio) -> None:
     """Fast reconnects must not stack keepalive loops."""
     entry = await setup_toy(hass, radio)

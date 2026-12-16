@@ -32,8 +32,12 @@ DEFAULT_SERVER_PORT: Final = 12345
 
 #: whole connect + identify attempt
 CONNECT_TIMEOUT: Final = 30.0
-#: delay before the n-th consecutive reconnect attempt (first one is immediate)
-RECONNECT_BACKOFF: Final = (0.0, 2.0, 5.0, 15.0, 30.0, 60.0)
+#: delay before the n-th consecutive reconnect attempt (first one is immediate);
+#: attempts are only made while the toy is advertising, so these stay short
+RECONNECT_BACKOFF: Final = (0.0, 1.0, 3.0, 5.0, 10.0, 20.0)
+#: while disconnected: how often to look for a fresh advertisement that HA did
+#: not report (it reports only changed advertisements)
+ADVERT_POLL: Final = 2.0
 IDENTIFY_ATTEMPTS: Final = 3
 IDENTIFY_TIMEOUT: Final = 1.5
 REQUEST_TIMEOUT: Final = 3.0

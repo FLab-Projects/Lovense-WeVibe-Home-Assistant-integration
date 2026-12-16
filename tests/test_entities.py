@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from unittest.mock import patch
 
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
@@ -112,9 +113,14 @@ async def test_diagnostics_redacts_addresses(
 ) -> None:
     entry = await setup_toy(hass, radio)
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=1))
-    data = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    with patch("custom_components.lovense_wevibe.toy.IDENTIFY_TIMEOUT", 0.05):
+        data = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     text = str(data)
     assert LOVENSE_ADDRESS not in text
     assert data["toy"]["model_key"] == "S"
     assert data["toy"]["connected"] is True
     assert data["toy"]["gatt_history"]
+    # raw answers to the read-only questions
+    assert data["toy"]["replies"]["DeviceType;"].startswith("S:")
+    assert data["toy"]["replies"]["GetLight;"] == "Light:1"
+    assert "GetPatten;" in data["toy"]["replies"]

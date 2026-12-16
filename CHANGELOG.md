@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.21.0
+
+- **Faster reconnects**: a toy that is switched on again is picked up within
+  a couple of seconds — no more waiting up to a minute or reloading the
+  device. Home Assistant only reports advertisements that changed, so a toy
+  coming back with the same advertisement used to be noticed only by a slow
+  retry timer. Now the integration watches when the toy was last heard and
+  connects as soon as it advertises again; while it is off, it makes no
+  attempts at all, so proxies are not kept busy.
+- **Diagnostics** hold the toy's raw answers to a few read-only questions
+  (model, capabilities, programs stored on the toy, lights), to help
+  support new models and features.
+
 ## 0.20.0
 
 - **Power off** next to *Stop* in Pattern Studio's header and on the

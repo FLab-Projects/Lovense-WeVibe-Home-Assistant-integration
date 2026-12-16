@@ -200,6 +200,8 @@ class FakeRadio:
     callbacks: dict[str, Any] = field(default_factory=dict)
     clients: list[FakeClient] = field(default_factory=list)
     connect_attempts: int = 0
+    #: toys switched off: HA still remembers them, but they no longer advertise
+    silent: set[str] = field(default_factory=set)
 
     def add(self, address: str, profile: ToyProfile, present: bool = True) -> ToyProfile:
         """Place a toy in range; returns its private (mutable) profile."""
@@ -214,7 +216,9 @@ class FakeRadio:
     def service_info(self, address: str) -> BluetoothServiceInfoBleak:
         profile = self.profiles[address]
         uuids = [LOVENSE_SERVICE] if profile.model_letter else []
-        return make_service_info(address, profile.name, service_uuids=uuids)
+        # a silent toy's last advertisement is long ago
+        seen = time.monotonic() - (600 if address in self.silent else 0)
+        return make_service_info(address, profile.name, service_uuids=uuids, seen=seen)
 
     def advertise(self, address: str) -> None:
         """Deliver an advertisement to the integration's callback."""
@@ -229,6 +233,7 @@ def make_service_info(
     *,
     manufacturer_data: dict[int, bytes] | None = None,
     service_uuids: list[str] | None = None,
+    seen: float | None = None,
 ) -> BluetoothServiceInfoBleak:
     advertisement = AdvertisementData(
         local_name=name,
@@ -250,7 +255,7 @@ def make_service_info(
         device=BLEDevice(address, name, None),
         advertisement=advertisement,
         connectable=True,
-        time=time.monotonic(),
+        time=time.monotonic() if seen is None else seen,
         tx_power=None,
     )
 

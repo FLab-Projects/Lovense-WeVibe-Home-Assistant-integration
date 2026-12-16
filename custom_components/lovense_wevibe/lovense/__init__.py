@@ -255,6 +255,11 @@ class LovenseProtocol(ButtplugProtocol):
             )
         return lights
 
+    def diagnostic_queries(self) -> tuple[bytes, ...]:
+        # all read-only: identity, capabilities, programs stored on the toy,
+        # lights, Domi's auto-switch
+        return (b"DeviceType;", b"GetCap;", b"GetPatten;", b"GetLight;", b"GetAlight;", b"GetAS;")
+
     def supports_linear_movement(self) -> bool:
         return self.variant == "stroker"
 

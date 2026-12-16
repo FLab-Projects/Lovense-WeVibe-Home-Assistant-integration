@@ -55,6 +55,8 @@ async def async_get_config_entry_diagnostics(
         "power_scale": toy.power_scale,
         "definition": toy.definition,
         "gatt_history": list(toy.history),
+        # raw answers to read-only questions; they tell what a new model can do
+        "replies": await toy.async_diagnostic_replies(),
     }
     player = runtime.player
     data["patterns"] = {

@@ -272,6 +272,9 @@ Buttplug itself has no authentication — keep it on a trusted network.
 - A BLE connection cannot roam: carry the toy to another room and the link
   stays on the first proxy until it drops, then reconnects through the
   nearest one, usually within seconds.
+- A switched-off toy costs nothing: the integration only tries to connect
+  while the toy is advertising, and picks it up within a couple of seconds
+  of it being switched on again.
 - Each connected toy keeps **one connection slot** busy. ESPHome proxies have
   3 by default (`connection_slots` raises it); when every proxy near the toy
   is full, a repair issue says so.
@@ -340,8 +343,10 @@ logbook:
 
 *Device page → ⋮ → Download diagnostics* gives the model code, firmware,
 which proxy the toy uses, signal strength, the last error and recent
-Bluetooth traffic (addresses redacted). Attach it to bug reports. For more
-detail:
+Bluetooth traffic (addresses redacted). When the toy is connected it also
+holds the toy's raw answers to a few read-only questions (`replies`: model,
+capabilities, programs stored on the toy, lights) — what we need to support
+a new model or feature. Attach it to bug reports. For more detail:
 
 ```yaml
 logger:
